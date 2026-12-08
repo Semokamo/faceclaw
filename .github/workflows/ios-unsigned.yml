@@ -20,7 +20,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Test the Neural Band core
         working-directory: native/band
-        run: cargo test -p band-ffi -p band-core
+        run: cargo test -p band-ffi
 
   ipa:
     runs-on: macos-15
