@@ -52,7 +52,14 @@ jobs:
         run: npx tsc --noEmit -p tsconfig.json
 
       - name: Prepare the iOS project (also builds the shared Kotlin)
-        run: ns prepare ios --release --env.production
+        run: |
+          # Linking the shared Kotlin for iOS (release) runs out of Gradle's default heap on
+          # the runner; this runner has 7 GB. Not in native/kotlin/gradle.properties, so local
+          # builds keep their own settings.
+          mkdir -p ~/.gradle
+          echo "org.gradle.jvmargs=-Xmx5g -XX:+UseParallelGC" >> ~/.gradle/gradle.properties
+          echo "kotlin.daemon.jvmargs=-Xmx5g" >> ~/.gradle/gradle.properties
+          ns prepare ios --release --env.production
 
       - name: Build the app (unsigned)
         run: |
