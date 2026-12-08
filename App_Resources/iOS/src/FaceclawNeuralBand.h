@@ -1,0 +1,32 @@
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+/** The Meta Neural Band over CoreBluetooth + L2CAP, with the protocol in Rust
+ * (native/band, band_ffi.h). Called from JavaScript (app/native/neural-band.ios.ts),
+ * so on the main thread; events arrive there too, as JSON on eventHandler:
+ *
+ *   {"t":"state","phase":"nokey|off|idle|searching|connecting|pairing|opening|starting|live|failed","message":String?}
+ *   {"t":"battery","level":Int?,"charging":Bool?}
+ *   {"t":"gesture","name":"swipe up"|"index tap"|"middle double tap"|…}
+ *   {"t":"written","index":Int,"symbol":String,"letters":[26 floats]}
+ *   {"t":"writing","on":Bool}
+ *
+ * The owner key comes from `air-gestures export` and is kept in the Keychain (this device only).
+ */
+@interface FaceclawNeuralBand : NSObject
++ (instancetype)shared;
+@property (nonatomic, copy, nullable) void (^eventHandler)(NSString *json);
+/** Import an air-gestures band file (JSON). Returns an error message, or nil on success. */
+- (nullable NSString *)importBandFile:(NSString *)json;
+- (BOOL)hasBand;
+- (nullable NSString *)bandName;
+- (void)forgetBand;
+- (void)connect;
+- (void)disconnect;
+- (void)setWriting:(BOOL)on;
+/** Re-send the current state, battery and writing events. */
+- (void)publish;
+@end
+
+NS_ASSUME_NONNULL_END

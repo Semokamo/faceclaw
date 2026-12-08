@@ -16,5 +16,6 @@ module FaceclawGraphics {
   header "FaceclawWebSignIn.h"
   header "FaceclawResourceUsage.h"
   header "FaceclawWatchBridge.h"
+  header "FaceclawNeuralBand.h"
   export *
 }

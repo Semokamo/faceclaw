@@ -1,0 +1,87 @@
+name: iPhone build (unsigned)
+
+# Builds an unsigned Faceclaw.ipa for sideloading (SideStore or AltStore sign it
+# with your own Apple ID), so the iPhone app can be built without a Mac. The
+# Neural Band core (native/band, Rust) is built and linked first.
+
+on:
+  push:
+    branches: [ios-neural-band]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  band-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test the Neural Band core
+        working-directory: native/band
+        run: cargo test -p band-ffi -p band-core
+
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Build the Neural Band core for iPhone
+        working-directory: native/band
+        run: cargo build --release --target aarch64-apple-ios -p band-ffi
+
+      - name: Install packages
+        run: |
+          npm ci
+          npm install -g nativescript
+
+      - name: Typecheck
+        run: npx tsc --noEmit -p tsconfig.json
+
+      - name: Prepare the iOS project (also builds the shared Kotlin)
+        run: ns prepare ios --release --env.production
+
+      - name: Build the app (unsigned)
+        run: |
+          workspace=$(ls -d platforms/ios/*.xcworkspace | head -1)
+          scheme=$(basename "$workspace" .xcworkspace)
+          set +e
+          xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
+            build > xcodebuild.log 2>&1
+          status=$?
+          grep -E "error:|BUILD (SUCCEEDED|FAILED)" xcodebuild.log | head -100
+          exit $status
+
+      - name: Package Faceclaw.ipa
+        run: |
+          app=$(ls -d build/Build/Products/Release-iphoneos/*.app | head -1)
+          mkdir -p Payload
+          cp -R "$app" Payload/
+          zip -qry Faceclaw.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Faceclaw-ipa
+          path: Faceclaw.ipa
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: xcodebuild-log
+          path: xcodebuild.log
+          if-no-files-found: ignore

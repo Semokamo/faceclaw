@@ -104,6 +104,8 @@ export function createMainPage(): Page {
     })
     add('Pair glasses', () => { void navigateDevicePage('phone-ui/onboarding-unpair-page') })
     add('Permissions', () => Frame.topmost()?.navigate({ moduleName: 'phone-ui/permissions-page' }))
+    // The Meta Neural Band's setup page (app/phone-ui/neural-band-page): works without glasses.
+    add('Neural Band', () => Frame.topmost()?.navigate({ moduleName: 'phone-ui/neural-band-page' }))
     // Keep Android's menu order/text. These services still require Android;
     // disabled items make the platform limitation visible without dead actions.
     add('Conversations', null)

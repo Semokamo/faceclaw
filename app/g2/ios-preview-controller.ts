@@ -36,6 +36,7 @@ import { keyboardService } from './keyboard/service'
 import type { KeyEvent } from './keyboard/keys'
 import { isHaltedSessionPhase, resumeAutoReconnect, suppressAutoReconnect } from './reconnect-policy'
 import { WearRemote, type WearRemoteInputKind } from './wear-remote'
+import { NeuralBandRemote } from './neural-band'
 import { deviceAddressError } from './ios-peripheral-identity'
 import { createLauncherWindow, LAUNCHER_SURFACE_ID } from '../apps/launcher/launcher-app'
 import { createNotificationsAppWindow, NOTIFICATIONS_SURFACE_ID, NOTIFICATIONS_WINDOW_ID } from '../apps/notifications/notifications-app'
@@ -180,6 +181,8 @@ export class IosPreviewController {
   private sessionConnected = false
   /** The Apple Watch remote; constructed last so it sees a fully wired shell. */
   private wearRemote: WearRemote | null = null
+  /** The Meta Neural Band (app/g2/neural-band.ts): its gestures take the watch's input path. */
+  private neuralBandRemote: NeuralBandRemote | null = null
   private readonly actions: LayerActions = {
     ...noopLayerActions,
     playBuzzerSequence: payload => this.communicator?.playBuzzerSequence(payload),
@@ -210,6 +213,7 @@ export class IosPreviewController {
     shell.configure({
       actions: this.actions,
       voiceInputEnabled: true,
+      handwritingSource: () => this.neuralBandRemote?.handwritingSource() ?? null,
       onKeyboardInputChanged: session => this.onKeyboardInputChanged(session ? {
         targets: session.targets,
         setText: text => { if (this.active && !this.glassesLocked) session.setText(text) },
@@ -326,6 +330,13 @@ export class IosPreviewController {
       getState: () => ({ phase: this.state.phase, status: this.state.status, glassesLocked: this.glassesLocked,
         glassesWorn: this.glassesWorn, silentMode: false, lastHeadsetBattery: this.state.battery }),
       appendLog: line => this.logBluetooth(line),
+    })
+    // As on Android (dashboard-controller.ts): band gestures go down the watch's path.
+    this.neuralBandRemote = new NeuralBandRemote({
+      injectInput: kind => this.injectWatchInput(kind),
+      takesInput: () => Boolean(this.communicator) || this.runtimeRunning,
+      appendLog: line => this.logBluetooth(line),
+      batteryChanged: () => this.requestShellRender(),
     })
   }
 

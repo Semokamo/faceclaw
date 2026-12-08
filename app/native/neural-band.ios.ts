@@ -1,46 +1,287 @@
 /**
- * iOS twin of neural-band.ts. Faceclaw doesn't host the Meta Neural Band on iOS yet (glassly's
- * Swift driver, tetramo-labs/glassly's bluetooth-sdk ios/Source/controllers/neuralband, is the
- * place to start), so the band reports itself unsupported and every call is a no-op.
+ * iOS twin of neural-band.ts: the Meta Neural Band over FaceclawNeuralBand
+ * (App_Resources/iOS/src/FaceclawNeuralBand.m), which runs the Bluetooth link with the
+ * protocol core in Rust (native/band). Its raw events (documented in FaceclawNeuralBand.h)
+ * are turned here into the same NeuralBandEvents the Android bridge sends, so
+ * app/g2/neural-band.ts treats both alike.
+ *
+ * Differences from Android, for now:
+ * - No claiming in the app: the band's owner key is imported from a computer that claimed it
+ *   with air-gestures (`air-gestures export`), via importFromClipboard. startMetaSignIn and
+ *   pair say so, and the phone's Neural Band page offers the import instead.
+ * - Gestures come from band-core's recognizer (taps, double taps, holds, swipes): there are no
+ *   separate pinch edges or dial, so a hold is reported as a press, hold and release at once.
+ * - Handwriting is the band's own recognizer; the text is composed here from its symbols.
  */
 import {
   UNSUPPORTED_STATUS,
   type NeuralBandEvent,
   type NeuralBandGesture,
+  type NeuralBandHandwritingPhase,
+  type NeuralBandState,
   type NeuralBandStatus,
 } from "./neural-band-types";
 
 export { type NeuralBandEvent, type NeuralBandGesture, type NeuralBandStatus };
 
+declare const FaceclawNeuralBand: any;
+declare const UIPasteboard: any;
+
+type Listener = (event: NeuralBandEvent) => void;
+
+/** FaceclawNeuralBand.h's phases. */
+type NativePhase = "nokey" | "off" | "idle" | "searching" | "connecting" | "pairing" | "opening" | "starting" | "live" | "failed";
+
+const CLAIM_ELSEWHERE =
+  "On iPhone, claim the band with air-gestures on a computer, run `air-gestures export`, copy the file's text and import it here.";
+
+const FINGER_INDEX = 0;
+const FINGER_MIDDLE = 1;
+
+/**
+ * Special entries in the band's handwriting model list. Keep in sync with
+ * native/band/band-core/src/handwriting.rs (`symbol`).
+ */
+const HandwritingIndex = {
+  /** The model's "0": inside a word it is nearly always an "o". */
+  DIGIT_ZERO: 52,
+  PAUSE: 87,
+  SPACE_ALT: 88,
+  BACKSPACE: 94,
+  ENTER: 95,
+  SPACE: 96,
+  SHIFT: 97,
+  PINCH: 98,
+  BLANK: 99,
+} as const;
+
+const IGNORED_SYMBOLS: ReadonlySet<number> = new Set([
+  HandwritingIndex.PAUSE,
+  HandwritingIndex.SHIFT,
+  HandwritingIndex.PINCH,
+  HandwritingIndex.BLANK,
+]);
+
+/** Apply one handwritten symbol to the text so far. */
+export function applyHandwrittenSymbol(text: string, index: number, symbol: string): string {
+  if (index === HandwritingIndex.BACKSPACE) return Array.from(text).slice(0, -1).join("");
+  if (index === HandwritingIndex.ENTER) return `${text}\n`;
+  if (index === HandwritingIndex.SPACE || index === HandwritingIndex.SPACE_ALT) {
+    return text === "" || /\s$/.test(text) ? text : `${text} `;
+  }
+  if (IGNORED_SYMBOLS.has(index) || !symbol) return text;
+  const letter = index === HandwritingIndex.DIGIT_ZERO && /\p{L}$/u.test(text) ? "o" : symbol;
+  return text + letter.toLowerCase();
+}
+
+/** band-core's gesture names ("index tap", "middle double tap", "swipe up") as NeuralBandEvents. */
+function gestureEvents(name: string): NeuralBandEvent[] {
+  const swipe = /^swipe (up|down|left|right)$/.exec(name);
+  if (swipe) return [{ type: "gesture", gesture: `swipe-${swipe[1]}` as NeuralBandGesture }];
+  const tap = /^(index|middle) (tap|double tap|hold)$/.exec(name);
+  if (!tap) return [];
+  const finger = tap[1] === "middle" ? FINGER_MIDDLE : FINGER_INDEX;
+  switch (tap[2]) {
+    case "tap":
+      return [{ type: "gesture", gesture: "tap", finger }];
+    case "double tap":
+      return [{ type: "gesture", gesture: "double-tap", finger }];
+    default:
+      return (["press", "hold", "release"] as const).map(gesture => ({ type: "gesture" as const, gesture, finger }));
+  }
+}
+
+function stateFor(phase: NativePhase): NeuralBandState {
+  switch (phase) {
+    case "live": return "connected";
+    case "searching":
+    case "connecting":
+    case "pairing":
+    case "opening":
+    case "starting": return "connecting";
+    case "failed": return "error";
+    case "nokey": return "idle";
+    default: return "disconnected";
+  }
+}
+
+function messageFor(phase: NativePhase, message: string | null): string {
+  switch (phase) {
+    case "off": return "Bluetooth is off.";
+    case "searching": return "looking for the band";
+    case "pairing": return "pairing (accept the prompt)";
+    case "opening":
+    case "starting": return "starting";
+    default: return message ?? "";
+  }
+}
+
 class NeuralBandBridge {
-  isSupported(): boolean {
-    return false;
+  private nativeBand: any = undefined;
+  private readonly listeners = new Set<Listener>();
+  private phase: NativePhase = "nokey";
+  private message: string | null = null;
+  private battery = -1;
+  private charging: boolean | null = null;
+  private writing = false;
+  private text = "";
+
+  private native(): any {
+    if (this.nativeBand !== undefined) return this.nativeBand;
+    try {
+      const band = FaceclawNeuralBand.shared();
+      band.eventHandler = (json: string) => this.handleNative(String(json));
+      this.nativeBand = band;
+      band.publish();
+    } catch (error) {
+      console.warn("neural band bridge unavailable", error);
+      this.nativeBand = null;
+    }
+    return this.nativeBand;
   }
 
-  onEvent(_listener: (event: NeuralBandEvent) => void): () => void {
-    return () => {};
+  isSupported(): boolean {
+    return this.native() !== null;
+  }
+
+  onEvent(listener: Listener): () => void {
+    this.listeners.add(listener);
+    this.native();
+    listener({ type: "status", ...this.getStatus() });
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   getStatus(): NeuralBandStatus {
-    return UNSUPPORTED_STATUS;
+    const native = this.native();
+    if (!native) return UNSUPPORTED_STATUS;
+    const hasBand = Boolean(native.hasBand());
+    const handwritingPhase: NeuralBandHandwritingPhase = this.writing ? "ready" : "idle";
+    return {
+      ...UNSUPPORTED_STATUS,
+      supported: true,
+      state: stateFor(this.phase),
+      message: messageFor(this.phase, this.message),
+      paired: hasBand,
+      claimed: hasBand,
+      name: hasBand ? String(native.bandName() ?? "") : "",
+      battery: this.battery,
+      charging: this.charging,
+      handwritingModel: true,
+      handwritingPhase,
+    };
+  }
+
+  /** Import the band file copied to the clipboard (air-gestures-band.json), then clear it. iOS only. */
+  importFromClipboard(): string | null {
+    const native = this.native();
+    if (!native) return "This build has no Neural Band support.";
+    const pasteboard = UIPasteboard.generalPasteboard;
+    const json = pasteboard.string ? String(pasteboard.string) : "";
+    if (!json.trim()) return "Copy the text of air-gestures-band.json first.";
+    const error = native.importBandFile(json);
+    if (error) return String(error);
+    // The owner key controls the band: don't leave it on the clipboard.
+    pasteboard.string = "";
+    this.emitStatus();
+    return null;
   }
 
   startMetaSignIn(): boolean {
+    this.log(CLAIM_ELSEWHERE);
     return false;
   }
 
   signOutMeta(): void {}
   startScan(): void {}
   stopScan(): void {}
-  pair(_address: string, _name: string): void {}
-  connect(): void {}
-  disconnect(): void {}
-  forget(): void {}
+
+  pair(_address: string, _name: string): void {
+    this.log(CLAIM_ELSEWHERE);
+  }
+
+  connect(): void { this.native()?.connect(); }
+  disconnect(): void { this.native()?.disconnect(); }
+
+  forget(): void {
+    this.native()?.forgetBand();
+    this.emitStatus();
+  }
+
   setTwistScroll(_enabled: boolean): void {}
   setGestureHaptics(_enabled: boolean): void {}
-  setHandwriting(_enabled: boolean): void {}
-  setHandwritingText(_text: string): void {}
-  setHand(_hand: "left" | "right"): void {}
+
+  setHandwriting(enabled: boolean): void {
+    if (enabled && this.phase !== "live") throw new Error("Connect the Neural Band first.");
+    if (enabled) this.text = "";
+    this.native()?.setWriting(enabled);
+  }
+
+  setHandwritingText(text: string): void {
+    this.text = text;
+  }
+
+  setHand(_hand: "left" | "right"): void {
+    throw new Error("Setting the wrist isn't supported on iPhone yet.");
+  }
+
+  private handleNative(json: string): void {
+    let event: Record<string, unknown>;
+    try {
+      event = JSON.parse(json);
+    } catch {
+      return;
+    }
+    switch (event.t) {
+      case "state":
+        this.phase = String(event.phase) as NativePhase;
+        this.message = typeof event.message === "string" ? event.message : null;
+        this.emitStatus();
+        return;
+      case "battery":
+        this.battery = typeof event.level === "number" ? event.level : -1;
+        this.charging = typeof event.charging === "boolean" ? event.charging : null;
+        this.emitStatus();
+        return;
+      case "writing": {
+        const on = event.on === true;
+        if (on === this.writing) return;
+        this.writing = on;
+        this.emit({ type: "handwriting-state", phase: on ? "ready" : "finished", message: "", verified: true });
+        this.emitStatus();
+        return;
+      }
+      case "gesture":
+        if (typeof event.name === "string") for (const gesture of gestureEvents(event.name)) this.emit(gesture);
+        return;
+      case "written":
+        if (!this.writing || typeof event.index !== "number") return;
+        this.text = applyHandwrittenSymbol(this.text, event.index, typeof event.symbol === "string" ? event.symbol : "");
+        this.emit({ type: "handwriting", text: this.text });
+        return;
+      default:
+        return;
+    }
+  }
+
+  private emitStatus(): void {
+    this.emit({ type: "status", ...this.getStatus() });
+  }
+
+  private log(text: string): void {
+    this.emit({ type: "log", text: `Neural Band: ${text}` });
+  }
+
+  private emit(event: NeuralBandEvent): void {
+    for (const listener of Array.from(this.listeners)) {
+      try {
+        listener(event);
+      } catch (error) {
+        console.warn("neural band listener failed", error);
+      }
+    }
+  }
 }
 
 export const neuralBand = new NeuralBandBridge();

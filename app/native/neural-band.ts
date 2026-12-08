@@ -97,6 +97,11 @@ class NeuralBandBridge {
     return this.lastStatus;
   }
 
+  /** iPhone only (neural-band.ios.ts): Android claims the band in the app instead. */
+  importFromClipboard(): string | null {
+    return "On Android, claim the band from this page instead.";
+  }
+
   /** Open Meta's sign-in page in Faceclaw. Needs Faceclaw in the foreground. */
   startMetaSignIn(): boolean {
     const java = this.getJava();

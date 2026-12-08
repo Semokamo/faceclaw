@@ -1,0 +1,90 @@
+//! Drive the C interface against band-core's simulated band, the way the app does.
+
+use band_core::identity::EnrollmentIdentity;
+use band_core::responder::{Responder, SimMode};
+use band_ffi::*;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use p256::ecdsa::SigningKey;
+use rand_core::OsRng;
+use serde_json::Value;
+
+fn parse(text: *mut std::ffi::c_char) -> Value {
+    serde_json::from_str(&read_c(text)).unwrap()
+}
+
+fn out(step: &Value) -> Vec<u8> {
+    STANDARD.decode(step["out"].as_str().unwrap()).unwrap()
+}
+
+/// Pass bytes back and forth until neither side has anything to say; collect events.
+fn pump(link: *mut Link, band: &mut Responder, mut to_band: Vec<u8>, now: f64) -> Vec<Value> {
+    let mut events = Vec::new();
+    for _ in 0..50 {
+        if to_band.is_empty() {
+            break;
+        }
+        let reply = band.respond(&to_band).unwrap();
+        to_band.clear();
+        if reply.is_empty() {
+            break;
+        }
+        let step = parse(unsafe { band_link_feed(link, reply.as_ptr(), reply.len(), now) });
+        assert!(step["end"].is_null(), "link ended: {step}");
+        events.extend(step["events"].as_array().unwrap().iter().cloned());
+        to_band = out(&step);
+    }
+    events
+}
+
+#[test]
+fn an_owner_key_connects_streams_gestures_and_battery() {
+    let band_key = SigningKey::random(&mut OsRng);
+    let identity = EnrollmentIdentity::new(SigningKey::random(&mut OsRng), Some(*band_key.verifying_key()));
+    let mut key = identity.private_bytes().to_vec();
+    key.extend(identity.band_key_x963().unwrap());
+    assert_eq!(key.len(), 97);
+    let mut band = Responder::new(SimMode::Enrolled, band_key);
+
+    let mut error = std::ptr::null_mut();
+    let link = unsafe { band_link_new(key.as_ptr(), key.len(), 0, 0.0, &mut error) };
+    assert!(!link.is_null());
+
+    let request = parse(unsafe { band_link_request(link) });
+    let events = pump(link, &mut band, out(&request), 0.1);
+    assert!(events.iter().any(|e| e["t"] == "connected"), "{events:?}");
+
+    // The first tick asks for the battery.
+    let tick = parse(unsafe { band_link_tick(link, 0.2) });
+    let events = pump(link, &mut band, out(&tick), 0.2);
+    let battery = events.iter().find(|e| e["t"] == "battery").expect("battery");
+    assert_eq!(battery["level"], 80);
+
+    // Swipe up: action up=6, finger thumb=1.
+    let gesture = band.gesture(6, 1, 0).unwrap();
+    let step = parse(unsafe { band_link_feed(link, gesture.as_ptr(), gesture.len(), 0.3) });
+    let names: Vec<_> = step["events"].as_array().unwrap().iter().filter(|e| e["t"] == "gesture").collect();
+    assert_eq!(names.len(), 1, "{step}");
+    assert_eq!(names[0]["name"], "swipe up");
+
+    // Writing on produces bytes for the band.
+    let writing = parse(unsafe { band_link_set_writing(link, true) });
+    assert!(!out(&writing).is_empty());
+    pump(link, &mut band, out(&writing), 0.4);
+
+    // Stopping ends the link once the band acknowledges (or after the wait).
+    let stop = parse(unsafe { band_link_stop(link, 1.0) });
+    let reply = band.respond(&out(&stop)).unwrap();
+    let step = parse(unsafe { band_link_feed(link, reply.as_ptr(), reply.len(), 1.1) });
+    let end = if step["end"].is_null() { parse(unsafe { band_link_tick(link, 5.0) })["end"].clone() } else { step["end"].clone() };
+    assert_eq!(end, "disconnected");
+    unsafe { band_link_free(link) };
+}
+
+#[test]
+fn a_bad_key_is_refused_with_a_message() {
+    let mut error = std::ptr::null_mut();
+    let link = unsafe { band_link_new([1u8; 5].as_ptr(), 5, 0, 0.0, &mut error) };
+    assert!(link.is_null());
+    assert!(read_c(error).contains("32 or 97"));
+}

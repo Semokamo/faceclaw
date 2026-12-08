@@ -81,7 +81,7 @@ export class NeuralBandViewModel extends Observable {
       "statusLine", "supportedVisibility", "unsupportedVisibility", "bandVisibility", "bandTitle", "bandDetail",
       "handLabel", "handVisibility", "metaLabel", "metaButtonLabel", "metaDetail", "scanLabel", "pairVisibility",
       "emptyScanVisibility", "reconnectVisibility", "enabled", "twistScroll", "haptics", "notice", "noticeVisibility",
-      "pairStatusVisibility",
+      "pairStatusVisibility", "claimVisibility", "importVisibility", "importLabel",
     ] as const) {
       this.notifyPropertyChange(property, this[property]);
     }
@@ -181,6 +181,31 @@ export class NeuralBandViewModel extends Observable {
     if (!confirmed) return;
     neuralBand.forget();
     this.setNotice("");
+  }
+
+  // --- iPhone: importing the owner key ---------------------------------------
+
+  /** Claiming (Meta sign-in, scan and pair) is Android-only for now. */
+  get claimVisibility(): Visibility {
+    return global.isIOS ? "collapse" : "visible";
+  }
+
+  get importVisibility(): Visibility {
+    return global.isIOS && this.status.supported ? "visible" : "collapse";
+  }
+
+  get importLabel(): string {
+    return this.status.paired ? "Import a different band key" : "Import band key";
+  }
+
+  onImportTap(): void {
+    const error = neuralBand.importFromClipboard();
+    if (error) {
+      this.setNotice(error);
+      return;
+    }
+    this.setNotice("");
+    if (neuralBandEnabledSetting.get()) neuralBand.connect();
   }
 
   // --- Meta account ----------------------------------------------------------

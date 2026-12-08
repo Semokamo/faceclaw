@@ -78,3 +78,6 @@ apple-watch/build/
 apple-watch/Local.xcconfig
 App_Resources/iOS/watchapp/
 xcuserdata/
+
+# The band protocol core (Rust)
+native/band/target/
