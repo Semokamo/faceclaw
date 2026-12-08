@@ -73,6 +73,7 @@ jobs:
           xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
+            IPHONEOS_DEPLOYMENT_TARGET=15.1 \
             build > xcodebuild.log 2>&1
           status=$?
           grep -E "error:|BUILD (SUCCEEDED|FAILED)" xcodebuild.log | head -100
