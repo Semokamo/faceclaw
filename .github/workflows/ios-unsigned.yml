@@ -38,6 +38,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios
+      # Faceclaw's SSH transport (native/ssh) is built in Go during the iOS prepare.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
 
       - name: Build the Neural Band core for iPhone
         working-directory: native/band
