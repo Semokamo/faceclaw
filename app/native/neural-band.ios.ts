@@ -21,6 +21,7 @@ import {
   type NeuralBandState,
   type NeuralBandStatus,
 } from "./neural-band-types";
+import { isLetter } from "../util/unicode-class";
 
 export { type NeuralBandEvent, type NeuralBandGesture, type NeuralBandStatus };
 
@@ -70,7 +71,7 @@ export function applyHandwrittenSymbol(text: string, index: number, symbol: stri
     return text === "" || /\s$/.test(text) ? text : `${text} `;
   }
   if (IGNORED_SYMBOLS.has(index) || !symbol) return text;
-  const letter = index === HandwritingIndex.DIGIT_ZERO && /\p{L}$/u.test(text) ? "o" : symbol;
+  const letter = index === HandwritingIndex.DIGIT_ZERO && isLetter(Array.from(text).pop() ?? "") ? "o" : symbol;
   return text + letter.toLowerCase();
 }
 
