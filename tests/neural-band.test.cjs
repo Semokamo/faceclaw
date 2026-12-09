@@ -15,11 +15,11 @@ const { UNSUPPORTED_STATUS, parseNeuralBandEvent } = require("../.test-build/app
 
 const status = (overrides) => ({ ...UNSUPPORTED_STATUS, supported: true, ...overrides });
 
-test("index pinches select and go back; middle pinches open the app menu", () => {
+test("index pinches select and go back; a middle pinch opens the menu, a double one closes the app", () => {
   assert.equal(neuralBandInputFor("tap", 0), "click");
   assert.equal(neuralBandInputFor("double-tap", 0), "double-click");
-  assert.equal(neuralBandInputFor("tap", 1), "short-then-long-press");
-  assert.equal(neuralBandInputFor("double-tap", 1), "double-click");
+  assert.equal(neuralBandInputFor("tap", 1), "menu");
+  assert.equal(neuralBandInputFor("double-tap", 1), "close-app");
 });
 
 test("every pinch announces its touch-down; holds and releases are paired elsewhere", () => {

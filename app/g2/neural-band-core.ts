@@ -25,19 +25,29 @@ export type NeuralBandInputKind =
  *
  *   any pinch, at once         -> ring-press (touch-down, for games that act on it)
  *   index tap                  -> click (select)
- *   index or middle double tap -> double-click (back; wakes or sleeps the display)
- *   middle tap                 -> short-then-long-press (the app's menu)
+ *   index double tap           -> double-click (back; wakes or sleeps the display)
+ *   middle tap                 -> menu (the shell's menu, whose first entry is the app's own)
+ *   middle double tap          -> close-app (close the app in front)
  *   thumb swipe                -> swipe-up/down/left/right
  *   index pinch-and-twist      -> scroll-up/down
  */
-export function neuralBandInputFor(gesture: string, finger: number | undefined): NeuralBandInputKind | null {
+/** Band-only actions with no ring equivalent; NeuralBandRemote runs them on the shell directly. */
+export type NeuralBandShellAction = "menu" | "close-app";
+
+/** The middle finger's number in band gestures (the index finger is 0). */
+export const NEURAL_BAND_MIDDLE_FINGER = 1;
+
+export function neuralBandInputFor(
+  gesture: string,
+  finger: number | undefined,
+): NeuralBandInputKind | NeuralBandShellAction | null {
   switch (gesture) {
     case "press":
       return "ring-press";
     case "tap":
-      return finger === 1 ? "short-then-long-press" : "click";
+      return finger === NEURAL_BAND_MIDDLE_FINGER ? "menu" : "click";
     case "double-tap":
-      return "double-click";
+      return finger === NEURAL_BAND_MIDDLE_FINGER ? "close-app" : "double-click";
     case "swipe-up":
     case "swipe-down":
     case "swipe-left":

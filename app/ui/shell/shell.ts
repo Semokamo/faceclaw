@@ -8,8 +8,6 @@ import type { RawInputEvent } from "../../native/faceclaw-communicator";
 import {
   directionalFallback,
   type DirectionalInputEvent,
-  GESTURE_SHORT_THEN_LONG_PRESS,
-  gestureHints,
   InputEvent,
   type InputEventPayload,
   type InputSource,
@@ -687,6 +685,19 @@ class Shell {
       console.warn(`window ${window.windowId} close failed`, error);
     }
     this.removeWindow(window.windowId);
+  }
+
+  /**
+   * Close the app in front (the Neural Band's middle double tap): nothing
+   * while the screen is off, a menu or dialog is open, or only the launcher
+   * is showing. Returns whether a window closed.
+   */
+  closeForegroundApp(): boolean {
+    if (!this.screenOn || this.activeVoiceLayer || !this.stack.isAtBase()) return false;
+    const window = this.foregroundWindow();
+    if (!window?.closeable) return false;
+    this.closeWindow(window.windowId);
+    return true;
   }
 
   /** Close the foreground window via the shell (escape menu action). */
@@ -2021,6 +2032,22 @@ class Shell {
    * own: open the system menu in its place, so both gestures land on the
    * same menu. Ignored unless the window is still the foreground one.
    */
+  /**
+   * The single menu gesture (the Neural Band's middle tap): open the system
+   * menu, whose first entry is the app's own menu, or close it when it is
+   * the open menu. Returns whether anything changed.
+   */
+  toggleMenu(): boolean {
+    if (!this.screenOn) return false;
+    if (this.stack.popIfTop((layer) => layer instanceof ShellOverlayMenuLayer)) {
+      this.config.requestShellRender();
+      return true;
+    }
+    const before = this.stack.isAtBase();
+    this.openEscapeMenu();
+    return before && !this.stack.isAtBase();
+  }
+
   openSystemMenu(windowId: string): void {
     if (this.foregroundWindow()?.windowId !== windowId) return;
     this.openEscapeMenu();
@@ -2039,9 +2066,24 @@ class Shell {
     const foreground = this.foregroundWindow();
     if (!foreground) return;
     const items: MenuItem[] = [];
+    // The app's own menu, as the first entry: one gesture (the band's middle
+    // tap, or long-press) reaches every menu, with no tap-then-hold needed.
+    const appMenu = Boolean(foreground.hasAppMenu?.()) && !foreground.holdToTalk;
+    if (appMenu) {
+      items.push({
+        label: `${foreground.title || "App"} options`,
+        onSelect: (ctx) => {
+          // Keep focus on the window, then hand it the app-menu gesture.
+          layer.keepWindowFocus = true;
+          ctx.stack.pop();
+          // After this click has finished routing, so the gesture meets a settled stack.
+          setTimeout(() => void this.receiveInput(makeInputEvent({ type: "short-then-long-press", source: "watch" })), 0);
+        },
+      });
+    }
     if (foreground.closeable) {
       items.push({
-        label: "Close window",
+        label: "Close app",
         onSelect: (ctx) => {
           // Pop the menu first (its onRemoved returns focus to the sidebar),
           // then close the window the menu was opened over.
@@ -2050,9 +2092,9 @@ class Shell {
         },
       });
     }
-    // Close window sits first but the menu opens on Focus app switcher, so a
-    // reflexive tap never closes the window.
-    const initialSelection = items.length;
+    // The menu opens on the app's options when it has some; otherwise on Focus
+    // app switcher, past Close app, so a reflexive tap never closes the window.
+    const initialSelection = appMenu ? 0 : items.length;
     items.push(
       {
         // Defocus the app (hand focus to the sidebar) without closing it: the
@@ -2100,13 +2142,8 @@ class Shell {
         this.openToolDebugDialog();
       },
     });
-    // Gesture help: tap-then-hold switches to the app's own context menu,
-    // when the app has one (otherwise it opens this very menu, not worth a
-    // hint).
-    const footer = foreground.hasAppMenu?.()
-      ? (foreground.holdToTalk ? undefined : gestureHints([[GESTURE_SHORT_THEN_LONG_PRESS, "app menu"]]))
-      : undefined;
-    const layer = new ShellOverlayMenuLayer(items, footer, () => this.yieldFocusToSidebar());
+    // The app's menu is an entry above, so there is no gesture to explain.
+    const layer = new ShellOverlayMenuLayer(items, undefined, () => this.yieldFocusToSidebar());
     layer.selectItem(initialSelection);
     this.stack.push(layer);
     // Tell the window the system menu opened over it: an app with its own

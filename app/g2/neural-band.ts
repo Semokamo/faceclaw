@@ -171,7 +171,10 @@ export class NeuralBandRemote implements HandwritingSource {
       return;
     }
     const kind = neuralBandInputFor(gesture, finger);
-    if (kind && this.takesInput()) this.inject(kind);
+    if (!kind || !this.takesInput()) return;
+    if (kind === "menu") this.runOnShell(() => shell.toggleMenu(), "menu");
+    else if (kind === "close-app") this.runOnShell(() => shell.closeForegroundApp(), "close app");
+    else this.inject(kind);
   }
 
   /**
@@ -196,6 +199,16 @@ export class NeuralBandRemote implements HandwritingSource {
 
   private takesInput(): boolean {
     return this.host.takesInput();
+  }
+
+  /** A band-only action on the shell, in order with the injected gestures. */
+  private runOnShell(action: () => boolean, name = "action"): void {
+    this.queue = this.queue
+      .then(() => {
+        shell.noteUserActivity();
+        action();
+      })
+      .catch((error) => this.host.appendLog(`Neural Band: ${name} failed: ${(error as Error)?.message ?? String(error)}`));
   }
 
   private inject(kind: WearRemoteInputKind): void {

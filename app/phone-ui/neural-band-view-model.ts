@@ -328,11 +328,11 @@ export class NeuralBandViewModel extends Observable {
     return [
       "Index pinch: select",
       "Index double pinch: back (or wake the display)",
-      "Middle pinch: the app's menu",
-      "Hold a pinch: the system menu",
+      "Middle pinch: menu (the app's options, voice, handwriting, close app)",
+      "Middle double pinch: close the app",
       "Thumb swipe: move up, down, left or right",
       "Pinch and twist (if on): scroll",
-      "Handwriting: hold a pinch for the system menu, then Handwriting. While writing, swipe left to erase and right for a space.",
+      "Handwriting: middle pinch, then Handwriting. While writing, swipe left to erase and right for a space.",
     ].join("\n");
   }
 }

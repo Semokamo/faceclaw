@@ -7,7 +7,7 @@ const ts = require('typescript');
 
 function load(file, modules = {}) {
   const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-  const context = { exports: {}, require: (name) => modules[name] ?? {}, console };
+  const context = { exports: {}, require: (name) => modules[name] ?? {}, console, setTimeout, clearTimeout };
   vm.runInNewContext(ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText, context, { filename: file });
@@ -138,13 +138,13 @@ test('system menu hides brightness in Auto and opens its picker between Voice in
   shell.openSystemMenu('test');
   let opened = shell.stack.layers.at(-1);
   assert.deepEqual(Array.from(opened.items, (item) => item.label),
-    ['Close window', 'Focus app switcher', 'Voice input', 'Debug']);
+    ['Close app', 'Focus app switcher', 'Voice input', 'Debug']);
   shell.stack.clearToBase();
   f.settings.brightnessSetting.set('40');
   shell.openSystemMenu('test');
   opened = shell.stack.layers.at(-1);
   assert.deepEqual(Array.from(opened.items, (item) => item.label),
-    ['Close window', 'Focus app switcher', 'Voice input', 'Brightness', 'Debug']);
+    ['Close app', 'Focus app switcher', 'Voice input', 'Brightness', 'Debug']);
   await shell.stack.handleInput(gestures.makeInputEvent({ type: 'scroll-down' }));
   await shell.stack.handleInput(gestures.makeInputEvent({ type: 'scroll-down' }));
   await shell.stack.handleInput(gestures.makeInputEvent({ type: 'click', source: 'ring' }));
@@ -152,4 +152,41 @@ test('system menu hides brightness in Auto and opens its picker between Voice in
   await shell.stack.handleInput(gestures.makeInputEvent({ type: 'double-click', source: 'ring' }));
   assert.ok(shell.stack.isAtBase());
   assert.equal(shell.focus, 'sidebar');
+});
+
+test('one menu gesture: the app\'s options come first, the gesture toggles the menu, and close-app closes the app', async () => {
+  const f = fixture('auto');
+  const { shell } = load('app/ui/shell/shell.ts', {
+    '../../graphics/image': graphics, '../layers': layers, '../menu': menu, '../gestures': gestures,
+    '../dashboard-settings': f.settings, './geometry': f.geometry, './brightness-picker-layer': f.picker,
+    './chrome-layer': { ShellChromeLayer: class {} },
+    './notification-modal-queue': load('app/ui/shell/notification-modal-queue.ts'),
+    '../input-monitor': { acceptInput: () => true },
+  });
+  const received = [];
+  shell.registerWindow({
+    windowId: 'notes', appId: 'notes', title: 'Notes', closeable: true, hasAppMenu: () => true,
+    handleInput(event) { received.push(event.type); },
+  });
+  assert.equal(shell.toggleMenu(), true);
+  const opened = shell.stack.layers.at(-1);
+  assert.deepEqual(Array.from(opened.items, (item) => item.label),
+    ['Notes options', 'Close app', 'Focus app switcher', 'Voice input', 'Debug']);
+  // It opens on the app's options; selecting them hands the window its menu gesture.
+  await shell.stack.handleInput(gestures.makeInputEvent({ type: 'click', source: 'ring' }));
+  assert.ok(shell.stack.isAtBase());
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.ok(received.includes('short-then-long-press'), received.join());
+  // The same gesture closes the menu it opened.
+  assert.equal(shell.toggleMenu(), true);
+  assert.ok(!shell.stack.isAtBase());
+  assert.equal(shell.toggleMenu(), true);
+  assert.ok(shell.stack.isAtBase());
+  // Close app does nothing over an open menu, then closes the app.
+  shell.toggleMenu();
+  assert.equal(shell.closeForegroundApp(), false);
+  shell.stack.clearToBase();
+  assert.equal(shell.closeForegroundApp(), true);
+  assert.equal(shell.getWindows().some((window) => window.windowId === 'notes'), false);
 });
