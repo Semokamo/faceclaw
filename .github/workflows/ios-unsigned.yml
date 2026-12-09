@@ -71,6 +71,19 @@ jobs:
         working-directory: native/band
         run: cargo build --release --target aarch64-apple-ios -p band-ffi
 
+      # Telegram's TDLib: built once per version by tdlib-ios.yml and cached; built here if missing.
+      - name: TDLib cache
+        id: tdlib-cache
+        uses: actions/cache@v4
+        with:
+          path: native/tdlib/ios
+          key: tdlib-ios-${{ hashFiles('scripts/build_tdlib_ios.sh') }}
+      - name: Build TDLib for iPhone
+        if: steps.tdlib-cache.outputs.cache-hit != 'true'
+        run: |
+          brew install gperf
+          scripts/build_tdlib_ios.sh
+
       - name: Install packages
         run: |
           npm ci

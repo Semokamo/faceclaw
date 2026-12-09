@@ -1,0 +1,79 @@
+/**
+ * Pure parts of the Telegram app: turning TDLib objects (JSON, see
+ * core.telegram.org/tdlib/docs) into the short text the glasses show.
+ */
+
+/** One-line text for a message's content; media is a bracketed label, with its caption. */
+export function messageContentText(content: any): string {
+  const type = String(content?.["@type"] ?? "");
+  const caption = String(content?.caption?.text ?? "").trim();
+  const withCaption = (label: string) => (caption ? `${label} ${caption}` : label);
+  switch (type) {
+    case "messageText":
+      return String(content?.text?.text ?? "");
+    case "messagePhoto":
+      return withCaption("[Photo]");
+    case "messageVoiceNote": {
+      const seconds = Number(content?.voice_note?.duration ?? 0);
+      return withCaption(`[Voice ${formatDuration(seconds)}]`);
+    }
+    case "messageVideo":
+      return withCaption("[Video]");
+    case "messageVideoNote":
+      return "[Video message]";
+    case "messageAnimation":
+      return withCaption("[GIF]");
+    case "messageAudio":
+      return withCaption(`[Audio${content?.audio?.title ? ` ${content.audio.title}` : ""}]`);
+    case "messageDocument":
+      return withCaption(`[File${content?.document?.file_name ? ` ${content.document.file_name}` : ""}]`);
+    case "messageSticker":
+      return "[Sticker]";
+    case "messageLocation":
+    case "messageVenue":
+      return "[Location]";
+    case "messageContact":
+      return "[Contact]";
+    case "messagePoll":
+      return `[Poll${content?.poll?.question?.text ? ` ${content.poll.question.text}` : ""}]`;
+    case "messageCall":
+      return "[Call]";
+    default:
+      // messageChatAddMembers -> [Chat add members]
+      return `[${type.replace(/^message/, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/^./, (c) => c.toUpperCase()) || "Message"}]`;
+  }
+}
+
+/** 75 -> "1:15". */
+export function formatDuration(seconds: number): string {
+  const total = Math.max(0, Math.round(Number.isFinite(seconds) ? seconds : 0));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
+export function userDisplayName(user: any): string {
+  const name = `${String(user?.first_name ?? "").trim()} ${String(user?.last_name ?? "").trim()}`.trim();
+  return name || String(user?.usernames?.active_usernames?.[0] ?? "") || "Unknown";
+}
+
+/**
+ * TDLib chat-list order (an int64 as a decimal string) compared without
+ * losing precision: larger comes first in the list.
+ */
+export function compareChatOrder(a: string, b: string): number {
+  const x = a.replace(/^0+(?=\d)/, "");
+  const y = b.replace(/^0+(?=\d)/, "");
+  if (x.length !== y.length) return y.length - x.length;
+  return y < x ? -1 : y > x ? 1 : 0;
+}
+
+/** "+1 555 123" -> "+1555123": what TDLib expects for a phone number. */
+export function normalizePhoneNumber(text: string): string {
+  const trimmed = text.trim();
+  const digits = trimmed.replace(/[^\d]/g, "");
+  return trimmed.startsWith("+") ? `+${digits}` : digits;
+}
+
+/** Login codes arrive as "12345" but are often pasted with spaces or dashes. */
+export function normalizeLoginCode(text: string): string {
+  return text.replace(/[^\d]/g, "");
+}

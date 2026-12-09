@@ -16,6 +16,7 @@ import microphonesApp from "./microphones";
 import notificationsApp from "./notifications";
 import calendarApp from "./calendar";
 import stocksApp from "./stocks";
+import telegramApp from "./telegram";
 import weatherApp from "./weather";
 import navigateApp from "./navigate";
 import compassApp from "./compass";
@@ -61,6 +62,7 @@ function hideUnused(app: AppDefinition): AppDefinition {
 const APPS_IN_ORDER: readonly AppDefinition[] = [
   launcherApp,
   aiChatApp,
+  telegramApp,
   timerApp,
   calculatorApp,
   terminalApp,

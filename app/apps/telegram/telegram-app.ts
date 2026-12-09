@@ -1,0 +1,306 @@
+import { knownFolders } from "@nativescript/core";
+import { GrayImage, type UiFont } from "../../graphics/image";
+import { containsRtl, isRtlParagraph } from "../../graphics/rtl-text";
+import { truncateText, wrapText } from "../../graphics/textwrap";
+import { getDefaultSmallFont } from "../../graphics/ui-fonts";
+import { EditTextSettingLayer, onAnySettingChanged, textSettingMenuItem, type ConfigSettingString } from "../../ui/dashboard-settings";
+import { type InputEvent } from "../../ui/gestures";
+import { type Layer, type LayerContext } from "../../ui/layers";
+import { MenuLayer, type MenuItem } from "../../ui/menu";
+import { Menu } from "../../ui/menu-core";
+import { lineStep } from "../../ui/metrics";
+import { createInProcessWindow, type InProcessAppOptions, type InProcessWindow } from "../../ui/shell/in-process-window";
+import { shell } from "../../ui/shell/shell";
+import { WINDOW_MENU_LAYOUT } from "../../ui/window-menu";
+import { FACECLAW_VERSION } from "../../version";
+import { TelegramClient, type TelegramAuthState, type TelegramChat } from "./telegram-client";
+import { nativeTdJson } from "./telegram-native";
+import {
+  telegramApiHashSetting,
+  telegramApiIdSetting,
+  telegramCodeEntry,
+  telegramPasswordEntry,
+  telegramPhoneEntry,
+} from "./telegram-settings";
+
+export const TELEGRAM_WINDOW_ID = "telegram";
+export const TELEGRAM_SURFACE_ID = "window:telegram";
+
+/** Text brightness: titles and messages, names, and quieter hints. */
+const TEXT_VALUE = 230;
+const NAME_VALUE = 170;
+const HINT_VALUE = 110;
+/** A chat row: title line and last-message line, and the gap between rows. */
+const CHAT_ROW_LINES = 2;
+const CHAT_ROW_GAP = 4;
+/** Space between the unread count and the chat title. */
+const UNREAD_GAP = 8;
+/** Vertical gap between messages in a chat. */
+const MESSAGE_GAP = 4;
+
+let sharedClient: TelegramClient | null = null;
+
+/** The one Telegram session; it keeps running after the window closes so chats stay current. */
+export function telegramClient(): TelegramClient {
+  if (sharedClient) return sharedClient;
+  const client = new TelegramClient({
+    tdjson: nativeTdJson(),
+    apiId: () => telegramApiIdSetting.get(),
+    apiHash: () => telegramApiHashSetting.get(),
+    dataDirectory: () => `${knownFolders.documents().path}/telegram`,
+    setInterval: (handler, ms) => setInterval(handler, ms),
+    clearInterval: (handle) => clearInterval(handle as ReturnType<typeof setInterval>),
+    deviceModel: "Even G2 (Faceclaw)",
+    applicationVersion: FACECLAW_VERSION,
+  });
+  // A one-shot entry typed on the phone goes to Telegram, then is cleared.
+  const consume = (entry: ConfigSettingString, submit: (value: string) => void): void => {
+    const value = entry.get();
+    if (!value) return;
+    entry.set("");
+    submit(value);
+  };
+  onAnySettingChanged(() => {
+    consume(telegramPhoneEntry, (value) => client.submitPhoneNumber(value));
+    consume(telegramCodeEntry, (value) => client.submitCode(value));
+    consume(telegramPasswordEntry, (value) => client.submitPassword(value));
+    if (client.state === "needs-keys") client.start();
+  });
+  sharedClient = client;
+  return client;
+}
+
+/** What a tap does on each sign-in screen, and the text there. */
+const SIGN_IN_TEXT: Partial<Record<TelegramAuthState, string>> = {
+  unsupported: "Telegram is not in this build of the app.",
+  "needs-keys": "Add your Telegram API ID and hash from my.telegram.org. Tap to type them on the phone.",
+  starting: "Connecting to Telegram...",
+  "needs-phone": "Tap to type your phone number on the phone.",
+  "needs-code": "Telegram sent you a login code. Tap to type it on the phone.",
+  "needs-password": "Tap to type your two-step password on the phone.",
+  closed: "Signed out.",
+  error: "Telegram stopped. Tap to try again.",
+};
+
+class TelegramLayer implements Layer {
+  private view: "chats" | "chat" = "chats";
+  /** Messages hidden below the view in the open chat (0 = newest at the bottom). */
+  private chatScroll = 0;
+  private sendError = "";
+  private readonly list = new Menu<TelegramChat>({
+    wrap: false,
+    rowGap: CHAT_ROW_GAP,
+    highlight: { radius: 6 },
+    getHeight: () => CHAT_ROW_LINES * lineStep(getDefaultSmallFont()) + CHAT_ROW_GAP,
+    draw: ({ image, item, x, y, width }) => this.drawChatRow(image, item, x, y, width),
+    onSelect: (chat) => this.openChat(chat),
+  });
+
+  constructor(private readonly client: TelegramClient) {}
+
+  /** Text from voice input or handwriting: a reply in the open chat. */
+  receiveText(text: string): void {
+    if (this.view !== "chat") return;
+    this.sendError = "";
+    this.client.sendText(text).catch((error) => {
+      this.sendError = `Not sent: ${String((error as Error)?.message ?? error)}`;
+    });
+  }
+
+  paint(ctx: LayerContext): GrayImage {
+    const { width, height, padding } = ctx.stack.getBaseSize();
+    const image = new GrayImage(width, height, 0);
+    const font = getDefaultSmallFont();
+    const area = { x: padding.left, y: padding.top, width: width - padding.left - padding.right, height: height - padding.top - padding.bottom };
+    const state = this.client.state;
+    if (state !== "ready") {
+      this.view = "chats";
+      let y = area.y;
+      const lines = [...wrapText(font, SIGN_IN_TEXT[state] ?? "", area.width)];
+      if (this.client.error) lines.push(...wrapText(font, this.client.error, area.width));
+      for (const line of lines) {
+        if (y + font.lineHeight > area.y + area.height) break;
+        image.drawText(font, area.x, y, line, line && this.client.error.includes(line) ? HINT_VALUE : TEXT_VALUE);
+        y += lineStep(font);
+      }
+      return image;
+    }
+    if (this.view === "chat" && this.client.openChat !== null) {
+      this.paintChat(image, font, area);
+      return image;
+    }
+    this.view = "chats";
+    const chats = this.client.chatList();
+    if (!chats.length) {
+      image.drawText(font, area.x, area.y, "Loading chats...", HINT_VALUE);
+      return image;
+    }
+    this.list.setItems(chats, this.list.selectedIndex ?? 0);
+    this.list.paint(image, { x: area.x, y: 0, width: area.width, height, padTop: padding.top, padBottom: padding.bottom }, ctx.stack.isFocused());
+    return image;
+  }
+
+  private drawChatRow(image: GrayImage, chat: TelegramChat, x: number, y: number, width: number): void {
+    const font = getDefaultSmallFont();
+    const unread = chat.unread > 0 ? String(chat.unread) : "";
+    const unreadWidth = unread ? font.measureText(unread) + UNREAD_GAP : 0;
+    drawLine(image, font, x, y, width - unreadWidth, chat.title || "(no title)", TEXT_VALUE);
+    if (unread) image.drawText(font, x + width - font.measureText(unread), y, unread, TEXT_VALUE);
+    const preview = chat.lastSender && chat.lastSender !== chat.title ? `${chat.lastSender}: ${chat.lastText}` : chat.lastText;
+    drawLine(image, font, x, y + lineStep(font), width, preview.replace(/\s+/g, " "), HINT_VALUE);
+  }
+
+  private paintChat(image: GrayImage, font: UiFont, area: { x: number; y: number; width: number; height: number }): void {
+    const step = lineStep(font);
+    drawLine(image, font, area.x, area.y, area.width, this.client.chatTitle(this.client.openChat!), NAME_VALUE);
+    const top = area.y + step + MESSAGE_GAP;
+    let bottom = area.y + area.height;
+    const footer = this.sendError || "Tap to write a reply";
+    bottom -= step;
+    drawLine(image, font, area.x, bottom, area.width, footer, HINT_VALUE);
+    bottom -= MESSAGE_GAP;
+    const messages = this.client.messages();
+    this.chatScroll = Math.max(0, Math.min(this.chatScroll, messages.length - 1));
+    if (!messages.length) {
+      image.drawText(font, area.x, top, "No messages yet", HINT_VALUE);
+      return;
+    }
+    // Newest at the bottom, filling upward.
+    for (let index = messages.length - 1 - this.chatScroll; index >= 0; index--) {
+      const message = messages[index]!;
+      const body = message.text.split("\n").flatMap((part) => wrapText(font, part, area.width));
+      const lines: Array<{ text: string; value: number }> = [
+        ...(message.sender ? [{ text: message.sender, value: NAME_VALUE }] : []),
+        ...body.map((text) => ({ text, value: message.outgoing ? NAME_VALUE : TEXT_VALUE })),
+      ];
+      const blockHeight = lines.length * step;
+      if (bottom - blockHeight < top) break;
+      let y = bottom - blockHeight;
+      for (const line of lines) {
+        drawLine(image, font, area.x, y, area.width, line.text, line.value);
+        y += step;
+      }
+      bottom -= blockHeight + MESSAGE_GAP;
+    }
+  }
+
+  async handleInput(event: InputEvent, ctx: LayerContext): Promise<void> {
+    const state = this.client.state;
+    if (event.type === "double-click") {
+      if (this.view === "chat") {
+        this.view = "chats";
+        this.client.closeOpenChat();
+        ctx.actions.requestRender();
+      } else {
+        shell.yieldFocusToSidebar();
+      }
+      return;
+    }
+    if (state !== "ready") {
+      if (event.type === "click") this.signInStep(ctx);
+      return;
+    }
+    if (this.view === "chat") {
+      if (event.type === "scroll-up") this.chatScroll++;
+      else if (event.type === "scroll-down") this.chatScroll = Math.max(0, this.chatScroll - 1);
+      else if (event.type === "click") {
+        // After this tap finishes routing: handwriting when the band is there, else voice.
+        setTimeout(() => {
+          if (!shell.startHandwritingInput()) shell.startVoiceInput();
+        }, 0);
+      }
+      ctx.actions.requestRender();
+      return;
+    }
+    await this.list.handleInput(event);
+    ctx.actions.requestRender();
+  }
+
+  private openChat(chat: TelegramChat): void {
+    this.view = "chat";
+    this.chatScroll = 0;
+    this.sendError = "";
+    this.client.openChatById(chat.id).catch((error) => {
+      this.sendError = String((error as Error)?.message ?? error);
+    });
+  }
+
+  private signInStep(ctx: LayerContext): void {
+    const edit = (setting: ConfigSettingString): void => {
+      void ctx.actions.startTextSettingEdit(setting);
+      ctx.stack.push(new EditTextSettingLayer(setting));
+    };
+    switch (this.client.state) {
+      case "needs-keys":
+        edit(telegramApiIdSetting.get() ? telegramApiHashSetting : telegramApiIdSetting);
+        return;
+      case "needs-phone":
+        edit(telegramPhoneEntry);
+        return;
+      case "needs-code":
+        edit(telegramCodeEntry);
+        return;
+      case "needs-password":
+        edit(telegramPasswordEntry);
+        return;
+      case "error":
+      case "closed":
+        this.client.start();
+        return;
+      default:
+        return;
+    }
+  }
+}
+
+/** One line, cut to fit; a right-to-left line (Persian, Arabic) is right-aligned. */
+function drawLine(image: GrayImage, font: UiFont, x: number, y: number, width: number, text: string, value: number): void {
+  const line = truncateText(font, text, width);
+  const lineX = containsRtl(line) && isRtlParagraph(line) ? x + Math.max(0, width - font.measureText(line)) : x;
+  image.drawText(font, lineX, y, line, value);
+}
+
+function telegramMenuItems(client: TelegramClient): MenuItem[] {
+  const items: MenuItem[] = [textSettingMenuItem(telegramApiIdSetting), textSettingMenuItem(telegramApiHashSetting)];
+  if (client.state === "ready") {
+    items.push({
+      label: "Sign out",
+      onSelect: (ctx) => {
+        ctx.stack.pop();
+        ctx.stack.push(new MenuLayer("Sign out of Telegram?", [
+          { label: "Sign out", onSelect: (confirm) => { confirm.stack.pop(); client.logOut(); } },
+          { label: "Cancel", onSelect: (confirm) => confirm.stack.pop() },
+        ], WINDOW_MENU_LAYOUT));
+      },
+    });
+  }
+  return items;
+}
+
+export function createTelegramAppWindow(options: InProcessAppOptions): InProcessWindow {
+  const client = telegramClient();
+  const layer = new TelegramLayer(client);
+  const app = createInProcessWindow({
+    appId: "telegram",
+    windowId: TELEGRAM_WINDOW_ID,
+    title: "Telegram",
+    iconLetter: "Tg",
+    icon: "send",
+    closeable: true,
+    actions: options.actions,
+    menuItems: () => telegramMenuItems(client),
+    receiveTextInput: (text) => layer.receiveText(text),
+    baseLayer: layer,
+    submitFrame: options.submitFrame,
+    setSurfaceVisible: options.setSurfaceVisible,
+    removeSurface: options.removeSurface,
+    onClosed: () => {
+      unsubscribe();
+      client.closeOpenChat();
+      options.onClosed();
+    },
+  });
+  const unsubscribe = client.onChange(app.requestRender);
+  client.start();
+  return app;
+}

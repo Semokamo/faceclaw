@@ -46,6 +46,13 @@ function fixture() {
       fetchStaticMapGray: async options => { maps.push(options); return delayMap ? await delayMap : { pixels: new Uint8Array([0, 128, 255]) }; },
     },
   };
+  // Navigate reaches search and routes through the provider switch; here it is Mapbox.
+  modules['../../native/maps-provider'] = {
+    isMapsConfigured: () => true,
+    supportsTransit: () => false,
+    geocodeForward: (...args) => modules['../../native/mapbox'].geocodeForward(...args),
+    fetchRoute: (...args) => modules['../../native/mapbox'].fetchRoute(...args),
+  };
   const global = { postMessage: message => messages.push(message) };
   const source = fs.readFileSync(path.join(__dirname, '../app/apps/navigate/navigate-app.worker.ts'), 'utf8') +
     '\nexports.probe = { startNavigation, startMap, stopNavigation, idleEntries, describeRouteStatus, state: () => ({ phase, headHeadingDeg, progress, mapImage, mapInFlight, mapLastError }) };';

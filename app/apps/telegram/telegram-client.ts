@@ -1,0 +1,459 @@
+/**
+ * The Telegram session: one TDLib client driven over its JSON interface,
+ * tracking sign-in, the main chat list and the open chat. Platform access
+ * (the native TDLib, timers, folders, credentials) is injected, so this runs
+ * unchanged under the node tests with a fake TDLib.
+ */
+import { compareChatOrder, messageContentText, normalizeLoginCode, normalizePhoneNumber, userDisplayName } from "./telegram-core";
+
+/** The native TDLib JSON client (FaceclawTelegram on iOS). */
+export interface TdJson {
+  createClient(): number;
+  send(clientId: number, request: string): void;
+  /** Next update or response for any client, or null when none is waiting. */
+  receive(): string | null;
+  execute(request: string): string | null;
+}
+
+export type TelegramEnvironment = {
+  tdjson: TdJson | null;
+  apiId(): string;
+  apiHash(): string;
+  /** Folder for TDLib's database and downloaded files. */
+  dataDirectory(): string;
+  setInterval(handler: () => void, ms: number): unknown;
+  clearInterval(handle: unknown): void;
+  deviceModel: string;
+  applicationVersion: string;
+};
+
+export type TelegramAuthState =
+  | "unsupported" // no TDLib in this build
+  | "needs-keys" // api_id / api_hash not set
+  | "starting"
+  | "needs-phone"
+  | "needs-code"
+  | "needs-password"
+  | "ready"
+  | "closed"
+  | "error";
+
+export type TelegramChat = {
+  id: number;
+  title: string;
+  order: string;
+  lastText: string;
+  lastSender: string;
+  lastDate: number;
+  unread: number;
+};
+
+export type TelegramMessage = {
+  id: number;
+  chatId: number;
+  sender: string;
+  outgoing: boolean;
+  text: string;
+  date: number;
+};
+
+/** How often TDLib's queue is drained, and the most responses taken per drain. */
+export const POLL_INTERVAL_MS = 100;
+const MAX_RESPONSES_PER_POLL = 200;
+/** Chats loaded into the main list, and messages kept for the open chat. */
+export const CHAT_LIST_LIMIT = 50;
+export const HISTORY_LIMIT = 40;
+/** getChatHistory may answer with fewer than asked; it is repeated this often to fill the view. */
+const HISTORY_PAGES = 3;
+
+type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
+
+export class TelegramClient {
+  private clientId: number | null = null;
+  private timer: unknown = null;
+  private nextExtra = 1;
+  private readonly pending = new Map<string, Pending>();
+  private readonly chats = new Map<number, TelegramChat>();
+  private readonly users = new Map<number, string>();
+  private readonly listeners = new Set<() => void>();
+  private authState: TelegramAuthState;
+  private errorText = "";
+  private openChatId: number | null = null;
+  private openMessages: TelegramMessage[] = [];
+
+  constructor(private readonly env: TelegramEnvironment) {
+    this.authState = env.tdjson ? "needs-keys" : "unsupported";
+  }
+
+  get state(): TelegramAuthState {
+    return this.authState;
+  }
+
+  get error(): string {
+    return this.errorText;
+  }
+
+  get openChat(): number | null {
+    return this.openChatId;
+  }
+
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** Start (or restart after an error or new keys). Safe to call repeatedly. */
+  start(): void {
+    const tdjson = this.env.tdjson;
+    if (!tdjson) return this.setState("unsupported");
+    if (!/^\d+$/.test(this.env.apiId().trim()) || !this.env.apiHash().trim()) return this.setState("needs-keys");
+    if (this.clientId !== null && this.authState !== "error" && this.authState !== "closed") return;
+    try {
+      tdjson.execute(JSON.stringify({ "@type": "setLogVerbosityLevel", new_verbosity_level: 1 }));
+      this.clientId = tdjson.createClient();
+      this.errorText = "";
+      this.setState("starting");
+      // The first request starts the client; its updates then drive sign-in.
+      this.send({ "@type": "getOption", name: "version" });
+      if (this.timer === null) this.timer = this.env.setInterval(() => this.poll(), POLL_INTERVAL_MS);
+    } catch (error) {
+      this.fail(error);
+    }
+  }
+
+  /** Drain TDLib's queue. */
+  poll(): void {
+    const tdjson = this.env.tdjson;
+    if (!tdjson) return;
+    for (let count = 0; count < MAX_RESPONSES_PER_POLL; count++) {
+      let raw: string | null;
+      try {
+        raw = tdjson.receive();
+      } catch (error) {
+        this.fail(error);
+        return;
+      }
+      if (!raw) return;
+      let message: any;
+      try {
+        message = JSON.parse(raw);
+      } catch {
+        continue;
+      }
+      if (message?.["@client_id"] !== undefined && message["@client_id"] !== this.clientId) continue;
+      try {
+        this.handle(message);
+      } catch (error) {
+        console.warn("telegram: handling an update failed", error);
+      }
+    }
+  }
+
+  submitPhoneNumber(text: string): void {
+    const phone = normalizePhoneNumber(text);
+    if (this.authState !== "needs-phone" || phone.replace("+", "").length < 5) return;
+    this.request({ "@type": "setAuthenticationPhoneNumber", phone_number: phone }).catch((error) => this.reportError(error));
+  }
+
+  submitCode(text: string): void {
+    const code = normalizeLoginCode(text);
+    if (this.authState !== "needs-code" || !code) return;
+    this.request({ "@type": "checkAuthenticationCode", code }).catch((error) => this.reportError(error));
+  }
+
+  submitPassword(text: string): void {
+    if (this.authState !== "needs-password" || !text) return;
+    this.request({ "@type": "checkAuthenticationPassword", password: text }).catch((error) => this.reportError(error));
+  }
+
+  logOut(): void {
+    if (this.clientId === null) return;
+    this.send({ "@type": "logOut" });
+  }
+
+  /** The main chat list, most recent first. */
+  chatList(): TelegramChat[] {
+    return Array.from(this.chats.values())
+      .filter((chat) => chat.order !== "0")
+      .sort((a, b) => compareChatOrder(a.order, b.order));
+  }
+
+  /** Oldest first. */
+  messages(): readonly TelegramMessage[] {
+    return this.openMessages;
+  }
+
+  chatTitle(chatId: number): string {
+    return this.chats.get(chatId)?.title ?? "";
+  }
+
+  async openChatById(chatId: number): Promise<void> {
+    if (this.openChatId !== null && this.openChatId !== chatId) this.closeOpenChat();
+    this.openChatId = chatId;
+    this.openMessages = [];
+    this.changed();
+    this.send({ "@type": "openChat", chat_id: chatId });
+    const byId = new Map<number, TelegramMessage>();
+    let fromId = 0;
+    for (let page = 0; page < HISTORY_PAGES && byId.size < HISTORY_LIMIT; page++) {
+      const result = await this.request({
+        "@type": "getChatHistory", chat_id: chatId, from_message_id: fromId, offset: 0,
+        limit: HISTORY_LIMIT - byId.size, only_local: false,
+      });
+      if (this.openChatId !== chatId) return;
+      const batch: any[] = Array.isArray(result?.messages) ? result.messages : [];
+      if (!batch.length) break;
+      for (const raw of batch) byId.set(raw.id, this.toMessage(raw));
+      fromId = batch[batch.length - 1].id;
+    }
+    // Keep anything that arrived while the history loaded.
+    for (const message of this.openMessages) byId.set(message.id, message);
+    this.openMessages = Array.from(byId.values()).sort((a, b) => a.id - b.id).slice(-HISTORY_LIMIT);
+    this.markRead();
+    this.changed();
+  }
+
+  closeOpenChat(): void {
+    if (this.openChatId === null) return;
+    this.send({ "@type": "closeChat", chat_id: this.openChatId });
+    this.openChatId = null;
+    this.openMessages = [];
+    this.changed();
+  }
+
+  /** Send text to the open chat. */
+  async sendText(text: string): Promise<void> {
+    const chatId = this.openChatId;
+    const trimmed = text.trim();
+    if (chatId === null || !trimmed) return;
+    await this.request({
+      "@type": "sendMessage",
+      chat_id: chatId,
+      input_message_content: { "@type": "inputMessageText", text: { "@type": "formattedText", text: trimmed } },
+    });
+  }
+
+  // --- TDLib plumbing ---
+
+  private send(request: object): void {
+    if (this.clientId === null || !this.env.tdjson) return;
+    this.env.tdjson.send(this.clientId, JSON.stringify(request));
+  }
+
+  private request(request: object): Promise<any> {
+    if (this.clientId === null || !this.env.tdjson) return Promise.reject(new Error("Telegram is not running."));
+    const extra = `r${this.nextExtra++}`;
+    return new Promise((resolve, reject) => {
+      this.pending.set(extra, { resolve, reject });
+      this.send({ ...request, "@extra": extra });
+    });
+  }
+
+  private handle(message: any): void {
+    const extra = message["@extra"];
+    if (typeof extra === "string" && this.pending.has(extra)) {
+      const pending = this.pending.get(extra)!;
+      this.pending.delete(extra);
+      if (message["@type"] === "error") pending.reject(new Error(String(message.message ?? "Telegram error")));
+      else pending.resolve(message);
+      return;
+    }
+    switch (message["@type"]) {
+      case "updateAuthorizationState":
+        this.handleAuthorization(message.authorization_state);
+        return;
+      case "updateUser":
+        if (message.user?.id !== undefined) this.users.set(message.user.id, userDisplayName(message.user));
+        return;
+      case "updateNewChat":
+        this.handleNewChat(message.chat);
+        return;
+      case "updateChatTitle":
+        this.patchChat(message.chat_id, (chat) => { chat.title = String(message.title ?? ""); });
+        return;
+      case "updateChatPosition":
+        this.patchChat(message.chat_id, (chat) => this.applyPosition(chat, message.position));
+        return;
+      case "updateChatLastMessage":
+        this.patchChat(message.chat_id, (chat) => {
+          this.applyLastMessage(chat, message.last_message);
+          for (const position of message.positions ?? []) this.applyPosition(chat, position);
+        });
+        return;
+      case "updateChatReadInbox":
+        this.patchChat(message.chat_id, (chat) => { chat.unread = Number(message.unread_count ?? 0); });
+        return;
+      case "updateNewMessage":
+        this.handleNewMessage(message.message);
+        return;
+      case "updateMessageSendSucceeded":
+        this.replaceMessage(message.old_message_id, message.message);
+        return;
+      default:
+        return;
+    }
+  }
+
+  private handleAuthorization(state: any): void {
+    switch (state?.["@type"]) {
+      case "authorizationStateWaitTdlibParameters": {
+        const directory = this.env.dataDirectory();
+        this.request({
+          "@type": "setTdlibParameters",
+          use_test_dc: false,
+          database_directory: `${directory}/db`,
+          files_directory: `${directory}/files`,
+          database_encryption_key: "",
+          use_file_database: true,
+          use_chat_info_database: true,
+          use_message_database: true,
+          use_secret_chats: false,
+          api_id: Number(this.env.apiId().trim()),
+          api_hash: this.env.apiHash().trim(),
+          system_language_code: "en",
+          device_model: this.env.deviceModel,
+          system_version: "",
+          application_version: this.env.applicationVersion,
+        }).catch((error) => this.fail(error));
+        return;
+      }
+      case "authorizationStateWaitPhoneNumber":
+        return this.setState("needs-phone");
+      case "authorizationStateWaitCode":
+        return this.setState("needs-code");
+      case "authorizationStateWaitPassword":
+        return this.setState("needs-password");
+      case "authorizationStateReady":
+        this.setState("ready");
+        this.request({ "@type": "loadChats", chat_list: { "@type": "chatListMain" }, limit: CHAT_LIST_LIMIT })
+          // 404 means every chat is already loaded.
+          .catch(() => {});
+        return;
+      case "authorizationStateWaitEmailAddress":
+      case "authorizationStateWaitEmailCode":
+      case "authorizationStateWaitRegistration":
+      case "authorizationStateWaitOtherDeviceConfirmation":
+        this.errorText = "Finish signing in with the Telegram app on your phone first.";
+        return this.setState("error");
+      case "authorizationStateLoggingOut":
+      case "authorizationStateClosing":
+        return this.setState("starting");
+      case "authorizationStateClosed":
+        // After a log out TDLib closes this client; a new one asks for the phone again.
+        this.clientId = null;
+        this.chats.clear();
+        this.openChatId = null;
+        this.openMessages = [];
+        this.setState("closed");
+        this.start();
+        return;
+      default:
+        return;
+    }
+  }
+
+  private handleNewChat(raw: any): void {
+    if (raw?.id === undefined) return;
+    const chat: TelegramChat = {
+      id: raw.id,
+      title: String(raw.title ?? ""),
+      order: "0",
+      lastText: "",
+      lastSender: "",
+      lastDate: 0,
+      unread: Number(raw.unread_count ?? 0),
+    };
+    this.applyLastMessage(chat, raw.last_message);
+    for (const position of raw.positions ?? []) this.applyPosition(chat, position);
+    this.chats.set(chat.id, chat);
+    this.changed();
+  }
+
+  private patchChat(chatId: number, patch: (chat: TelegramChat) => void): void {
+    const chat = this.chats.get(chatId);
+    if (!chat) return;
+    patch(chat);
+    this.changed();
+  }
+
+  private applyPosition(chat: TelegramChat, position: any): void {
+    if (position?.list?.["@type"] !== "chatListMain") return;
+    chat.order = String(position.order ?? "0");
+  }
+
+  private applyLastMessage(chat: TelegramChat, raw: any): void {
+    if (!raw) return;
+    const message = this.toMessage(raw);
+    chat.lastText = message.text;
+    chat.lastSender = message.sender;
+    chat.lastDate = message.date;
+  }
+
+  private handleNewMessage(raw: any): void {
+    if (!raw || raw.chat_id !== this.openChatId) return;
+    if (this.openMessages.some((message) => message.id === raw.id)) return;
+    this.openMessages = [...this.openMessages, this.toMessage(raw)].slice(-HISTORY_LIMIT);
+    if (!raw.is_outgoing) this.markRead();
+    this.changed();
+  }
+
+  private replaceMessage(oldId: number, raw: any): void {
+    if (!raw || raw.chat_id !== this.openChatId) return;
+    const updated = this.toMessage(raw);
+    this.openMessages = this.openMessages.map((message) => (message.id === oldId ? updated : message));
+    this.changed();
+  }
+
+  private markRead(): void {
+    if (this.openChatId === null || !this.openMessages.length) return;
+    this.send({
+      "@type": "viewMessages",
+      chat_id: this.openChatId,
+      message_ids: this.openMessages.map((message) => message.id),
+      force_read: true,
+    });
+  }
+
+  private toMessage(raw: any): TelegramMessage {
+    const sender = raw?.sender_id;
+    let name = "";
+    if (raw?.is_outgoing) name = "Me";
+    else if (sender?.["@type"] === "messageSenderUser") name = this.users.get(sender.user_id) ?? "";
+    else if (sender?.["@type"] === "messageSenderChat") name = this.chats.get(sender.chat_id)?.title ?? "";
+    return {
+      id: Number(raw?.id ?? 0),
+      chatId: Number(raw?.chat_id ?? 0),
+      sender: name,
+      outgoing: Boolean(raw?.is_outgoing),
+      text: messageContentText(raw?.content),
+      date: Number(raw?.date ?? 0),
+    };
+  }
+
+  /** A failed sign-in step: stay on that step and show why. */
+  private reportError(error: unknown): void {
+    this.errorText = String((error as Error)?.message ?? error);
+    this.changed();
+  }
+
+  private fail(error: unknown): void {
+    this.errorText = String((error as Error)?.message ?? error);
+    this.setState("error");
+  }
+
+  private setState(state: TelegramAuthState): void {
+    if (state !== "error" && state !== this.authState) this.errorText = "";
+    this.authState = state;
+    this.changed();
+  }
+
+  private changed(): void {
+    for (const listener of this.listeners) {
+      try {
+        listener();
+      } catch (error) {
+        console.warn("telegram listener failed", error);
+      }
+    }
+  }
+}
