@@ -40,7 +40,8 @@ export type LauncherOptions = {
   setSurfaceVisible: (visible: boolean) => void;
 };
 
-export const LAUNCHER_WINDOW_ID = "launcher";
+export { LAUNCHER_WINDOW_ID } from "../../ui/shell/window-ids";
+import { LAUNCHER_WINDOW_ID } from "../../ui/shell/window-ids";
 export const LAUNCHER_SURFACE_ID = "window:launcher";
 
 /** A folder's name, above its grid: how far in from the grid's side, and the gap under it. */

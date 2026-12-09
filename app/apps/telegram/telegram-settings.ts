@@ -4,12 +4,14 @@
  * submits each to Telegram and clears it straight away.
  */
 import { ConfigSettingString } from "../../ui/dashboard-settings";
+import { TELEGRAM_BUILD_API_HASH, TELEGRAM_BUILD_API_ID } from "./telegram-build-keys";
 
 export const telegramApiIdSetting = new ConfigSettingString({
   id: "telegram-api-id",
   label: "API ID",
   storageKey: "telegram.apiId",
   defaultValue: "",
+  dynamicDefault: () => TELEGRAM_BUILD_API_ID || undefined,
   editorTitle: "Telegram API ID (my.telegram.org)",
   glassesEditTitle: "Edit Telegram API ID",
   normalize: (value) => (value ?? "").replace(/\D/g, ""),
@@ -22,6 +24,7 @@ export const telegramApiHashSetting = new ConfigSettingString({
   label: "API hash",
   storageKey: "telegram.apiHash",
   defaultValue: "",
+  dynamicDefault: () => TELEGRAM_BUILD_API_HASH || undefined,
   inputKind: "password",
   editorTitle: "Telegram API hash (my.telegram.org)",
   glassesEditTitle: "Edit Telegram API hash",

@@ -285,7 +285,7 @@ function shellEnv({ wakeAction = 'voice-input', skipConfirmation = false } = {})
     '../notifications': {}, '../dashboard-settings': settings, './ambient-cards': {},
     './chrome-layer': { ShellChromeLayer: class {} }, './modal-layer': {}, './tool-debug-layer': {},
     './brightness-picker-layer': {}, './notification-modal-queue': load('app/ui/shell/notification-modal-queue.ts', {}),
-    './notification-popup-timeout': {},
+    './notification-popup-timeout': {}, './window-ids': { HOME_WINDOW_ID: 'home', LAUNCHER_WINDOW_ID: 'launcher' },
     '../../native/notification-icons': {}, '../../native/notification-sources': {},
     '../../assistant/tool-registry': {}, '../../assistant/date-format': {}, './geometry': {
       sidebarWidth: () => 64, minWindowTop: () => 96, switcherPosition: () => 'left', uiDepth: () => 0,

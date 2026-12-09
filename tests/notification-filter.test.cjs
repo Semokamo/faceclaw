@@ -169,31 +169,13 @@ test('a notification the switcher selected reports back and dismissal to it, and
   assert.deepEqual(again.drawList, last.drawList);
 });
 
-test('popup dismisses before confirmation; confirming disables the source even after the notification disappears', async () => {
-  const app = ui();
-  await app.input(app.popup, 'scroll-down');
-  await app.input(app.popup, 'scroll-down');
-  await app.input(app.popup, 'click');
-  assert.equal(app.dismissals(), 1);
-  assert.equal(app.closes(), 0);
-  assert.equal(app.prefs.shouldShowNotificationOnGlasses(mail.packageName), true);
-  assert.ok(app.paint(app.popup).texts.some(({ text }) => text.includes('Mail')));
-  assert.equal(app.closes(), 0);
-  await app.input(app.popup, 'scroll-down');
-  await app.input(app.popup, 'click');
-  assert.equal(app.prefs.shouldShowNotificationOnGlasses(mail.packageName), false);
-  assert.equal(app.closes(), 1);
-});
-
-test('cancel and back dismiss the popup without changing source preferences', async () => {
-  for (const cancel of ['click', 'double-click']) {
+test('a tap or a double tap closes the popup without acting on the notification', async () => {
+  for (const gesture of ['click', 'double-click']) {
     const app = ui();
     await app.input(app.popup, 'scroll-down');
-    await app.input(app.popup, 'scroll-down');
-    await app.input(app.popup, 'click');
-    await app.input(app.popup, cancel);
-    assert.equal(app.dismissals(), 1);
+    await app.input(app.popup, gesture);
     assert.equal(app.closes(), 1);
+    assert.equal(app.dismissals(), 0);
     assert.equal(app.prefs.shouldShowNotificationOnGlasses(mail.packageName), true);
   }
 });

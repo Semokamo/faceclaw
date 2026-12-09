@@ -25,14 +25,16 @@ export type NeuralBandInputKind =
  *
  *   any pinch, at once         -> ring-press (touch-down, for games that act on it)
  *   index tap                  -> click (select)
- *   index double tap           -> double-click (back; wakes or sleeps the display)
- *   middle tap                 -> menu (the shell's menu, whose first entry is the app's own)
- *   middle double tap          -> close-app (close the app in front)
+ *   index double tap           -> double-click (back; on the home screen, screen off)
+ *   middle tap                 -> double-click (back, like index double tap)
+ *   middle double tap          -> menu (the shell's menu, whose first entry is the app's own)
+ * While the screen is off NeuralBandRemote handles double taps itself:
+ * index wakes to the home screen, middle wakes to the app grid.
  *   thumb swipe                -> swipe-up/down/left/right
  *   index pinch-and-twist      -> scroll-up/down
  */
 /** Band-only actions with no ring equivalent; NeuralBandRemote runs them on the shell directly. */
-export type NeuralBandShellAction = "menu" | "close-app";
+export type NeuralBandShellAction = "menu";
 
 /** The middle finger's number in band gestures (the index finger is 0). */
 export const NEURAL_BAND_MIDDLE_FINGER = 1;
@@ -45,9 +47,9 @@ export function neuralBandInputFor(
     case "press":
       return "ring-press";
     case "tap":
-      return finger === NEURAL_BAND_MIDDLE_FINGER ? "menu" : "click";
+      return finger === NEURAL_BAND_MIDDLE_FINGER ? "double-click" : "click";
     case "double-tap":
-      return finger === NEURAL_BAND_MIDDLE_FINGER ? "close-app" : "double-click";
+      return finger === NEURAL_BAND_MIDDLE_FINGER ? "menu" : "double-click";
     case "swipe-up":
     case "swipe-down":
     case "swipe-left":

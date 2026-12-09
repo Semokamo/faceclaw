@@ -1,4 +1,5 @@
 import { startRemoteInput } from "../remote/service"
+import { firstPopup } from '../ui/shell/seen-notifications'
 import type { KeyboardInputSession } from '../ui/shell/keyboard-input'
 import { acceptInput, resetRingInputFilter } from "../ui/input-monitor";
 import { bindIosNotifications, iosNotificationsChanged, onIosNotificationPopup, readActiveNotifications } from '../native/notification-icons.ios'
@@ -264,6 +265,8 @@ export class IosPreviewController {
     onIosNotificationPopup(key => {
       const notification = readActiveNotifications(128).find(n => n.key === key)
       if (this.glassesLocked || !notification || !shouldPopUpNewNotification(notification.packageName)) return
+      // Once per notification: a reconnect re-sends old ones under new ids.
+      if (!firstPopup(notification)) return
       const woke = !shell.isScreenOn() && shell.wake('sidebar')
       shell.openNotificationModal(key, woke)
       this.requestShellRender()

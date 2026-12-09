@@ -132,26 +132,27 @@ test('system menu hides brightness in Auto and opens its picker between Voice in
     '../../graphics/image': graphics, '../layers': layers, '../menu': menu, '../gestures': gestures,
     '../dashboard-settings': f.settings, './geometry': f.geometry, './brightness-picker-layer': f.picker,
     './chrome-layer': { ShellChromeLayer: class {} },
-    './notification-modal-queue': load('app/ui/shell/notification-modal-queue.ts'),
+    './notification-modal-queue': load('app/ui/shell/notification-modal-queue.ts'), './window-ids': { HOME_WINDOW_ID: 'home', LAUNCHER_WINDOW_ID: 'launcher' },
   });
   shell.registerWindow({ windowId: 'test', appId: 'test', closeable: true, handleInput() {} });
   shell.openSystemMenu('test');
   let opened = shell.stack.layers.at(-1);
   assert.deepEqual(Array.from(opened.items, (item) => item.label),
-    ['Close app', 'Home', 'Voice input']);
+    ['Close app', 'Home', 'Screen off (keep place)', 'Voice input']);
   shell.stack.clearToBase();
   f.settings.brightnessSetting.set('40');
   shell.openSystemMenu('test');
   opened = shell.stack.layers.at(-1);
   assert.deepEqual(Array.from(opened.items, (item) => item.label),
-    ['Close app', 'Home', 'Voice input', 'Brightness']);
+    ['Close app', 'Home', 'Screen off (keep place)', 'Voice input', 'Brightness']);
+  await shell.stack.handleInput(gestures.makeInputEvent({ type: 'scroll-down' }));
   await shell.stack.handleInput(gestures.makeInputEvent({ type: 'scroll-down' }));
   await shell.stack.handleInput(gestures.makeInputEvent({ type: 'scroll-down' }));
   await shell.stack.handleInput(gestures.makeInputEvent({ type: 'click', source: 'ring' }));
   assert.ok(shell.stack.topMatches((layer) => layer instanceof f.picker.BrightnessPickerLayer));
   await shell.stack.handleInput(gestures.makeInputEvent({ type: 'double-click', source: 'ring' }));
   assert.ok(shell.stack.isAtBase());
-  assert.equal(shell.focus, 'sidebar');
+  assert.equal(shell.focus, 'window');
 });
 
 test('one menu gesture: the app\'s options come first, the gesture toggles the menu, and close-app closes the app', async () => {
@@ -160,7 +161,7 @@ test('one menu gesture: the app\'s options come first, the gesture toggles the m
     '../../graphics/image': graphics, '../layers': layers, '../menu': menu, '../gestures': gestures,
     '../dashboard-settings': f.settings, './geometry': f.geometry, './brightness-picker-layer': f.picker,
     './chrome-layer': { ShellChromeLayer: class {} },
-    './notification-modal-queue': load('app/ui/shell/notification-modal-queue.ts'),
+    './notification-modal-queue': load('app/ui/shell/notification-modal-queue.ts'), './window-ids': { HOME_WINDOW_ID: 'home', LAUNCHER_WINDOW_ID: 'launcher' },
     '../input-monitor': { acceptInput: () => true },
   });
   const received = [];
@@ -171,7 +172,7 @@ test('one menu gesture: the app\'s options come first, the gesture toggles the m
   assert.equal(shell.toggleMenu(), true);
   const opened = shell.stack.layers.at(-1);
   assert.deepEqual(Array.from(opened.items, (item) => item.label),
-    ['Notes options', 'Close app', 'Home', 'Voice input']);
+    ['Notes options', 'Close app', 'Home', 'Screen off (keep place)', 'Voice input']);
   // It opens on the app's options; selecting them hands the window its menu gesture.
   await shell.stack.handleInput(gestures.makeInputEvent({ type: 'click', source: 'ring' }));
   assert.ok(shell.stack.isAtBase());

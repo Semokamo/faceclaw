@@ -132,7 +132,7 @@ test('watch swipes left and right switch tabs while the tab strip is focused', a
   assert.ok(repaint(layer, drawn, ctx).includes('Public apps by popularity'), 'still on Top');
 
   // A left swipe in the list is "back", which focuses the tab strip.
-  await layer.handleInput(watch('swipe-left'), ctx);
+  await layer.handleInput(watch('double-click'), ctx);
   await layer.handleInput(watch('swipe-right'), ctx);
   await settle();
   assert.ok(repaint(layer, drawn, ctx).includes('Recently published apps'), 'right moved to New');

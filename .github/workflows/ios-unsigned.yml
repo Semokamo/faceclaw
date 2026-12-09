@@ -84,6 +84,22 @@ jobs:
           brew install gperf
           scripts/build_tdlib_ios.sh
 
+      - name: Build in the Telegram API keys (repository secrets)
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          path = "app/apps/telegram/telegram-build-keys.ts"
+          source = open(path).read()
+          for name, value in (("TELEGRAM_BUILD_API_ID", os.environ.get("TELEGRAM_API_ID", "")),
+                              ("TELEGRAM_BUILD_API_HASH", os.environ.get("TELEGRAM_API_HASH", ""))):
+              source = re.sub(rf'export const {name} = "";', f"export const {name} = {json.dumps(value.strip())};", source)
+          open(path, "w").write(source)
+          PY
+          grep -c '= ""' app/apps/telegram/telegram-build-keys.ts || true
+
       - name: Install packages
         run: |
           npm ci

@@ -2,7 +2,7 @@ import { knownFolders } from "@nativescript/core";
 import { GrayImage, type UiFont } from "../../graphics/image";
 import { containsRtl, isRtlParagraph } from "../../graphics/rtl-text";
 import { truncateText, wrapText } from "../../graphics/textwrap";
-import { getDefaultSmallFont } from "../../graphics/ui-fonts";
+import { getDefaultMediumFont } from "../../graphics/ui-fonts";
 import { EditTextSettingLayer, onAnySettingChanged, textSettingMenuItem, type ConfigSettingString } from "../../ui/dashboard-settings";
 import { type InputEvent } from "../../ui/gestures";
 import { type Layer, type LayerContext } from "../../ui/layers";
@@ -13,7 +13,7 @@ import { createInProcessWindow, type InProcessAppOptions, type InProcessWindow }
 import { shell } from "../../ui/shell/shell";
 import { WINDOW_MENU_LAYOUT } from "../../ui/window-menu";
 import { FACECLAW_VERSION } from "../../version";
-import { TelegramClient, type TelegramAuthState, type TelegramChat } from "./telegram-client";
+import { TelegramClient, type TelegramAuthState, type TelegramChat, type TelegramChatKind } from "./telegram-client";
 import { nativeTdJson } from "./telegram-native";
 import {
   telegramApiHashSetting,
@@ -35,6 +35,8 @@ const CHAT_ROW_LINES = 2;
 const CHAT_ROW_GAP = 4;
 /** Space between the unread count and the chat title. */
 const UNREAD_GAP = 8;
+/** Space above and below the label in a Chats / Groups / Channels row. */
+const KIND_ROW_PAD = 6;
 /** Vertical gap between messages in a chat. */
 const MESSAGE_GAP = 4;
 
@@ -82,8 +84,29 @@ const SIGN_IN_TEXT: Partial<Record<TelegramAuthState, string>> = {
   error: "Telegram stopped. Tap to try again.",
 };
 
+/** The first page: which list to open. */
+const KIND_ROWS: ReadonlyArray<{ kind: TelegramChatKind; label: string }> = [
+  { kind: "chat", label: "Chats" },
+  { kind: "group", label: "Groups" },
+  { kind: "channel", label: "Channels" },
+];
+
 class TelegramLayer implements Layer {
-  private view: "chats" | "chat" = "chats";
+  private view: "kinds" | "chats" | "chat" = "kinds";
+  private kind: TelegramChatKind = "chat";
+  private readonly kinds = new Menu<{ kind: TelegramChatKind; label: string }>({
+    items: KIND_ROWS,
+    wrap: false,
+    rowGap: CHAT_ROW_GAP,
+    highlight: { radius: 6 },
+    getHeight: () => lineStep(getDefaultMediumFont()) + KIND_ROW_PAD * 2 + CHAT_ROW_GAP,
+    draw: ({ image, item, x, y, width }) => this.drawKindRow(image, item.kind, item.label, x, y, width),
+    onSelect: (row) => {
+      this.kind = row.kind;
+      this.view = "chats";
+      this.list.setItems(this.client.chatList(row.kind), 0);
+    },
+  });
   /** Messages hidden below the view in the open chat (0 = newest at the bottom). */
   private chatScroll = 0;
   private sendError = "";
@@ -91,7 +114,7 @@ class TelegramLayer implements Layer {
     wrap: false,
     rowGap: CHAT_ROW_GAP,
     highlight: { radius: 6 },
-    getHeight: () => CHAT_ROW_LINES * lineStep(getDefaultSmallFont()) + CHAT_ROW_GAP,
+    getHeight: () => CHAT_ROW_LINES * lineStep(getDefaultMediumFont()) + CHAT_ROW_GAP,
     draw: ({ image, item, x, y, width }) => this.drawChatRow(image, item, x, y, width),
     onSelect: (chat) => this.openChat(chat),
   });
@@ -110,11 +133,11 @@ class TelegramLayer implements Layer {
   paint(ctx: LayerContext): GrayImage {
     const { width, height, padding } = ctx.stack.getBaseSize();
     const image = new GrayImage(width, height, 0);
-    const font = getDefaultSmallFont();
+    const font = getDefaultMediumFont();
     const area = { x: padding.left, y: padding.top, width: width - padding.left - padding.right, height: height - padding.top - padding.bottom };
     const state = this.client.state;
     if (state !== "ready") {
-      this.view = "chats";
+      this.view = "kinds";
       let y = area.y;
       const lines = [...wrapText(font, SIGN_IN_TEXT[state] ?? "", area.width)];
       if (this.client.error) lines.push(...wrapText(font, this.client.error, area.width));
@@ -129,19 +152,34 @@ class TelegramLayer implements Layer {
       this.paintChat(image, font, area);
       return image;
     }
+    const box = { x: area.x, y: 0, width: area.width, height, padTop: padding.top, padBottom: padding.bottom };
+    if (this.view === "kinds") {
+      this.kinds.paint(image, box, ctx.stack.isFocused());
+      return image;
+    }
     this.view = "chats";
-    const chats = this.client.chatList();
+    const chats = this.client.chatList(this.kind);
     if (!chats.length) {
-      image.drawText(font, area.x, area.y, "Loading chats...", HINT_VALUE);
+      image.drawText(font, area.x, area.y, this.client.chatList().length ? "Nothing here" : "Loading chats...", HINT_VALUE);
       return image;
     }
     this.list.setItems(chats, this.list.selectedIndex ?? 0);
-    this.list.paint(image, { x: area.x, y: 0, width: area.width, height, padTop: padding.top, padBottom: padding.bottom }, ctx.stack.isFocused());
+    this.list.paint(image, box, ctx.stack.isFocused());
     return image;
   }
 
+  private drawKindRow(image: GrayImage, kind: TelegramChatKind, label: string, x: number, y: number, width: number): void {
+    const font = getDefaultMediumFont();
+    const unread = this.client.chatList(kind).reduce((sum, chat) => sum + chat.unread, 0);
+    image.drawText(font, x, y + KIND_ROW_PAD, label, TEXT_VALUE);
+    if (unread > 0) {
+      const count = String(unread);
+      image.drawText(font, x + width - font.measureText(count), y + KIND_ROW_PAD, count, NAME_VALUE);
+    }
+  }
+
   private drawChatRow(image: GrayImage, chat: TelegramChat, x: number, y: number, width: number): void {
-    const font = getDefaultSmallFont();
+    const font = getDefaultMediumFont();
     const unread = chat.unread > 0 ? String(chat.unread) : "";
     const unreadWidth = unread ? font.measureText(unread) + UNREAD_GAP : 0;
     drawLine(image, font, x, y, width - unreadWidth, chat.title || "(no title)", TEXT_VALUE);
@@ -191,6 +229,9 @@ class TelegramLayer implements Layer {
         this.view = "chats";
         this.client.closeOpenChat();
         ctx.actions.requestRender();
+      } else if (this.view === "chats" && this.client.state === "ready") {
+        this.view = "kinds";
+        ctx.actions.requestRender();
       } else {
         shell.yieldFocusToSidebar();
       }
@@ -212,7 +253,7 @@ class TelegramLayer implements Layer {
       ctx.actions.requestRender();
       return;
     }
-    await this.list.handleInput(event);
+    await (this.view === "kinds" ? this.kinds : this.list).handleInput(event);
     ctx.actions.requestRender();
   }
 

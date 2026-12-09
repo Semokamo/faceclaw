@@ -22,7 +22,7 @@ import {
 import { type HandwritingListener, type HandwritingSource } from "../ui/shell/handwriting-input";
 import { shell } from "../ui/shell/shell";
 import { formatErrorMessage } from "../util/format-error";
-import { handwritingDialogPhase, neuralBandBatteryLevel, neuralBandInputFor, suppressedWhileWriting } from "./neural-band-core";
+import { handwritingDialogPhase, NEURAL_BAND_MIDDLE_FINGER, neuralBandBatteryLevel, neuralBandInputFor, suppressedWhileWriting } from "./neural-band-core";
 import type { WearRemoteInputKind } from "./wear-remote";
 
 export type NeuralBandRemoteHost = {
@@ -159,9 +159,15 @@ export class NeuralBandRemote implements HandwritingSource {
   private handleGesture(gesture: string, finger: number | undefined): void {
     if (!neuralBandEnabledSetting.get()) return;
     if (suppressedWhileWriting(gesture, this.handwritingListener !== null, Date.now() - this.lastCharacterAtMs)) return;
-    // Screen off: only a double tap gets through (it wakes the screen), so a
-    // stray pinch while the glasses sleep does nothing.
-    if (!shell.isScreenOn() && gesture !== "double-tap" && gesture !== "release") return;
+    // Screen off: only a double tap gets through, so a stray pinch while the
+    // glasses sleep does nothing. Index wakes to the home screen, middle to
+    // the app grid (or, after "Screen off (keep place)", both to where you were).
+    if (!shell.isScreenOn()) {
+      if (gesture !== "double-tap" || !this.takesInput()) return;
+      const target = finger === NEURAL_BAND_MIDDLE_FINGER ? "apps" : "home";
+      this.runOnShell(() => shell.wakeTo(target), "wake");
+      return;
+    }
     if (gesture === "hold" && finger !== undefined) {
       if (!this.takesInput()) return;
       this.holding.add(finger);
@@ -175,13 +181,7 @@ export class NeuralBandRemote implements HandwritingSource {
     }
     const kind = neuralBandInputFor(gesture, finger);
     if (!kind || !this.takesInput()) return;
-    if (!shell.isScreenOn()) {
-      // Any finger's double tap wakes; never act on what was under the dark screen.
-      this.inject("double-click");
-      return;
-    }
     if (kind === "menu") this.runOnShell(() => shell.toggleMenu(), "menu");
-    else if (kind === "close-app") this.runOnShell(() => shell.closeForegroundApp(), "close app");
     else this.inject(kind);
   }
 

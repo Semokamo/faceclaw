@@ -138,8 +138,7 @@ export function directionalFallback(event: InputEvent): InputEvent {
       return { ...base, type: "scroll-down" };
     case "swipe-right":
       return { ...base, type: "click", source: "ring" };
-    case "swipe-left":
-      return { ...base, type: "double-click", source: "ring" };
+    // Swipe left no longer means back: back is its own band gesture.
     default:
       return event;
   }

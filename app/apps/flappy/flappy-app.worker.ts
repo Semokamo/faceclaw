@@ -19,7 +19,7 @@
  *
  * Controls: a touch-down on the ring or watch pad (ring-press) flaps
  * immediately; a click, a watch swipe in either direction or a crown turn
- * without one flaps too. Double-click pauses;
+ * without one flaps too. A double tap while flying flaps too;
  * tap-then-hold opens the window menu. Ready / paused / game over: click or
  * a swipe starts or resumes, double-click yields focus. Losing input focus
  * mid-flight (a shell overlay such as the system menu or a notification,
@@ -110,10 +110,6 @@ const SFX_GAME_OVER: Step[] = [
   { freq: 440, duty: 45, ms: 150 },
   { freq: 392, duty: 45, ms: 150 },
   { freq: 294, duty: 50, ms: 320 },
-];
-const SFX_PAUSE: Step[] = [
-  { freq: 1319, duty: 40, ms: 60 },
-  { freq: 880, duty: 40, ms: 110 },
 ];
 const SFX_RESUME: Step[] = [
   { freq: 880, duty: 40, ms: 60 },
@@ -457,9 +453,10 @@ function handleFlightInput(window: FlappyWindow, event: InputEvent, frameId: num
       if (event.source === "watch" && !followsPress) flap(window);
       break;
     case "double-click":
+      // Quick taps while flying read as a double tap: flap, never pause.
+      // (Leaving mid-flight goes through the menu, which pauses.)
       if (window.phase === "playing") {
-        window.phase = "paused";
-        playSfx(window, SFX_PAUSE);
+        if (!followsPress) flap(window);
       } else {
         frameTimings.finishFrame(frameId, "discarded: flappy yielded focus");
         post({ type: "yield-focus", windowId: window.windowId });

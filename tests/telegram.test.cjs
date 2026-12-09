@@ -15,7 +15,7 @@ function load(file, modules = {}) {
 }
 
 const core = load('app/apps/telegram/telegram-core.ts');
-const { TelegramClient } = load('app/apps/telegram/telegram-client.ts', { './telegram-core': core });
+const { TelegramClient, chatKind } = load('app/apps/telegram/telegram-client.ts', { './telegram-core': core });
 
 function fakeTd() {
   const sent = [];
@@ -174,4 +174,12 @@ test('message content becomes short readable text', () => {
   assert.equal(core.formatDuration(5), '0:05');
   assert.ok(core.compareChatOrder('10', '9') < 0);
   assert.equal(core.compareChatOrder('5', '5'), 0);
+});
+
+test('chats sort into chats, groups (supergroups included) and channels', () => {
+  assert.equal(chatKind({ '@type': 'chatTypePrivate' }), 'chat');
+  assert.equal(chatKind({ '@type': 'chatTypeSecret' }), 'chat');
+  assert.equal(chatKind({ '@type': 'chatTypeBasicGroup' }), 'group');
+  assert.equal(chatKind({ '@type': 'chatTypeSupergroup', is_channel: false }), 'group');
+  assert.equal(chatKind({ '@type': 'chatTypeSupergroup', is_channel: true }), 'channel');
 });

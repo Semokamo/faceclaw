@@ -292,6 +292,11 @@ export class SingleNotificationLayer implements Layer {
       this.close(ctx);
       return;
     }
+    // A pop-up is a glance: a tap closes it too. Its actions are in the Notifications app.
+    if (this.options.origin === "new-notification-modal" && event.type === "click") {
+      this.close(ctx);
+      return;
+    }
     if (event.type === "scroll-up" || event.type === "scroll-down") {
       await this.detailMenu.handleInput(event);
       return;

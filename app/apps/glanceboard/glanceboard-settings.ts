@@ -59,8 +59,8 @@ export const glanceboardEnabledSetting = new ConfigSettingBoolean({
   id: "glanceboard-enabled",
   label: "Enable Glanceboard",
   storageKey: "glanceboard.enabled",
-  // On by default: looking up shows the dashboard, as on the stock G2.
-  defaultValue: true,
+  // Off: the home screen (app/apps/home) is the dashboard, shown on wake.
+  defaultValue: false,
   description:
     "While the display is asleep, a tap, a long-press or a head-tilt shows the Glanceboard instead of the regular UI. Double-tap still wakes the regular UI.",
 });

@@ -111,7 +111,7 @@ test('with a RayNeo iO the store shows the notice and loads nothing', async () =
 
   await layer.handleInput({ type: 'double-click', source: 'ring' }, ctx);
   await layer.handleInput({ type: 'swipe-left', source: 'watch', timestampMs: 0 }, ctx);
-  assert.equal(calls.yields, 2, 'double-click and a back swipe leave the window');
+  assert.equal(calls.yields, 1, 'double-click leaves the window; a left swipe is not back');
 });
 
 test('an installed app\'s store page opens to the notice, naming the app', () => {

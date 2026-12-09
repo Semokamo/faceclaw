@@ -1,6 +1,7 @@
 import { type AppDefinition } from "./app-definition";
 import aiChatApp from "./ai-chat";
 import launcherApp from "./launcher";
+import homeApp from "./home";
 import timerApp from "./timer";
 import calculatorApp from "./calculator";
 import terminalApp from "./terminal";
@@ -61,6 +62,7 @@ function hideUnused(app: AppDefinition): AppDefinition {
 
 const APPS_IN_ORDER: readonly AppDefinition[] = [
   launcherApp,
+  homeApp,
   aiChatApp,
   telegramApp,
   timerApp,

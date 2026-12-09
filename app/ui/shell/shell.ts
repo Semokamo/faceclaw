@@ -1,4 +1,5 @@
 import { encodeShellScene } from "../../graphics/shell-scene";
+import { HOME_WINDOW_ID, LAUNCHER_WINDOW_ID } from "./window-ids";
 import { GrayImage } from "../../graphics/image";
 import { singlePlane, type Plane } from "../../graphics/plane";
 import { getDefaultSmallFont } from "../../graphics/ui-fonts";
@@ -482,6 +483,8 @@ class Shell {
   /** The window last told it holds input focus (see syncInputFocus). */
   private inputFocusedWindowId: string | null = null;
   private screenOn = true;
+  /** Set by "Screen off (keep place)": the next wake returns to where the screen went off. */
+  private keepPlaceOnWake = false;
   private lastInputAtMs = Date.now();
   /** The most recent input event received, for windows gaining focus (see ShellWindow.onFocus). */
   private lastInput: InputEvent | null = null;
@@ -874,7 +877,47 @@ class Shell {
    * kept, except that one on a status bar item goes back to its window.
    */
   sleep(): void {
+    this.sleepAndKeepPlace(false);
+  }
+
+  /**
+   * Screen off from the system menu's "Screen off (keep place)": the next wake
+   * returns to exactly this app and page instead of the home screen.
+   */
+  sleepKeepingPlace(): void {
+    this.sleepAndKeepPlace(true);
+  }
+
+  /**
+   * Wake the screen on the home screen ("home"), the app grid ("apps"), or,
+   * after "Screen off (keep place)", where it was. Waking to a window that
+   * isn't there (no home screen in this build) wakes as before.
+   */
+  wakeTo(target: "home" | "apps"): boolean {
+    const keepPlace = this.keepPlaceOnWake;
+    this.keepPlaceOnWake = false;
+    if (keepPlace) return this.wake(this.foregroundWindow() ? "window" : "sidebar");
+    const windowId = target === "home" ? HOME_WINDOW_ID : LAUNCHER_WINDOW_ID;
+    if (this.windows.some((window) => window.windowId === windowId)) {
+      const woke = this.wake("window");
+      this.focusWindow(windowId);
+      this.config.requestShellRender();
+      return woke;
+    }
+    return this.wake(this.userWakeFocus());
+  }
+
+  /** The home screen in front, when this build has one; false otherwise. */
+  goHome(): boolean {
+    if (!this.windows.some((window) => window.windowId === HOME_WINDOW_ID)) return false;
+    this.focusWindow(HOME_WINDOW_ID);
+    this.config.requestShellRender();
+    return true;
+  }
+
+  private sleepAndKeepPlace(keepPlace: boolean): void {
     if (!this.screenOn) return;
+    this.keepPlaceOnWake = keepPlace;
     this.returnFromStatusItem();
     this.cancelEscapeMenuTimer();
     this.screenOn = false;
@@ -1010,8 +1053,19 @@ class Shell {
     this.config.requestShellRender();
   }
 
+  /** A system menu or picker closed: input goes back to the app in front. */
+  private returnFocusToWindow(): void {
+    if (this.windows.length) this.focus = "window";
+    this.syncInputFocus();
+    this.foregroundWindow()?.requestRender?.();
+    this.config.requestShellRender();
+  }
+
   /** Called by a window when the user backs out of its root (double-tap). */
   yieldFocusToSidebar(): void {
+    // With a home screen, backing out of an app's top level goes there
+    // (the home screen's own back turns the screen off).
+    if (this.foregroundWindow()?.windowId !== HOME_WINDOW_ID && this.goHome()) return;
     if (this.focus === "sidebar") return;
     this.focus = "sidebar";
     // Repaint the window so its selection highlight dims to the unfocused
@@ -1122,7 +1176,7 @@ class Shell {
 
     if (!this.screenOn) {
       if (event.type === "double-click") {
-        this.wake(this.userWakeFocus());
+        this.wakeTo("home");
         return { shell: true, window: false };
       }
       return { shell: false, window: false };
@@ -1757,6 +1811,16 @@ class Shell {
    * now (no source, screen off, another dialog or overlay up).
    */
   startHandwritingInput(): boolean {
+    try {
+      return this.openHandwritingInput();
+    } catch (error) {
+      console.error("handwriting failed to start", error);
+      this.showAlert(`Handwriting failed: ${String((error as Error)?.message ?? error)}`);
+      return true;
+    }
+  }
+
+  private openHandwritingInput(): boolean {
     const source = this.config.handwritingSource?.();
     if (!source || !this.screenOn || this.activeVoiceLayer || this.activeKeyboardLayer || this.activeHandwritingLayer) return false;
     if (!this.stack.isAtBase()) return false;
@@ -2101,6 +2165,15 @@ class Shell {
         label: "Home",
         onSelect: (ctx) => {
           ctx.stack.pop();
+          if (!this.goHome()) this.yieldFocusToSidebar();
+        },
+      },
+      {
+        label: "Screen off (keep place)",
+        onSelect: (ctx) => {
+          layer.keepWindowFocus = true;
+          ctx.stack.pop();
+          this.sleepKeepingPlace();
         },
       },
       ...(this.config.voiceInputEnabled === false ? [] : [{
@@ -2128,13 +2201,14 @@ class Shell {
         label: "Brightness",
         onSelect: (ctx) => {
           ctx.stack.pop();
-          ctx.stack.push(new BrightnessPickerLayer(() => this.yieldFocusToSidebar()));
+          ctx.stack.push(new BrightnessPickerLayer(() => this.returnFocusToWindow()));
           this.config.requestShellRender();
         },
       });
     }
     // The app's menu is an entry above, so there is no gesture to explain.
-    const layer = new ShellOverlayMenuLayer(items, undefined, () => this.yieldFocusToSidebar());
+    // Closing the menu (back) returns to the app it was opened over.
+    const layer = new ShellOverlayMenuLayer(items, undefined, () => this.returnFocusToWindow());
     layer.selectItem(initialSelection);
     this.stack.push(layer);
     // Tell the window the system menu opened over it: an app with its own

@@ -38,8 +38,15 @@ export type TelegramAuthState =
   | "closed"
   | "error";
 
+/**
+ * Which list a chat belongs in. Telegram's "supergroups" (most large or
+ * modern groups) count as groups; only channels are kept apart.
+ */
+export type TelegramChatKind = "chat" | "group" | "channel";
+
 export type TelegramChat = {
   id: number;
+  kind: TelegramChatKind;
   title: string;
   order: string;
   lastText: string;
@@ -67,6 +74,18 @@ export const HISTORY_LIMIT = 40;
 const HISTORY_PAGES = 3;
 
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
+
+/** TDLib's chat type as a list: private and secret chats, groups (supergroups included), channels. */
+export function chatKind(type: any): TelegramChatKind {
+  switch (type?.["@type"]) {
+    case "chatTypeBasicGroup":
+      return "group";
+    case "chatTypeSupergroup":
+      return type.is_channel ? "channel" : "group";
+    default:
+      return "chat";
+  }
+}
 
 export class TelegramClient {
   private clientId: number | null = null;
@@ -171,10 +190,10 @@ export class TelegramClient {
     this.send({ "@type": "logOut" });
   }
 
-  /** The main chat list, most recent first. */
-  chatList(): TelegramChat[] {
+  /** The main chat list (one kind of chat, or all), most recent first. */
+  chatList(kind?: TelegramChatKind): TelegramChat[] {
     return Array.from(this.chats.values())
-      .filter((chat) => chat.order !== "0")
+      .filter((chat) => chat.order !== "0" && (!kind || chat.kind === kind))
       .sort((a, b) => compareChatOrder(a.order, b.order));
   }
 
@@ -356,6 +375,7 @@ export class TelegramClient {
     if (raw?.id === undefined) return;
     const chat: TelegramChat = {
       id: raw.id,
+      kind: chatKind(raw.type),
       title: String(raw.title ?? ""),
       order: "0",
       lastText: "",
