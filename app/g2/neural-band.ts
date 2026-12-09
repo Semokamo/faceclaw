@@ -159,6 +159,9 @@ export class NeuralBandRemote implements HandwritingSource {
   private handleGesture(gesture: string, finger: number | undefined): void {
     if (!neuralBandEnabledSetting.get()) return;
     if (suppressedWhileWriting(gesture, this.handwritingListener !== null, Date.now() - this.lastCharacterAtMs)) return;
+    // Screen off: only a double tap gets through (it wakes the screen), so a
+    // stray pinch while the glasses sleep does nothing.
+    if (!shell.isScreenOn() && gesture !== "double-tap" && gesture !== "release") return;
     if (gesture === "hold" && finger !== undefined) {
       if (!this.takesInput()) return;
       this.holding.add(finger);
@@ -172,6 +175,11 @@ export class NeuralBandRemote implements HandwritingSource {
     }
     const kind = neuralBandInputFor(gesture, finger);
     if (!kind || !this.takesInput()) return;
+    if (!shell.isScreenOn()) {
+      // Any finger's double tap wakes; never act on what was under the dark screen.
+      this.inject("double-click");
+      return;
+    }
     if (kind === "menu") this.runOnShell(() => shell.toggleMenu(), "menu");
     else if (kind === "close-app") this.runOnShell(() => shell.closeForegroundApp(), "close app");
     else this.inject(kind);

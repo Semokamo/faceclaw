@@ -17,10 +17,6 @@ const DEFAULT_ASSIGNMENTS: Record<string, string> = {
   minesweeper: "Games",
   pinball: "Games",
   flappy: "Games",
-  calculator: "Prototypes",
-  microphones: "Prototypes",
-  nightscout: "Prototypes",
-  roam: "Prototypes",
 };
 
 export const FOLDER_NAME_MAX_LENGTH = 24;

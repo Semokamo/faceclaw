@@ -64,7 +64,7 @@ test('layout defaults to 2x2; expanding preserves stored slots and remembers the
   s.glanceLayoutSetting.set('2x3');
   assert.equal(s.glanceLayout(), layout.SIX_SLOT_LAYOUT);
   assert.deepEqual(Array.from(s.glanceSlotSettings(), (slot) => slot.get()),
-    ['compass', 'calendar', 'music', 'calendar', 'none', 'none']);
+    ['compass', 'calendar', 'health', 'stocks', 'none', 'none']);
   s.glanceSlotSettings()[5].set('nightscout');
   s.glanceLayoutSetting.set('2x2');
   assert.equal(s.glanceSlotSettings().length, 4);
@@ -79,7 +79,7 @@ test('a spanning widget in the middle row keeps only one adjacent partner', () =
   for (const index of [0, 2, 4]) slots[index].set('terminal');
   s.clearConflictingSlots(s.glanceLayout(), 2, 'terminal');
   assert.deepEqual(Array.from(slots, (slot) => slot.get()),
-    ['terminal', 'calendar', 'terminal', 'calendar', 'none', 'none']);
+    ['terminal', 'calendar', 'terminal', 'stocks', 'none', 'none']);
   slots[4].set('terminal');
   s.clearConflictingSlots(s.glanceLayout(), 4, 'terminal');
   assert.equal(slots[0].get(), 'none');

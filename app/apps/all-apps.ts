@@ -15,6 +15,7 @@ import teleprompterApp from "./teleprompter";
 import microphonesApp from "./microphones";
 import notificationsApp from "./notifications";
 import calendarApp from "./calendar";
+import stocksApp from "./stocks";
 import weatherApp from "./weather";
 import navigateApp from "./navigate";
 import compassApp from "./compass";
@@ -35,7 +36,29 @@ import onboardingApp from "./onboarding";
  * from the grid). The sole registry: the controller, launcher, and assistant
  * tools all discover apps here.
  */
-export const ALL_APPS: readonly AppDefinition[] = [
+/**
+ * Built-in apps kept out of the launcher (and what mirrors it) to keep the
+ * glasses simple. They still exist and can be launched by id; delete an id
+ * here to bring its app back to the grid.
+ */
+export const HIDDEN_APP_IDS: ReadonlySet<string> = new Set([
+  "terminal",
+  "t3code",
+  "files",
+  "nightscout",
+  "teleprompter",
+  "compass",
+  "roam",
+  "developer",
+  "evenhub",
+  "calculator",
+]);
+
+function hideUnused(app: AppDefinition): AppDefinition {
+  return HIDDEN_APP_IDS.has(app.appId) ? { ...app, showInLauncher: false } : app;
+}
+
+const APPS_IN_ORDER: readonly AppDefinition[] = [
   launcherApp,
   aiChatApp,
   timerApp,
@@ -52,6 +75,7 @@ export const ALL_APPS: readonly AppDefinition[] = [
   microphonesApp,
   notificationsApp,
   calendarApp,
+  stocksApp,
   weatherApp,
   navigateApp,
   compassApp,
@@ -67,3 +91,5 @@ export const ALL_APPS: readonly AppDefinition[] = [
   settingsApp,
   onboardingApp,
 ];
+
+export const ALL_APPS: readonly AppDefinition[] = APPS_IN_ORDER.map(hideUnused);

@@ -1,4 +1,6 @@
 import type { GlassesType } from "../ui/dashboard-settings";
+import { getBooleanSetting } from "./settings-store";
+import { GLASSES_SOUNDS_MUTED_KEY } from "./glasses-sounds";
 import type { RingInput } from "../g2/ring-input";
 import { ImageSource, Utils } from "@nativescript/core";
 import * as frameTimings from "./frame-timings";
@@ -781,6 +783,8 @@ export class FaceclawCommunicatorBridge {
 
   /** Play a CFW mode-5 kind-4 tone sequence (complete wire payload). */
   async playBuzzerSequence(payload: Uint8Array): Promise<void> {
+    // Settings > Display > Mute glasses beeps (glassesSoundsMutedSetting in dashboard-settings.ts).
+    if (getBooleanSetting(GLASSES_SOUNDS_MUTED_KEY, false)) return;
     const snapshot = new Uint8Array(payload);
     await this.enqueueJavaCall(() => {
       this.communicator.playBuzzerSequence(this.buzzerBuffer.load(snapshot));

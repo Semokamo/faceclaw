@@ -70,10 +70,8 @@ import { ShellModalLayer } from "./modal-layer";
 import { NotificationModalQueue } from "./notification-modal-queue";
 import { NotificationPopupTimeout } from "./notification-popup-timeout";
 import { ALL_NOTIFICATIONS, readActiveNotifications } from "../../native/notification-icons";
-import { ToolDebugMenuLayer } from "./tool-debug-layer";
 import type { InProcessWindow } from "./in-process-window";
 import { BrightnessPickerLayer } from "./brightness-picker-layer";
-import { toolRegistry } from "../../assistant/tool-registry";
 import { formatDateTime } from "../../assistant/date-format";
 import {
   appViewportRect,
@@ -101,7 +99,7 @@ import type { Viewport } from "../viewport";
  * Input flow: every event enters via receiveInput. The shell consumes
  * everything while the sidebar or a shell overlay has focus and forwards the
  * rest to the focused window. Long-press opens the shell-owned system menu
- * (Focus app switcher, Voice input, Brightness, Close window, Debug) without reaching the
+ * (Home, Voice input, Brightness, Close app) without reaching the
  * app, so the shell keeps working when a window's handler hangs; a window
  * that claims long-press for a move of its own gets it forwarded instead, and
  * holding the press past the escape threshold still opens the system menu.
@@ -2093,14 +2091,14 @@ class Shell {
       });
     }
     // The menu opens on the app's options when it has some; otherwise on Focus
-    // app switcher, past Close app, so a reflexive tap never closes the window.
+    // Home, past Close app, so a reflexive tap never closes the window.
     const initialSelection = appMenu ? 0 : items.length;
     items.push(
       {
         // Defocus the app (hand focus to the sidebar) without closing it: the
         // reliable way out of an app that consumes double-click. Closing the
         // menu is what yields focus, so popping is the whole action.
-        label: "Focus app switcher",
+        label: "Home",
         onSelect: (ctx) => {
           ctx.stack.pop();
         },
@@ -2135,13 +2133,6 @@ class Shell {
         },
       });
     }
-    items.push({
-      label: "Debug",
-      onSelect: (ctx) => {
-        ctx.stack.pop();
-        this.openToolDebugDialog();
-      },
-    });
     // The app's menu is an entry above, so there is no gesture to explain.
     const layer = new ShellOverlayMenuLayer(items, undefined, () => this.yieldFocusToSidebar());
     layer.selectItem(initialSelection);
@@ -2149,26 +2140,6 @@ class Shell {
     // Tell the window the system menu opened over it: an app with its own
     // context menu up closes it, so the two context menus never stack.
     void foreground.handleInput(makeInputEvent({ type: "system-menu-opened" }), 0);
-    this.config.requestShellRender();
-  }
-
-  /**
-   * Escape menu > Debug: list the assistant tools registered for the
-   * foreground window's app (live or gated). System-wide "always" tools are
-   * constant and omitted.
-   */
-  private openToolDebugDialog(): void {
-    const foreground = this.foregroundWindow();
-    const appId = foreground?.appId ?? null;
-    const entries = appId
-      ? toolRegistry
-          .listToolsForDebug()
-          .filter(
-            (entry) =>
-              entry.spec.name.startsWith(`app.${appId}.`) || entry.windowId === foreground!.windowId,
-          )
-      : [];
-    this.stack.push(new ToolDebugMenuLayer(appId, entries, () => this.yieldFocusToSidebar()));
     this.config.requestShellRender();
   }
 

@@ -34,7 +34,7 @@ export type InProcessWindowOptions = {
   immersive?: boolean;
   /**
    * The window's tap-then-hold context menu: app-specific entries only (the
-   * shared Focus app switcher / Voice input / Close window entries live in
+   * shared Home / Voice input / Close window entries live in
    * the shell's system menu, on long-press). Called at open time, so the
    * items can reflect current app state. Omitted or empty means the window
    * has no menu of its own, and tap-then-hold opens the system menu instead.

@@ -78,6 +78,7 @@ import {
   enumSettingMenuItem,
   firmwareDebugFlagsSetting,
   lockScreenEnabledSetting,
+  glassesSoundsMutedSetting,
   menuAnimationSetting,
   newNotificationDisplaySetting,
   showBleBandwidthSetting,
@@ -141,6 +142,7 @@ function settingsSections(): SettingsSection[] {
         }),
         toggleSettingMenuItem(lockScreenEnabledSetting),
         toggleSettingMenuItem(wakeToLastAppSetting),
+        toggleSettingMenuItem(glassesSoundsMutedSetting),
         // A band (at one of five heights) / Tall / Full Screen; the
         // dashboard controller moves or reflows windows on change.
         enumSettingMenuItem(displayLayoutSetting),

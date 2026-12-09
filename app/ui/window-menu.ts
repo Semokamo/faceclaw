@@ -9,7 +9,7 @@ import type { Viewport, ViewportSize } from "./viewport";
 /**
  * The window context menu, opened by tap-then-hold: an app's own menu,
  * holding its app-specific actions. The shell's system menu (long-press)
- * carries the entries every window shares — Focus app switcher, Voice input,
+ * carries the entries every window shares — Home, Voice input,
  * Close window — so an app with nothing of its own to offer has no menu of
  * its own: tap-then-hold then opens the system menu in its place, so both
  * gestures land on the same menu. The system menu is also the safety net:

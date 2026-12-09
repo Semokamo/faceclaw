@@ -138,13 +138,13 @@ test('system menu hides brightness in Auto and opens its picker between Voice in
   shell.openSystemMenu('test');
   let opened = shell.stack.layers.at(-1);
   assert.deepEqual(Array.from(opened.items, (item) => item.label),
-    ['Close app', 'Focus app switcher', 'Voice input', 'Debug']);
+    ['Close app', 'Home', 'Voice input']);
   shell.stack.clearToBase();
   f.settings.brightnessSetting.set('40');
   shell.openSystemMenu('test');
   opened = shell.stack.layers.at(-1);
   assert.deepEqual(Array.from(opened.items, (item) => item.label),
-    ['Close app', 'Focus app switcher', 'Voice input', 'Brightness', 'Debug']);
+    ['Close app', 'Home', 'Voice input', 'Brightness']);
   await shell.stack.handleInput(gestures.makeInputEvent({ type: 'scroll-down' }));
   await shell.stack.handleInput(gestures.makeInputEvent({ type: 'scroll-down' }));
   await shell.stack.handleInput(gestures.makeInputEvent({ type: 'click', source: 'ring' }));
@@ -171,7 +171,7 @@ test('one menu gesture: the app\'s options come first, the gesture toggles the m
   assert.equal(shell.toggleMenu(), true);
   const opened = shell.stack.layers.at(-1);
   assert.deepEqual(Array.from(opened.items, (item) => item.label),
-    ['Notes options', 'Close app', 'Focus app switcher', 'Voice input', 'Debug']);
+    ['Notes options', 'Close app', 'Home', 'Voice input']);
   // It opens on the app's options; selecting them hands the window its menu gesture.
   await shell.stack.handleInput(gestures.makeInputEvent({ type: 'click', source: 'ring' }));
   assert.ok(shell.stack.isAtBase());

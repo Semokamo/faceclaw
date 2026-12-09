@@ -5,7 +5,7 @@ import { glanceWidgetSpans } from "./widgets";
 
 export type GlanceSlotChoice = GlanceWidgetId | "none";
 
-const SLOT_CHOICES: readonly GlanceSlotChoice[] = ["none", "system-card", "calendar", "terminal", "t3code", "nightscout", "compass", "music", "health"];
+const SLOT_CHOICES: readonly GlanceSlotChoice[] = ["none", "system-card", "calendar", "terminal", "t3code", "nightscout", "compass", "music", "health", "stocks"];
 
 const SLOT_CHOICE_LABELS: Record<GlanceSlotChoice, string> = {
   none: "Empty",
@@ -17,6 +17,7 @@ const SLOT_CHOICE_LABELS: Record<GlanceSlotChoice, string> = {
   compass: "Compass",
   music: "Music",
   health: "Health",
+  stocks: "Stocks",
 };
 
 export function glanceSlotChoiceLabel(choice: GlanceSlotChoice): string {
@@ -31,8 +32,9 @@ function slotChoiceAvailable(choice: GlanceSlotChoice): boolean {
 /**
  * Slot order follows QUADRANT_LAYOUT: top left, top right, bottom left, bottom
  * right. Calendar in both right slots merges into one double-height region.
+ * Like the stock G2 dashboard: the time and batteries, the calendar, health and stocks.
  */
-const DEFAULT_QUADRANT_CHOICES: readonly GlanceSlotChoice[] = ["system-card", "calendar", "music", "calendar"];
+const DEFAULT_QUADRANT_CHOICES: readonly GlanceSlotChoice[] = ["system-card", "calendar", "health", "stocks"];
 
 export const glanceLayoutSetting = new ConfigSettingEnum<"2x2" | "2x3">({
   id: "glanceboard-layout",
@@ -57,7 +59,8 @@ export const glanceboardEnabledSetting = new ConfigSettingBoolean({
   id: "glanceboard-enabled",
   label: "Enable Glanceboard",
   storageKey: "glanceboard.enabled",
-  defaultValue: false,
+  // On by default: looking up shows the dashboard, as on the stock G2.
+  defaultValue: true,
   description:
     "While the display is asleep, a tap, a long-press or a head-tilt shows the Glanceboard instead of the regular UI. Double-tap still wakes the regular UI.",
 });

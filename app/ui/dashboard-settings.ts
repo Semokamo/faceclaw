@@ -1,4 +1,5 @@
 import { normalizeNightscoutThreshold, type NightscoutThresholds } from "../apps/nightscout/nightscout-alerts";
+import { GLASSES_SOUNDS_MUTED_KEY } from "../native/glasses-sounds";
 import { GESTURE_DOUBLE_CLICK, InputEvent } from "./gestures";
 import { DEFAULT_BRIGHTNESS_CURVE, G1_BRIGHTNESS_CURVE, RAYNEO_IO_BRIGHTNESS_CURVE, normalizeBrightnessCurve, brightnessCurveError } from "../g2/brightness-curve";
 import {
@@ -721,6 +722,20 @@ export const lockScreenEnabledSetting = new ConfigSettingBoolean({
   description:
     "Lock the glasses after they are taken off while the phone is locked. Unlocking the phone unlocks the glasses." +
     (global.isIOS ? " On iPhone, this requires a device passcode and follows iOS data-protection notifications, which may be delayed after the screen locks." : ""),
+});
+
+/**
+ * Silence the glasses' own buzzer (menu, timer, game and notification beeps).
+ * Audio played through the phone or headphones is unaffected. Read by both
+ * communicators (faceclaw-communicator.ts, .ios.ts) under GLASSES_SOUNDS_MUTED_KEY
+ * (app/native/glasses-sounds.ts).
+ */
+export const glassesSoundsMutedSetting = new ConfigSettingBoolean({
+  id: "glasses-sounds-muted",
+  label: "Mute glasses beeps",
+  storageKey: GLASSES_SOUNDS_MUTED_KEY,
+  defaultValue: false,
+  description: "Silence the beeps from the glasses' own buzzer. Sound through your phone or headphones still plays.",
 });
 
 // Phone display: the phone app's mirror of the glasses screen and the
