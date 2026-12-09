@@ -115,6 +115,14 @@ export class TtfFont implements GlyphFont {
    * for wrapping and truncation.
    */
   measureText(text: string): number {
+    const rtl = rtlRendererFor(text);
+    const rtlFace = rtl?.face(this.lineHeight);
+    if (rtl && rtlFace) return rtlFace.measureVisual(rtl.visual(text));
+    return this.measureVisual(text);
+  }
+
+  /** measureText for text already in visual order (rtl-text.ts): no reordering. */
+  measureVisual(text: string): number {
     const cps = toCodePoints(text);
     let width = 0;
     let maxWidth = 0;
@@ -140,6 +148,21 @@ export class TtfFont implements GlyphFont {
    * line (baseline at y + ascent), matching GrayImage.drawText.
    */
   drawText(image: GrayImage, x: number, y: number, text: string, value: number): void {
+    const rtl = rtlRendererFor(text);
+    const rtlFace = rtl?.face(this.lineHeight);
+    if (rtl && rtlFace) {
+      // Line by line at this font's spacing, on this font's baseline.
+      const lines = text.split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        rtlFace.drawVisual(image, x, y + i * this.lineHeight + this.ascent - rtlFace.ascent, rtl.visual(lines[i]!), value);
+      }
+      return;
+    }
+    this.drawVisual(image, x, y, text, value);
+  }
+
+  /** drawText for text already in visual order (rtl-text.ts): no reordering. */
+  drawVisual(image: GrayImage, x: number, y: number, text: string, value: number): void {
     const cps = toCodePoints(text);
     let penX = x;
     let lineY = y;
@@ -270,3 +293,20 @@ function fnv32(text: string): number {
   }
   return hash >>> 0;
 }
+
+/**
+ * The right-to-left renderer (rtl-text.ts) when `text` needs it and one is
+ * registered. Read from globalThis, not imported, so this file loads on its own
+ * in the node tests. The character range is rtl-text.ts's RTL_CHARS (keep in sync).
+ */
+function rtlRendererFor(text: string): { face(lineHeight: number): RtlFaceLike | null; visual(text: string): string } | null {
+  if (!/[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(text)) return null;
+  const renderer = (globalThis as Record<string, unknown>)["__faceclawRtlRenderer"];
+  return (renderer as ReturnType<typeof rtlRendererFor>) ?? null;
+}
+
+type RtlFaceLike = {
+  readonly ascent: number;
+  measureVisual(text: string): number;
+  drawVisual(image: unknown, x: number, y: number, text: string, value: number): void;
+};

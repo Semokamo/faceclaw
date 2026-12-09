@@ -9,11 +9,12 @@
  * called per menu row per paint).
  */
 import { getFont, type BdfFont } from "./bdffont";
-import type { UiFont } from "./image";
+import type { GrayImage, UiFont } from "./image";
 import { TtfFont } from "./ttf-font";
-import { ensurePreinstalledFonts, getInstalledFont, installedFontPath } from "./installed-fonts";
+import { bundledFontPath, ensurePreinstalledFonts, getInstalledFont, installedFontPath } from "./installed-fonts";
 import { getStringSetting, onSettingsStoreChanged, setStringSetting } from "../native/settings-store";
 import { GLASSES_TYPE_KEY, isRayNeoIoConfigured } from "./screen-size";
+import { setRtlFaceProvider, type RtlFace } from "./rtl-text";
 
 export type BitmapFace = "terminus" | "terminusv";
 
@@ -292,3 +293,38 @@ export function getTerminalFontConfig(): TerminalFontConfig {
   cachedTerminalConfig = config;
   return config;
 }
+
+// ---- Right-to-left text (rtl-text.ts) ------------------------------------------
+
+/** The bundled face for Persian and Arabic: none of the UI faces has those letters. */
+const RTL_FACE_FILE = "Vazirmatn-Regular.ttf";
+/** Smallest pixel size tried when fitting the face to a line height. */
+const RTL_FACE_MIN_SIZE = 6;
+
+const rtlFaces = new Map<number, RtlFace | null>();
+
+/** Vazirmatn at the largest size whose line fits `lineHeight`, so it sits in the same rows. */
+function rtlFaceFor(lineHeight: number): RtlFace | null {
+  const cached = rtlFaces.get(lineHeight);
+  if (cached !== undefined) return cached;
+  let face: RtlFace | null = null;
+  if (global.isAndroid || global.isIOS) {
+    const path = bundledFontPath(RTL_FACE_FILE);
+    for (let size = lineHeight; size >= RTL_FACE_MIN_SIZE && !face; size--) {
+      const font = TtfFont.load(path, size);
+      if (!font) break; // missing file or no renderer: no size will load
+      if (font.lineHeight <= lineHeight) {
+        face = {
+          ascent: font.ascent,
+          lineHeight: font.lineHeight,
+          measureVisual: (text) => font.measureVisual(text),
+          drawVisual: (image, x, y, text, value) => font.drawVisual(image as GrayImage, x, y, text, value),
+        };
+      }
+    }
+  }
+  rtlFaces.set(lineHeight, face);
+  return face;
+}
+
+setRtlFaceProvider(rtlFaceFor);

@@ -54,6 +54,11 @@ export function installedFontsDir(): string {
   return knownFolders.documents().getFolder("fonts").path;
 }
 
+/** Absolute path of a font bundled with the app, under the app's fonts/ttf assets. */
+export function bundledFontPath(fileName: string): string {
+  return knownFolders.currentApp().getFile(`fonts/ttf/${fileName}`).path;
+}
+
 /** Absolute path of an installed font by filename (existence not checked). */
 export function installedFontPath(fileName: string): string {
   return nsPath.join(installedFontsDir(), fileName);

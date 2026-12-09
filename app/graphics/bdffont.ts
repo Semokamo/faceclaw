@@ -177,6 +177,9 @@ export class BdfFont {
   }
 
   measureText(text: string): number {
+    const rtl = rtlRendererFor(text);
+    const rtlFace = rtl?.face(this.lineHeight);
+    if (rtl && rtlFace) return rtlFace.measureVisual(rtl.visual(text));
     let width = 0;
     for (const char of text) {
       width += this.getGlyph(char.codePointAt(0) ?? 32)?.dwidthX ?? 0;
@@ -189,6 +192,16 @@ export class BdfFont {
    * on the image (UiFont contract; y is the top of the line).
    */
   drawText(image: GrayImage, x: number, y: number, text: string, value: number): void {
+    const rtl = rtlRendererFor(text);
+    const rtlFace = rtl?.face(this.lineHeight);
+    if (rtl && rtlFace) {
+      // Line by line at this font's spacing, on this font's baseline.
+      const lines = text.split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        rtlFace.drawVisual(image, x, y + i * this.lineHeight + this.ascent - rtlFace.ascent, rtl.visual(lines[i]!), value);
+      }
+      return;
+    }
     let cursorX = x;
     for (const char of text) {
       if (char === "\n") {
@@ -274,3 +287,20 @@ export function getTerminusFont(size: number, bold: boolean): BdfFont | null {
 // NOTE: the default UI font getters (getDefaultSmallFont & co.) live in
 // ./ui-fonts, which resolves the user's font settings to a BdfFont or
 // TtfFont. This module stays a pure BDF loader.
+
+/**
+ * The right-to-left renderer (rtl-text.ts) when `text` needs it and one is
+ * registered. Read from globalThis, not imported, so this file loads on its own
+ * in the node tests. The character range is rtl-text.ts's RTL_CHARS (keep in sync).
+ */
+function rtlRendererFor(text: string): { face(lineHeight: number): RtlFaceLike | null; visual(text: string): string } | null {
+  if (!/[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(text)) return null;
+  const renderer = (globalThis as Record<string, unknown>)["__faceclawRtlRenderer"];
+  return (renderer as ReturnType<typeof rtlRendererFor>) ?? null;
+}
+
+type RtlFaceLike = {
+  readonly ascent: number;
+  measureVisual(text: string): number;
+  drawVisual(image: unknown, x: number, y: number, text: string, value: number): void;
+};
