@@ -1065,7 +1065,12 @@ class Shell {
   yieldFocusToSidebar(): void {
     // With a home screen, backing out of an app's top level goes there
     // (the home screen's own back turns the screen off).
-    if (this.foregroundWindow()?.windowId !== HOME_WINDOW_ID && this.goHome()) return;
+    if (this.foregroundWindow()?.windowId === HOME_WINDOW_ID) {
+      // Home is the first root: back from it turns the screen off.
+      this.sleep();
+      return;
+    }
+    if (this.goHome()) return;
     if (this.focus === "sidebar") return;
     this.focus = "sidebar";
     // Repaint the window so its selection highlight dims to the unfocused

@@ -67,11 +67,16 @@ export type TelegramMessage = {
 /** How often TDLib's queue is drained, and the most responses taken per drain. */
 export const POLL_INTERVAL_MS = 100;
 const MAX_RESPONSES_PER_POLL = 200;
-/** Chats loaded into the main list, and messages kept for the open chat. */
-export const CHAT_LIST_LIMIT = 50;
-export const HISTORY_LIMIT = 40;
-/** getChatHistory may answer with fewer than asked; it is repeated this often to fill the view. */
-const HISTORY_PAGES = 3;
+/**
+ * Chats and messages load a page at a time, as the list or chat scrolls
+ * toward its end (loadMoreChats, loadOlderMessages).
+ */
+export const CHAT_PAGE_SIZE = 20;
+export const MESSAGE_PAGE_SIZE = 15;
+/** Messages kept in memory for the open chat; older ones are dropped and reloaded if scrolled back to. */
+export const MAX_KEPT_MESSAGES = 300;
+/** getChatHistory may first answer with only what is cached; it is asked again this often to fill a page. */
+const HISTORY_TRIES = 2;
 
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
 
@@ -99,6 +104,15 @@ export class TelegramClient {
   private errorText = "";
   private openChatId: number | null = null;
   private openMessages: TelegramMessage[] = [];
+  /** Sorted chat lists by kind ("all" for every chat), rebuilt after a change. */
+  private listCache = new Map<string, TelegramChat[]>();
+  /** Inside poll(): changes are announced once when it ends, not per update. */
+  private batching = false;
+  private batchChanged = false;
+  private chatsLoading = false;
+  private allChatsLoaded = false;
+  private historyLoading = false;
+  private historyComplete = false;
 
   constructor(private readonly env: TelegramEnvironment) {
     this.authState = env.tdjson ? "needs-keys" : "unsupported";
@@ -144,6 +158,19 @@ export class TelegramClient {
   poll(): void {
     const tdjson = this.env.tdjson;
     if (!tdjson) return;
+    this.batching = true;
+    try {
+      this.drain(tdjson);
+    } finally {
+      this.batching = false;
+      if (this.batchChanged) {
+        this.batchChanged = false;
+        this.notify();
+      }
+    }
+  }
+
+  private drain(tdjson: TdJson): void {
     for (let count = 0; count < MAX_RESPONSES_PER_POLL; count++) {
       let raw: string | null;
       try {
@@ -191,10 +218,43 @@ export class TelegramClient {
   }
 
   /** The main chat list (one kind of chat, or all), most recent first. */
-  chatList(kind?: TelegramChatKind): TelegramChat[] {
-    return Array.from(this.chats.values())
-      .filter((chat) => chat.order !== "0" && (!kind || chat.kind === kind))
-      .sort((a, b) => compareChatOrder(a.order, b.order));
+  chatList(kind?: TelegramChatKind): readonly TelegramChat[] {
+    const key = kind ?? "all";
+    let list = this.listCache.get(key);
+    if (!list) {
+      list = Array.from(this.chats.values())
+        .filter((chat) => chat.order !== "0" && (!kind || chat.kind === kind))
+        .sort((a, b) => compareChatOrder(a.order, b.order));
+      this.listCache.set(key, list);
+    }
+    return list;
+  }
+
+  /** Whether every chat in the main list has been loaded. */
+  get chatsComplete(): boolean {
+    return this.allChatsLoaded;
+  }
+
+  /** Load the next page of chats, unless one is loading or all are in. */
+  loadMoreChats(): void {
+    if (this.authState !== "ready" || this.chatsLoading || this.allChatsLoaded) return;
+    this.chatsLoading = true;
+    this.request({ "@type": "loadChats", chat_list: { "@type": "chatListMain" }, limit: CHAT_PAGE_SIZE })
+      // 404: every chat is already loaded.
+      .catch(() => { this.allChatsLoaded = true; })
+      .finally(() => {
+        this.chatsLoading = false;
+        this.changed();
+      });
+  }
+
+  /** Whether the open chat's first message is loaded. */
+  get messagesComplete(): boolean {
+    return this.historyComplete;
+  }
+
+  get messagesLoading(): boolean {
+    return this.historyLoading;
   }
 
   /** Oldest first. */
@@ -210,26 +270,44 @@ export class TelegramClient {
     if (this.openChatId !== null && this.openChatId !== chatId) this.closeOpenChat();
     this.openChatId = chatId;
     this.openMessages = [];
+    this.historyComplete = false;
+    this.historyLoading = false;
     this.changed();
     this.send({ "@type": "openChat", chat_id: chatId });
-    const byId = new Map<number, TelegramMessage>();
-    let fromId = 0;
-    for (let page = 0; page < HISTORY_PAGES && byId.size < HISTORY_LIMIT; page++) {
-      const result = await this.request({
-        "@type": "getChatHistory", chat_id: chatId, from_message_id: fromId, offset: 0,
-        limit: HISTORY_LIMIT - byId.size, only_local: false,
-      });
-      if (this.openChatId !== chatId) return;
-      const batch: any[] = Array.isArray(result?.messages) ? result.messages : [];
-      if (!batch.length) break;
-      for (const raw of batch) byId.set(raw.id, this.toMessage(raw));
-      fromId = batch[batch.length - 1].id;
-    }
-    // Keep anything that arrived while the history loaded.
-    for (const message of this.openMessages) byId.set(message.id, message);
-    this.openMessages = Array.from(byId.values()).sort((a, b) => a.id - b.id).slice(-HISTORY_LIMIT);
+    await this.loadOlderMessages();
     this.markRead();
+  }
+
+  /** Load the page of messages before the oldest one loaded in the open chat. */
+  async loadOlderMessages(): Promise<void> {
+    const chatId = this.openChatId;
+    if (chatId === null || this.historyLoading || this.historyComplete) return;
+    this.historyLoading = true;
     this.changed();
+    try {
+      const byId = new Map<number, TelegramMessage>();
+      let fromId = this.openMessages[0]?.id ?? 0;
+      for (let attempt = 0; attempt < HISTORY_TRIES && byId.size < MESSAGE_PAGE_SIZE; attempt++) {
+        const result = await this.request({
+          "@type": "getChatHistory", chat_id: chatId, from_message_id: fromId, offset: 0,
+          limit: MESSAGE_PAGE_SIZE - byId.size, only_local: false,
+        });
+        if (this.openChatId !== chatId) return;
+        const batch: any[] = Array.isArray(result?.messages) ? result.messages : [];
+        if (!batch.length) {
+          this.historyComplete = true;
+          break;
+        }
+        for (const raw of batch) byId.set(raw.id, this.toMessage(raw));
+        fromId = batch[batch.length - 1].id;
+      }
+      // Keep anything that arrived while the page loaded.
+      for (const message of this.openMessages) byId.set(message.id, message);
+      this.openMessages = Array.from(byId.values()).sort((a, b) => a.id - b.id).slice(-MAX_KEPT_MESSAGES);
+    } finally {
+      if (this.openChatId === chatId) this.historyLoading = false;
+      this.changed();
+    }
   }
 
   closeOpenChat(): void {
@@ -344,9 +422,7 @@ export class TelegramClient {
         return this.setState("needs-password");
       case "authorizationStateReady":
         this.setState("ready");
-        this.request({ "@type": "loadChats", chat_list: { "@type": "chatListMain" }, limit: CHAT_LIST_LIMIT })
-          // 404 means every chat is already loaded.
-          .catch(() => {});
+        this.loadMoreChats();
         return;
       case "authorizationStateWaitEmailAddress":
       case "authorizationStateWaitEmailCode":
@@ -361,6 +437,8 @@ export class TelegramClient {
         // After a log out TDLib closes this client; a new one asks for the phone again.
         this.clientId = null;
         this.chats.clear();
+        this.allChatsLoaded = false;
+        this.chatsLoading = false;
         this.openChatId = null;
         this.openMessages = [];
         this.setState("closed");
@@ -412,7 +490,7 @@ export class TelegramClient {
   private handleNewMessage(raw: any): void {
     if (!raw || raw.chat_id !== this.openChatId) return;
     if (this.openMessages.some((message) => message.id === raw.id)) return;
-    this.openMessages = [...this.openMessages, this.toMessage(raw)].slice(-HISTORY_LIMIT);
+    this.openMessages = [...this.openMessages, this.toMessage(raw)].slice(-MAX_KEPT_MESSAGES);
     if (!raw.is_outgoing) this.markRead();
     this.changed();
   }
@@ -429,7 +507,8 @@ export class TelegramClient {
     this.send({
       "@type": "viewMessages",
       chat_id: this.openChatId,
-      message_ids: this.openMessages.map((message) => message.id),
+      // The newest page is what the chat shows when it opens.
+      message_ids: this.openMessages.slice(-MESSAGE_PAGE_SIZE).map((message) => message.id),
       force_read: true,
     });
   }
@@ -468,6 +547,12 @@ export class TelegramClient {
   }
 
   private changed(): void {
+    this.listCache.clear();
+    if (this.batching) this.batchChanged = true;
+    else this.notify();
+  }
+
+  private notify(): void {
     for (const listener of this.listeners) {
       try {
         listener();

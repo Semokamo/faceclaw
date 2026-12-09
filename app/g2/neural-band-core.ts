@@ -27,14 +27,15 @@ export type NeuralBandInputKind =
  *   index tap                  -> click (select)
  *   index double tap           -> double-click (back; on the home screen, screen off)
  *   middle tap                 -> double-click (back, like index double tap)
- *   middle double tap          -> menu (the shell's menu, whose first entry is the app's own)
+ *   middle double tap          -> screen-off (screen off, keeping the place: the next wake comes back to it)
+ *   middle hold                -> menu (the shell's menu, whose first entry is the app's own)
  * While the screen is off NeuralBandRemote handles double taps itself:
  * index wakes to the home screen, middle wakes to the app grid.
  *   thumb swipe                -> swipe-up/down/left/right
  *   index pinch-and-twist      -> scroll-up/down
  */
 /** Band-only actions with no ring equivalent; NeuralBandRemote runs them on the shell directly. */
-export type NeuralBandShellAction = "menu";
+export type NeuralBandShellAction = "menu" | "screen-off";
 
 /** The middle finger's number in band gestures (the index finger is 0). */
 export const NEURAL_BAND_MIDDLE_FINGER = 1;
@@ -49,7 +50,7 @@ export function neuralBandInputFor(
     case "tap":
       return finger === NEURAL_BAND_MIDDLE_FINGER ? "double-click" : "click";
     case "double-tap":
-      return finger === NEURAL_BAND_MIDDLE_FINGER ? "menu" : "double-click";
+      return finger === NEURAL_BAND_MIDDLE_FINGER ? "screen-off" : "double-click";
     case "swipe-up":
     case "swipe-down":
     case "swipe-left":

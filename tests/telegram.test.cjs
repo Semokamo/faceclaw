@@ -183,3 +183,49 @@ test('chats sort into chats, groups (supergroups included) and channels', () => 
   assert.equal(chatKind({ '@type': 'chatTypeSupergroup', is_channel: false }), 'group');
   assert.equal(chatKind({ '@type': 'chatTypeSupergroup', is_channel: true }), 'channel');
 });
+
+test('chats load a page at a time, and a burst of updates repaints once', async () => {
+  const { td, c } = readyClient();
+  assert.equal(td.sent.filter((r) => r['@type'] === 'loadChats').length, 1);
+  c.loadMoreChats();
+  assert.equal(td.sent.filter((r) => r['@type'] === 'loadChats').length, 1, 'one page at a time');
+  td.reply('loadChats', { '@type': 'ok' });
+  c.poll(); await flush(); await flush();
+  c.loadMoreChats();
+  assert.equal(td.sent.filter((r) => r['@type'] === 'loadChats').length, 2, 'the next page once the first is in');
+  td.reply('loadChats', { '@type': 'error', code: 404, message: 'Not Found' });
+  c.poll(); await flush(); await flush();
+  assert.equal(c.chatsComplete, true);
+  c.loadMoreChats();
+  assert.equal(td.sent.filter((r) => r['@type'] === 'loadChats').length, 2, 'nothing more once all are in');
+
+  let repaints = 0;
+  c.onChange(() => repaints++);
+  for (let id = 1; id <= 50; id++) td.push({ '@type': 'updateNewChat', chat: { id, title: `c${id}`, positions: [] } });
+  c.poll();
+  assert.equal(repaints, 1);
+});
+
+test('older messages load a page at a time as the chat scrolls up', async () => {
+  const { td, c } = readyClient();
+  const msg = (id) => ({ id, chat_id: 100, is_outgoing: false, date: id,
+    sender_id: { '@type': 'messageSenderUser', user_id: 5 }, content: { '@type': 'messageText', text: { text: `m${id}` } } });
+  const page = (from) => Array.from({ length: 15 }, (_, i) => msg(from - i));
+  const opening = c.openChatById(100);
+  td.reply('getChatHistory', { '@type': 'messages', messages: page(100) });
+  c.poll(); await opening;
+  assert.equal(c.messages().length, 15);
+  assert.equal(td.sent.filter((r) => r['@type'] === 'getChatHistory').length, 1, 'a full page needs one request');
+
+  const older = c.loadOlderMessages();
+  assert.equal(td.last('getChatHistory').from_message_id, 86);
+  td.reply('getChatHistory', { '@type': 'messages', messages: page(85) });
+  c.poll(); await older;
+  assert.equal(c.messages().length, 30);
+  assert.equal(c.messages()[0].text, 'm71');
+
+  const end = c.loadOlderMessages();
+  td.reply('getChatHistory', { '@type': 'messages', messages: [] });
+  c.poll(); await end;
+  assert.equal(c.messagesComplete, true);
+});

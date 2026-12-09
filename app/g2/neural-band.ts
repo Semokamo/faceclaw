@@ -6,7 +6,8 @@
  * a one-dimensional scroll.
  *
  * The mapping itself (neuralBandInputFor) is in neural-band-core.ts. A held pinch on either
- * finger is a long-press that lasts until the pinch lets go (the system menu); a held index
+ * index finger is a long-press that lasts until the pinch lets go; a held middle pinch opens
+ * the system menu. A held index
  * pinch that turned into the dial is not a hold (the native side never reports it).
  *
  * It is also the shell's handwriting source (Shell.startHandwritingInput): the band's own
@@ -168,6 +169,11 @@ export class NeuralBandRemote implements HandwritingSource {
       this.runOnShell(() => shell.wakeTo(target), "wake");
       return;
     }
+    if (gesture === "hold" && finger === NEURAL_BAND_MIDDLE_FINGER) {
+      // A middle-finger hold opens (or closes) the system menu at once.
+      if (this.takesInput()) this.runOnShell(() => shell.toggleMenu(), "menu");
+      return;
+    }
     if (gesture === "hold" && finger !== undefined) {
       if (!this.takesInput()) return;
       this.holding.add(finger);
@@ -182,6 +188,7 @@ export class NeuralBandRemote implements HandwritingSource {
     const kind = neuralBandInputFor(gesture, finger);
     if (!kind || !this.takesInput()) return;
     if (kind === "menu") this.runOnShell(() => shell.toggleMenu(), "menu");
+    else if (kind === "screen-off") this.runOnShell(() => { shell.sleepKeepingPlace(); return true; }, "screen off");
     else this.inject(kind);
   }
 

@@ -35,6 +35,10 @@ const CHAT_ROW_LINES = 2;
 const CHAT_ROW_GAP = 4;
 /** Space between the unread count and the chat title. */
 const UNREAD_GAP = 8;
+/** Chats left below the selection when the next page starts loading. */
+const CHAT_PRELOAD_ROWS = 5;
+/** Messages left above the view when older ones start loading. */
+const MESSAGE_PRELOAD = 5;
 /** Space above and below the label in a Chats / Groups / Channels row. */
 const KIND_ROW_PAD = 6;
 /** Vertical gap between messages in a chat. */
@@ -104,7 +108,7 @@ class TelegramLayer implements Layer {
     onSelect: (row) => {
       this.kind = row.kind;
       this.view = "chats";
-      this.list.setItems(this.client.chatList(row.kind), 0);
+      this.list.setItems(this.client.chatList(row.kind) as TelegramChat[], 0);
     },
   });
   /** Messages hidden below the view in the open chat (0 = newest at the bottom). */
@@ -159,11 +163,13 @@ class TelegramLayer implements Layer {
     }
     this.view = "chats";
     const chats = this.client.chatList(this.kind);
+    // Load the next page of chats once the selection nears the end of what's loaded.
+    if (chats.length - (this.list.selectedIndex ?? 0) <= CHAT_PRELOAD_ROWS) this.client.loadMoreChats();
     if (!chats.length) {
-      image.drawText(font, area.x, area.y, this.client.chatList().length ? "Nothing here" : "Loading chats...", HINT_VALUE);
+      image.drawText(font, area.x, area.y, this.client.chatsComplete ? "Nothing here" : "Loading chats...", HINT_VALUE);
       return image;
     }
-    this.list.setItems(chats, this.list.selectedIndex ?? 0);
+    this.list.setItems(chats as TelegramChat[], this.list.selectedIndex ?? 0);
     this.list.paint(image, box, ctx.stack.isFocused());
     return image;
   }
@@ -199,8 +205,10 @@ class TelegramLayer implements Layer {
     bottom -= MESSAGE_GAP;
     const messages = this.client.messages();
     this.chatScroll = Math.max(0, Math.min(this.chatScroll, messages.length - 1));
+    // Scrolled up near the oldest loaded message: load the page before it.
+    if (messages.length - this.chatScroll <= MESSAGE_PRELOAD) void this.client.loadOlderMessages().catch(() => {});
     if (!messages.length) {
-      image.drawText(font, area.x, top, "No messages yet", HINT_VALUE);
+      image.drawText(font, area.x, top, this.client.messagesLoading ? "Loading..." : "No messages yet", HINT_VALUE);
       return;
     }
     // Newest at the bottom, filling upward.
