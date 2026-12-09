@@ -166,6 +166,9 @@ export class SystemCardWidget implements GlanceWidget {
   private unsubscribeTimers: (() => void) | null = null;
   private unsubscribeWeather: (() => void) | null = null;
 
+  /** `hideClock`: leave out the time and date (the home screen draws its own). */
+  constructor(private readonly options: { hideClock?: boolean } = {}) {}
+
   start(requestRender: () => void): void {
     this.requestRender = requestRender;
     this.scheduleMinuteTick();
@@ -275,8 +278,8 @@ export class SystemCardWidget implements GlanceWidget {
     };
     const lineX = ({ left, right }: Span, lineWidth: number): number => (flipX ? right - lineWidth : left);
 
-    const showTime = systemCardShowTimeSetting.get();
-    const showDate = systemCardShowDateSetting.get();
+    const showTime = !this.options.hideClock && systemCardShowTimeSetting.get();
+    const showDate = !this.options.hideClock && systemCardShowDateSetting.get();
     const timeText = formatClockTime(now);
     const dateText = formatClockDate(now);
     const clockHeight = (timeFont: UiFont): number =>

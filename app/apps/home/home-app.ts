@@ -11,7 +11,9 @@ import { CalendarWidget } from "../glanceboard/widgets/calendar-widget";
 import { HealthWidget } from "../glanceboard/widgets/health-widget";
 import { StocksWidget } from "../glanceboard/widgets/stocks-widget";
 import { SystemCardWidget } from "../glanceboard/widgets/system-card";
+import { drawPixelClock, pixelClockPixelSize, pixelClockSize } from "./pixel-clock";
 import { WeatherCard } from "./weather-card";
+import { formatClockDate, formatClockTime } from "../../ui/clock-format";
 
 export { HOME_WINDOW_ID };
 export const HOME_SURFACE_ID = "window:home";
@@ -45,6 +47,11 @@ export const HOME_CARDS: readonly HomeCard[] = [
 ];
 
 const TITLE_VALUE = 200;
+const DATE_VALUE = 170;
+/** Space around the pixel clock and the date. */
+const CLOCK_MARGIN = 8;
+/** The pixel clock takes at most this share of the left half's height. */
+const CLOCK_MAX_HEIGHT_SHARE = 0.45;
 const DIVIDER_VALUE = 40;
 const DOT_VALUE = 90;
 const DOT_SELECTED_VALUE = 230;
@@ -62,7 +69,8 @@ const CARD_GAP = 4;
 export class HomeLayer implements Layer {
   readonly acceptsDirectional = true;
   private index = 0;
-  private readonly left = new SystemCardWidget();
+  /** Batteries, weather, timers and notification icons, under the pixel clock. */
+  private readonly left = new SystemCardWidget({ hideClock: true });
   private card: GlanceWidget | null = null;
   private active = false;
 
@@ -104,9 +112,11 @@ export class HomeLayer implements Layer {
     const top = padding.top;
     const bottom = height - padding.bottom;
 
-    const left = new GrayImage(half - padding.left, bottom - top, 0);
+    const leftWidth = half - padding.left;
+    const clockBottom = this.paintClock(image, padding.left, top, leftWidth, bottom - top);
+    const left = new GrayImage(leftWidth, Math.max(1, bottom - clockBottom), 0);
     this.left.paint(left);
-    image.drawImage(left, padding.left, top);
+    image.drawImage(left, padding.left, clockBottom);
     image.fillRect(half, top, 1, bottom - top, DIVIDER_VALUE);
 
     const font = glanceFont.small();
@@ -128,6 +138,26 @@ export class HomeLayer implements Layer {
       dotY += DOT_SIZE + DOT_GAP;
     }
     return image;
+  }
+
+  /**
+   * The large pixel clock and the date under it, centred in the left half.
+   * Returns where the space below them starts.
+   */
+  private paintClock(image: GrayImage, x: number, y: number, width: number, height: number): number {
+    const now = new Date();
+    const [time = "", suffix = ""] = formatClockTime(now).split(" ");
+    const pixel = pixelClockPixelSize(time, width - 2 * CLOCK_MARGIN, Math.floor(height * CLOCK_MAX_HEIGHT_SHARE));
+    let cursor = y + CLOCK_MARGIN;
+    if (pixel) {
+      const size = pixelClockSize(time, pixel);
+      drawPixelClock(image, time, x + Math.round((width - size.width) / 2), cursor, pixel);
+      cursor += size.height + CLOCK_MARGIN;
+    }
+    const font = glanceFont.medium();
+    const date = suffix ? `${suffix}  ${formatClockDate(now)}` : formatClockDate(now);
+    image.drawText(font, x + Math.round((width - font.measureText(date)) / 2), cursor, date, DATE_VALUE);
+    return cursor + font.lineHeight + CLOCK_MARGIN;
   }
 
   handleInput(event: InputEvent, ctx: LayerContext): void {

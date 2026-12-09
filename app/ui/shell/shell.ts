@@ -768,7 +768,7 @@ class Shell {
    */
   getForegroundApp(): { appId: string; title: string } | null {
     const window = this.foregroundWindow();
-    if (!window || window.appId === "launcher") return null;
+    if (!window || window.appId === "launcher" || window.windowId === HOME_WINDOW_ID) return null;
     return { appId: window.appId, title: window.title };
   }
 
@@ -1405,7 +1405,9 @@ class Shell {
     const items = this.selectableStatusItems();
     const count = windows.length + items.length;
     if (!count) return;
-    let current = this.selectedIndex;
+    // From the home screen (no icon), the first step lands on either end.
+    let current = this.switcherIndexOfSelected();
+    if (current < 0) current = delta > 0 ? -1 : 0;
     const selected = this.selectedStatus;
     if (selected) {
       // Once its item has gone, the selection stands between the
@@ -1422,12 +1424,19 @@ class Shell {
   }
 
   /**
-   * Windows with an icon in the switcher: all of them, except a window
-   * opened just to show a selected status bar item.
+   * Windows with an icon in the switcher: all of them, except the home
+   * screen (the desktop under the apps, not an app) and a window opened just
+   * to show a selected status bar item.
    */
   private switcherWindows(): ShellWindow[] {
     const hidden = this.selectedStatus?.transient ? this.selectedStatus.host : null;
-    return hidden ? this.windows.filter((window) => window !== hidden) : this.windows;
+    return this.windows.filter((window) => window !== hidden && window.windowId !== HOME_WINDOW_ID);
+  }
+
+  /** The selected window's place in the switcher, or -1 when it has no icon there (the home screen). */
+  private switcherIndexOfSelected(): number {
+    const selected = this.windows[this.selectedIndex];
+    return selected ? this.switcherWindows().indexOf(selected) : -1;
   }
 
   /**
@@ -2230,7 +2239,7 @@ class Shell {
         attention: Boolean(this.attention.get(window.windowId)),
         drawIcon: window.drawIcon,
       })),
-      selectedIndex: this.selectedStatus ? -1 : this.selectedIndex,
+      selectedIndex: this.selectedStatus ? -1 : this.switcherIndexOfSelected(),
       selectedStatusItem: this.selectedStatus?.item ?? null,
       focus: this.focus,
       foregroundHeightMode: this.foregroundWindow()?.heightMode ?? "min",
