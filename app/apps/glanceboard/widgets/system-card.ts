@@ -325,6 +325,20 @@ export class SystemCardWidget implements GlanceWidget {
   }
 }
 
+/**
+ * The battery indicators as the system card draws them, for the home screen:
+ * in the configured style, or the compact style when that is wider than
+ * `maxWidth`. Null when no battery is shown.
+ */
+export function systemBatteriesBlock(maxWidth: number): { width: number; height: number; draw: (image: GrayImage, left: number, top: number) => void } | null {
+  const items = collectBatteryItems();
+  if (!items.length) return null;
+  const block = batteryBlock(glanceFont.small(), items);
+  if (block.width <= maxWidth) return block;
+  const width = denseBatteriesWidth(items);
+  return { width, height: DENSE_BATTERY_BLOCK_HEIGHT, draw: (image, left, top) => drawDenseBatteries(image, items, left + width, top) };
+}
+
 function collectBatteryItems(): BatteryItem[] {
   const items: BatteryItem[] = [];
   const push = (

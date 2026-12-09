@@ -197,6 +197,8 @@ function fixture() {
     '../ui/gestures': { makeInputEvent: event => event }, '../ui/layers': { noopLayerActions: {} },
     '../apps/files/text-viewer': {},
     '../ui/shell/seen-notifications': { firstPopup: () => true },
+    '../ui/shell/word-lists': { bundledWordLists: {} },
+    '../ui/shell/handwriting-preferences': { savedHandwritingPreferences: {} },
     '../ui/shell/shell': { shell, rawInputEventToInputEvent: event => ({
       ringInput: event.ringInput, timestampMs: now,
       type: event.kind === 'display-wake' ? 'display-wake'

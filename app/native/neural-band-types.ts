@@ -56,7 +56,12 @@ export type NeuralBandEvent =
   | { type: "discovered"; name: string; address: string; rssi: number }
   | { type: "log"; text: string }
   /** The whole text written since handwriting started (it shrinks when the writer erases). */
-  | { type: "handwriting"; text: string }
+  | {
+    type: "handwriting";
+    text: string;
+    /** The symbol that changed it, with the band's odds for each letter a-z (iOS reports these). */
+    symbol?: { index: number; symbol: string; letters: number[] | null };
+  }
   | { type: "handwriting-state"; phase: NeuralBandHandwritingPhase; message: string; problem?: string; verified: boolean };
 
 export const UNSUPPORTED_STATUS: NeuralBandStatus = {

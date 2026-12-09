@@ -318,14 +318,20 @@ export class TelegramClient {
     this.changed();
   }
 
-  /** Send text to the open chat. */
-  async sendText(text: string): Promise<void> {
+  /** A chat by id. */
+  chat(chatId: number): TelegramChat | undefined {
+    return this.chats.get(chatId);
+  }
+
+  /** Send text to the open chat, as a reply to `replyToId` when given. */
+  async sendText(text: string, replyToId?: number): Promise<void> {
     const chatId = this.openChatId;
     const trimmed = text.trim();
     if (chatId === null || !trimmed) return;
     await this.request({
       "@type": "sendMessage",
       chat_id: chatId,
+      ...(replyToId ? { reply_to: { "@type": "inputMessageReplyToMessage", message_id: replyToId } } : {}),
       input_message_content: { "@type": "inputMessageText", text: { "@type": "formattedText", text: trimmed } },
     });
   }

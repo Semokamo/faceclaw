@@ -10,8 +10,8 @@ import { type GlanceWidget } from "../glanceboard/widget";
 import { CalendarWidget } from "../glanceboard/widgets/calendar-widget";
 import { HealthWidget } from "../glanceboard/widgets/health-widget";
 import { StocksWidget } from "../glanceboard/widgets/stocks-widget";
-import { SystemCardWidget } from "../glanceboard/widgets/system-card";
-import { drawPixelClock, pixelClockPixelSize, pixelClockSize } from "./pixel-clock";
+import { SystemCardWidget, systemBatteriesBlock } from "../glanceboard/widgets/system-card";
+import { drawPixelClock, pixelClockPixel, pixelClockSize } from "./pixel-clock";
 import { WeatherCard } from "./weather-card";
 import { formatClockDate, formatClockTime } from "../../ui/clock-format";
 
@@ -50,8 +50,8 @@ const TITLE_VALUE = 200;
 const DATE_VALUE = 170;
 /** Space around the pixel clock and the date. */
 const CLOCK_MARGIN = 8;
-/** The pixel clock takes at most this share of the left half's height. */
-const CLOCK_MAX_HEIGHT_SHARE = 0.45;
+/** Clock pixels are this many times as tall as they are wide. */
+const CLOCK_TALLNESS = 1.6;
 const DIVIDER_VALUE = 40;
 const DOT_VALUE = 90;
 const DOT_SELECTED_VALUE = 230;
@@ -69,7 +69,10 @@ const CARD_GAP = 4;
 export class HomeLayer implements Layer {
   readonly acceptsDirectional = true;
   private index = 0;
-  /** Batteries, weather, timers and notification icons, under the pixel clock. */
+  /**
+   * Not drawn: run for its repaints (each minute, battery and setting
+   * changes) while the home screen shows.
+   */
   private readonly left = new SystemCardWidget({ hideClock: true });
   private card: GlanceWidget | null = null;
   private active = false;
@@ -112,11 +115,7 @@ export class HomeLayer implements Layer {
     const top = padding.top;
     const bottom = height - padding.bottom;
 
-    const leftWidth = half - padding.left;
-    const clockBottom = this.paintClock(image, padding.left, top, leftWidth, bottom - top);
-    const left = new GrayImage(leftWidth, Math.max(1, bottom - clockBottom), 0);
-    this.left.paint(left);
-    image.drawImage(left, padding.left, clockBottom);
+    this.paintLeft(image, padding.left, top, half - padding.left, bottom - top);
     image.fillRect(half, top, 1, bottom - top, DIVIDER_VALUE);
 
     const font = glanceFont.small();
@@ -141,23 +140,30 @@ export class HomeLayer implements Layer {
   }
 
   /**
-   * The large pixel clock and the date under it, centred in the left half.
-   * Returns where the space below them starts.
+   * The left half: batteries along the top, then the tall pixel clock with
+   * the date under it, centred in the space below.
    */
-  private paintClock(image: GrayImage, x: number, y: number, width: number, height: number): number {
+  private paintLeft(image: GrayImage, x: number, y: number, width: number, height: number): void {
+    let top = y + CLOCK_MARGIN;
+    const batteries = systemBatteriesBlock(width - 2 * CLOCK_MARGIN);
+    if (batteries) {
+      batteries.draw(image, x + Math.round((width - batteries.width) / 2), top);
+      top += batteries.height + CLOCK_MARGIN;
+    }
     const now = new Date();
     const [time = "", suffix = ""] = formatClockTime(now).split(" ");
-    const pixel = pixelClockPixelSize(time, width - 2 * CLOCK_MARGIN, Math.floor(height * CLOCK_MAX_HEIGHT_SHARE));
-    let cursor = y + CLOCK_MARGIN;
-    if (pixel) {
-      const size = pixelClockSize(time, pixel);
-      drawPixelClock(image, time, x + Math.round((width - size.width) / 2), cursor, pixel);
-      cursor += size.height + CLOCK_MARGIN;
-    }
     const font = glanceFont.medium();
     const date = suffix ? `${suffix}  ${formatClockDate(now)}` : formatClockDate(now);
+    const room = y + height - top - font.lineHeight - CLOCK_MARGIN;
+    const pixel = pixelClockPixel(time, width - 2 * CLOCK_MARGIN, room, CLOCK_TALLNESS);
+    const clock = pixel ? pixelClockSize(time, pixel) : { width: 0, height: 0 };
+    const block = clock.height + (pixel ? CLOCK_MARGIN : 0) + font.lineHeight;
+    let cursor = top + Math.max(0, Math.round((y + height - top - block) / 2));
+    if (pixel) {
+      drawPixelClock(image, time, x + Math.round((width - clock.width) / 2), cursor, pixel);
+      cursor += clock.height + CLOCK_MARGIN;
+    }
     image.drawText(font, x + Math.round((width - font.measureText(date)) / 2), cursor, date, DATE_VALUE);
-    return cursor + font.lineHeight + CLOCK_MARGIN;
   }
 
   handleInput(event: InputEvent, ctx: LayerContext): void {

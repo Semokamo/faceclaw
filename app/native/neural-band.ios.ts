@@ -64,6 +64,9 @@ const IGNORED_SYMBOLS: ReadonlySet<number> = new Set([
 ]);
 
 /** Apply one handwritten symbol to the text so far. */
+/** The band reports odds for the letters a-z. */
+const LETTER_COUNT = 26;
+
 export function applyHandwrittenSymbol(text: string, index: number, symbol: string): string {
   if (index === HandwritingIndex.BACKSPACE) return Array.from(text).slice(0, -1).join("");
   if (index === HandwritingIndex.ENTER) return `${text}\n`;
@@ -258,8 +261,11 @@ class NeuralBandBridge {
         return;
       case "written":
         if (!this.writing || typeof event.index !== "number") return;
-        this.text = applyHandwrittenSymbol(this.text, event.index, typeof event.symbol === "string" ? event.symbol : "");
-        this.emit({ type: "handwriting", text: this.text });
+        const symbol = typeof event.symbol === "string" ? event.symbol : "";
+        const letters = Array.isArray(event.letters) && event.letters.length === LETTER_COUNT
+          ? event.letters.map((odd) => (typeof odd === "number" ? odd : 0)) : null;
+        this.text = applyHandwrittenSymbol(this.text, event.index, symbol);
+        this.emit({ type: "handwriting", text: this.text, symbol: { index: event.index, symbol, letters } });
         return;
       default:
         return;

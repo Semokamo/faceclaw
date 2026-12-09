@@ -13,6 +13,7 @@
  * It is also the shell's handwriting source (Shell.startHandwritingInput): the band's own
  * handwriting model, switched on only while the Handwriting dialog is open.
  */
+import { noteBandGesture } from "../ui/band-gesture";
 import { neuralBand, type NeuralBandEvent, type NeuralBandStatus } from "../native/neural-band";
 import {
   neuralBandEnabledSetting,
@@ -35,6 +36,9 @@ export type NeuralBandRemoteHost = {
   batteryChanged: () => void;
 };
 
+/** How long a single tap waits for a double tap before it counts (the band sends both). */
+const TAP_WAIT_MS = 400;
+
 export class NeuralBandRemote implements HandwritingSource {
   readonly name = "Neural Band";
   /** The open Handwriting dialog, while the band's handwriting model is ours. */
@@ -44,6 +48,8 @@ export class NeuralBandRemote implements HandwritingSource {
   private readonly holding = new Set<number>();
   /** Gestures are delivered in order: a press must reach the shell before the click it began. */
   private queue: Promise<void> = Promise.resolve();
+  /** A single tap waiting to see whether a double tap follows (see TAP_WAIT_MS). */
+  private pendingTap: { finger: number | undefined; timer: ReturnType<typeof setTimeout> } | null = null;
   private status: NeuralBandStatus = neuralBand.getStatus();
   private lastEnabled: boolean | null = null;
   private lastTwistScroll: boolean | null = null;
@@ -140,7 +146,11 @@ export class NeuralBandRemote implements HandwritingSource {
         // What someone writes is never logged.
         if (!this.handwritingListener) return;
         this.lastCharacterAtMs = Date.now();
-        this.handwritingListener.text(event.text);
+        if (event.symbol && this.handwritingListener.symbol) {
+          this.handwritingListener.symbol(event.symbol.index, event.symbol.symbol, event.symbol.letters);
+        } else {
+          this.handwritingListener.text(event.text);
+        }
         return;
       case "handwriting-state": {
         if (event.problem) this.host.appendLog(`Neural Band: handwriting ${event.phase}: ${event.problem}`);
@@ -185,8 +195,45 @@ export class NeuralBandRemote implements HandwritingSource {
       if (finger !== undefined && this.holding.delete(finger)) this.inject("long-press-release");
       return;
     }
+    // The band reports a double tap as a tap and then a double tap: hold a
+    // single tap briefly, and drop it if the double tap follows.
+    if (gesture === "tap") {
+      this.flushPendingTap();
+      const timer = setTimeout(() => {
+        if (this.pendingTap?.timer !== timer) return;
+        this.pendingTap = null;
+        this.dispatch("tap", finger);
+      }, TAP_WAIT_MS);
+      this.pendingTap = { finger, timer };
+      return;
+    }
+    if (gesture === "double-tap" && this.pendingTap) {
+      if (this.pendingTap.finger === finger) {
+        clearTimeout(this.pendingTap.timer);
+        this.pendingTap = null;
+      } else {
+        this.flushPendingTap();
+      }
+    }
+    this.dispatch(gesture, finger);
+  }
+
+  /** A held single tap goes through now (another gesture came first). */
+  private flushPendingTap(): void {
+    const pending = this.pendingTap;
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    this.pendingTap = null;
+    this.dispatch("tap", pending.finger);
+  }
+
+  private dispatch(gesture: string, finger: number | undefined): void {
     const kind = neuralBandInputFor(gesture, finger);
     if (!kind || !this.takesInput()) return;
+    if (gesture === "tap" || gesture === "double-tap") {
+      const middle = finger === NEURAL_BAND_MIDDLE_FINGER;
+      noteBandGesture(`${middle ? "middle" : "index"}-${gesture === "tap" ? "tap" : "double-tap"}`);
+    }
     if (kind === "menu") this.runOnShell(() => shell.toggleMenu(), "menu");
     else if (kind === "screen-off") this.runOnShell(() => { shell.sleepKeepingPlace(); return true; }, "screen off");
     else this.inject(kind);

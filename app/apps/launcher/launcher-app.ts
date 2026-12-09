@@ -82,6 +82,7 @@ class LauncherGridLayer implements Layer {
     }),
     onActivate: (entry) => this.openEntry(entry),
     onBack: () => this.back(),
+    singleItem: true,
   });
 
   constructor(private readonly options: LauncherOptions) {}

@@ -1,4 +1,6 @@
 import { startRemoteInput } from "../remote/service";
+import { bundledWordLists } from "../ui/shell/word-lists";
+import { savedHandwritingPreferences } from "../ui/shell/handwriting-preferences";
 import { acceptInput, resetRingInputFilter } from "../ui/input-monitor";
 import { Application, Dialogs, ImageSource } from "@nativescript/core";
 import { EvenAIStatus, EvenAIStatusName, EventSourceType, EventSourceTypeName, OsEventTypeList, OsEventTypeName, WatchGestureType, WatchGestureTypeName } from "./events";
@@ -439,6 +441,8 @@ class DashboardController {
     shell.configure({
       // A connected Neural Band offers the Handwriting dialog (see app/g2/neural-band.ts).
       handwritingSource: () => this.neuralBandRemote?.handwritingSource() ?? null,
+      handwritingWordLists: bundledWordLists,
+      handwritingPreferences: savedHandwritingPreferences,
       actions: {
         ...sharedActions,
         // Shell overlays (voice dialog, long-press menu) live on the shell

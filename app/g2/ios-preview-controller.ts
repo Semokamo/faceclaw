@@ -1,4 +1,6 @@
 import { startRemoteInput } from "../remote/service"
+import { bundledWordLists } from '../ui/shell/word-lists'
+import { savedHandwritingPreferences } from '../ui/shell/handwriting-preferences'
 import { firstPopup } from '../ui/shell/seen-notifications'
 import type { KeyboardInputSession } from '../ui/shell/keyboard-input'
 import { acceptInput, resetRingInputFilter } from "../ui/input-monitor";
@@ -215,6 +217,8 @@ export class IosPreviewController {
       actions: this.actions,
       voiceInputEnabled: true,
       handwritingSource: () => this.neuralBandRemote?.handwritingSource() ?? null,
+      handwritingWordLists: bundledWordLists,
+      handwritingPreferences: savedHandwritingPreferences,
       onKeyboardInputChanged: session => this.onKeyboardInputChanged(session ? {
         targets: session.targets,
         setText: text => { if (this.active && !this.glassesLocked) session.setText(text) },

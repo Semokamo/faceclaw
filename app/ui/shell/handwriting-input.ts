@@ -2,6 +2,8 @@ import { type GrayImage } from "../../graphics/image";
 import { type InputEvent } from "../gestures";
 import { Layer, type LayerActions, type LayerContext } from "../layers";
 import { type Menu } from "../menu-core";
+import { isIndexDoubleTap } from "../band-gesture";
+import { HandwritingComposer, type WordLists } from "./handwriting-composer";
 import { createInputDialogMenu, paintInputDialog, type InputDialogRow } from "./input-dialog";
 import { type VoiceSendTarget } from "./voice-input";
 
@@ -11,6 +13,12 @@ export type HandwritingPhase = "starting" | "ready" | "stopped";
 export type HandwritingListener = {
   /** The whole message as recognized so far (it can shrink: the writer erased). */
   text(text: string): void;
+  /**
+   * One written symbol with the band's odds for each letter a-z, from sources
+   * that report them. Once these arrive the dialog builds the text itself
+   * (autocorrect, Finglish) and ignores text().
+   */
+  symbol?(index: number, symbol: string, letters: readonly number[] | null): void;
   phase(phase: HandwritingPhase, message: string): void;
 };
 
@@ -29,7 +37,13 @@ export type HandwritingSource = {
   stop(): void;
 };
 
-type HandwritingMenuRow = InputDialogRow & { target?: VoiceSendTarget };
+/** The writer's choices, kept between sessions. */
+export type HandwritingPreferences = {
+  load(): { farsi: boolean; autocorrect: boolean };
+  save(preferences: { farsi: boolean; autocorrect: boolean }): void;
+};
+
+type HandwritingMenuRow = InputDialogRow & { action: "send" | "keep-writing" | "discard"; target?: VoiceSendTarget };
 
 export type HandwritingInputLayerOptions = {
   actions: LayerActions;
@@ -41,24 +55,38 @@ export type HandwritingInputLayerOptions = {
   /** Ordered send destinations shown as the first menu rows. */
   sendTargets: VoiceSendTarget[];
   defaultTargetIndex?: number;
+  /** Dictionaries for autocorrect and Finglish (none: words are kept as written). */
+  wordLists?: WordLists;
+  preferences?: HandwritingPreferences;
 };
 
+/** How long a toggle's confirmation replaces the status line. */
+const FLASH_MS = 1_800;
+const NO_WORD_LISTS: WordLists = { english: () => null, persian: () => null };
+
 /**
- * The voice dialog's handwritten twin: the same box on the glasses, with the
- * message written in the air with a finger and recognized by the source. The
- * text grows as it is recognized; the menu sends it where the voice and
- * keyboard dialogs would.
+ * The voice dialog's handwritten twin. The band writes with the index finger
+ * and swipes with the thumb, so while writing:
  *
- * Swipes edit rather than navigate (the band writes with the index finger and
- * swipes with the thumb): left erases a character, right types a space, up and
- * down move through the menu. A tap picks the highlighted row; a double tap
- * discards, as in the other dialogs.
+ *   swipe left    erase        swipe right   space
+ *   swipe down    new line     swipe up      undo the last autocorrect
+ *   index tap     English / فارسی (Finglish: Persian written in Latin letters)
+ *   index double  autocorrect on / off
+ *   middle tap    done: choose where to send it (nothing written: close)
+ *
+ * On the send page a tap picks the highlighted row and back returns to writing.
  */
 export class HandwritingInputLayer implements Layer {
   readonly acceptsDirectional = true;
-  private text = "";
+  private rawText = "";
+  private readonly composer: HandwritingComposer;
+  /** The source reports symbols: the composer owns the text. */
+  private usingSymbols = false;
+  private mode: "writing" | "send" = "writing";
   private phase: HandwritingPhase = "starting";
   private status = "";
+  private flash: { text: string; untilMs: number } | null = null;
+  private flashTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly menu: Menu<HandwritingMenuRow>;
   private closed = false;
   private readonly actions: LayerActions;
@@ -66,6 +94,8 @@ export class HandwritingInputLayer implements Layer {
   private readonly onClosed: () => void;
   private readonly dismiss: () => void;
   private readonly sendTargets: VoiceSendTarget[];
+  private readonly defaultIndex: number;
+  private readonly preferences: HandwritingPreferences | undefined;
 
   constructor(options: HandwritingInputLayerOptions) {
     this.actions = options.actions;
@@ -73,19 +103,31 @@ export class HandwritingInputLayer implements Layer {
     this.onClosed = options.onClosed;
     this.dismiss = options.dismiss;
     this.sendTargets = options.sendTargets;
-    const defaultIndex = Math.min(Math.max(0, options.defaultTargetIndex ?? 0), Math.max(0, this.sendTargets.length - 1));
-    this.menu = createInputDialogMenu(this.menuRows(), defaultIndex);
+    this.preferences = options.preferences;
+    const saved = this.preferences?.load() ?? { farsi: false, autocorrect: true };
+    this.composer = new HandwritingComposer(options.wordLists ?? NO_WORD_LISTS, saved.autocorrect, saved.farsi);
+    this.defaultIndex = Math.min(Math.max(0, options.defaultTargetIndex ?? 0), Math.max(0, this.sendTargets.length - 1));
+    this.menu = createInputDialogMenu(this.menuRows(), this.defaultIndex);
     this.status = `Starting the ${this.source.name}'s handwriting…`;
     const problem = this.source.start({
       text: (text) => {
-        if (this.closed || text === this.text) return;
-        this.text = text;
+        if (this.closed || this.usingSymbols || text === this.rawText) return;
+        this.rawText = text;
+        this.actions.requestRender();
+      },
+      symbol: (index, symbol, letters) => {
+        if (this.closed) return;
+        if (!this.usingSymbols) {
+          this.usingSymbols = true;
+          this.composer.clear();
+        }
+        this.composer.addSymbol(index, symbol, letters);
         this.actions.requestRender();
       },
       phase: (phase, message) => {
         if (this.closed) return;
         this.phase = phase;
-        this.status = phase === "ready" ? "Write with your index finger" : message;
+        this.status = phase === "ready" ? "" : message;
         this.actions.requestRender();
       },
     });
@@ -95,40 +137,99 @@ export class HandwritingInputLayer implements Layer {
     }
   }
 
+  /** Everything written so far. */
+  get text(): string {
+    return this.usingSymbols ? this.composer.text : this.rawText;
+  }
+
   /** The text the menu would send: the recognized message, trimmed. */
   get message(): string {
     return this.text.trim();
   }
 
-  private setText(text: string): void {
-    if (this.closed || text === this.text) return;
-    this.text = text;
-    this.source.setText(text);
-    this.actions.requestRender();
+  private menuRows(): HandwritingMenuRow[] {
+    return [
+      ...this.sendTargets.map((target) => ({ label: target.label, dim: false, action: "send" as const, target })),
+      { label: "Keep writing", dim: false, action: "keep-writing" },
+      { label: "Discard", dim: false, action: "discard" },
+    ];
   }
 
-  private menuRows(): HandwritingMenuRow[] {
-    const hasText = this.message.length > 0;
-    const rows: HandwritingMenuRow[] = this.sendTargets.map((target) => ({ label: target.label, dim: !hasText, target }));
-    rows.push({ label: "Discard", dim: false });
-    return rows;
+  /** What the writer has chosen, for the status line. */
+  private modeLine(): string {
+    return `${this.composer.farsi ? "فارسی (Finglish)" : "English"} · Autocorrect ${this.composer.autocorrect ? "on" : "off"}`;
+  }
+
+  private hint(): string {
+    const fix = this.usingSymbols ? this.composer.undoableFix : null;
+    if (fix) return `Swipe up: back to "${fix.original}"`;
+    const language = this.composer.farsi ? "English" : "فارسی";
+    return `Tap: ${language} · Double tap: autocorrect · Middle tap: done`;
   }
 
   paint(_ctx: LayerContext, paintBelow: () => GrayImage): GrayImage {
     const image = paintBelow();
-    this.menu.setItems(this.menuRows());
-    paintInputDialog(image, {
+    if (this.mode === "send") {
+      this.menu.setItems(this.menuRows());
+      paintInputDialog(image, { title: "Send", status: "", text: this.message, menu: this.menu });
+      return image;
+    }
+    const flash = this.flash && this.flash.untilMs > Date.now() ? this.flash.text : null;
+    const status = flash ?? (this.phase === "ready" ? this.modeLine() : this.status);
+    paintInputDialog<HandwritingMenuRow>(image, {
       title: "Handwriting",
-      status: this.status,
-      statusValue: this.phase === "stopped" ? 200 : undefined,
+      status,
+      statusValue: flash ? 255 : this.phase === "stopped" ? 200 : undefined,
       text: this.text || (this.phase === "ready" ? "(write letters in the air or on a surface)" : ""),
-      menu: this.menu,
+      menu: null,
+      hint: this.hint(),
     });
     return image;
   }
 
   handleInput(event: InputEvent, _ctx: LayerContext): void {
-    this.menu.setItems(this.menuRows());
+    if (this.closed) return;
+    if (this.mode === "send") return this.handleSendInput(event);
+    switch (event.type) {
+      case "swipe-left":
+        this.edit(() => this.composer.backspace(), () => dropLastCharacter(this.rawText));
+        return;
+      case "swipe-right":
+        this.edit(() => this.composer.space(), () => (this.rawText && !this.rawText.endsWith(" ") ? `${this.rawText} ` : this.rawText));
+        return;
+      case "swipe-down":
+        this.edit(() => this.composer.newLine(), () => `${this.rawText}\n`);
+        return;
+      case "swipe-up":
+        if (this.usingSymbols && this.composer.undoFix()) this.afterEdit();
+        return;
+      case "click":
+        this.composer.farsi = !this.composer.farsi;
+        this.savePreferences();
+        this.showFlash(this.composer.farsi ? "فارسی: write Persian in Latin letters" : "English");
+        return;
+      case "double-click":
+        if (isIndexDoubleTap(event)) {
+          this.composer.autocorrect = !this.composer.autocorrect;
+          this.savePreferences();
+          this.showFlash(`Autocorrect ${this.composer.autocorrect ? "on" : "off"}`);
+          return;
+        }
+        // Back: nothing written closes; otherwise choose where it goes.
+        if (!this.message) {
+          this.close();
+          return;
+        }
+        this.mode = "send";
+        this.menu.setItems(this.menuRows(), this.defaultIndex);
+        this.actions.requestRender();
+        return;
+      default:
+        return;
+    }
+  }
+
+  private handleSendInput(event: InputEvent): void {
     switch (event.type) {
       case "scroll-up":
       case "scroll-down":
@@ -140,30 +241,54 @@ export class HandwritingInputLayer implements Layer {
         void this.menu.handleInput({ ...event, type: event.type === "swipe-up" ? "scroll-up" : "scroll-down" });
         this.actions.requestRender();
         return;
-      case "swipe-left":
-        this.setText(dropLastCharacter(this.text));
-        return;
-      case "swipe-right":
-        if (this.text && !this.text.endsWith(" ")) this.setText(`${this.text} `);
-        return;
       case "click": {
         const row = this.menu.selectedItem;
         if (!row) return;
-        if (row.target) this.sendToTarget(row.target);
-        else this.close();
+        if (row.action === "send" && row.target) this.sendToTarget(row.target);
+        else if (row.action === "discard") this.close();
+        else this.backToWriting();
         return;
       }
       case "double-click":
-        this.close();
+        this.backToWriting();
         return;
       default:
         return;
     }
   }
 
+  private backToWriting(): void {
+    this.mode = "writing";
+    this.actions.requestRender();
+  }
+
+  private edit(withComposer: () => void, rawEdit: () => string): void {
+    if (this.usingSymbols) withComposer();
+    else this.rawText = rawEdit();
+    this.afterEdit();
+  }
+
+  private afterEdit(): void {
+    this.source.setText(this.text);
+    this.actions.requestRender();
+  }
+
+  private savePreferences(): void {
+    this.preferences?.save({ farsi: this.composer.farsi, autocorrect: this.composer.autocorrect });
+  }
+
+  private showFlash(text: string): void {
+    this.flash = { text, untilMs: Date.now() + FLASH_MS };
+    if (this.flashTimer) clearTimeout(this.flashTimer);
+    this.flashTimer = setTimeout(() => {
+      this.flashTimer = null;
+      this.actions.requestRender();
+    }, FLASH_MS);
+    this.actions.requestRender();
+  }
+
   private sendToTarget(target: VoiceSendTarget): void {
     const text = this.message;
-    // Nothing written yet: the dialog stays up (the row is drawn dim for the same reason).
     if (this.closed || !text) return;
     this.close();
     target.onSend(text);
@@ -179,6 +304,7 @@ export class HandwritingInputLayer implements Layer {
   private finish(): void {
     if (this.closed) return;
     this.closed = true;
+    if (this.flashTimer) clearTimeout(this.flashTimer);
     this.source.stop();
     this.onClosed();
   }

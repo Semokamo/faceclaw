@@ -2,7 +2,8 @@ import { knownFolders } from "@nativescript/core";
 import { GrayImage, type UiFont } from "../../graphics/image";
 import { containsRtl, isRtlParagraph } from "../../graphics/rtl-text";
 import { truncateText, wrapText } from "../../graphics/textwrap";
-import { getDefaultMediumFont } from "../../graphics/ui-fonts";
+import { getDefaultLargeFont, getDefaultMediumFont, getDefaultSmallFont } from "../../graphics/ui-fonts";
+import { isIndexDoubleTap } from "../../ui/band-gesture";
 import { EditTextSettingLayer, onAnySettingChanged, textSettingMenuItem, type ConfigSettingString } from "../../ui/dashboard-settings";
 import { type InputEvent } from "../../ui/gestures";
 import { type Layer, type LayerContext } from "../../ui/layers";
@@ -13,7 +14,8 @@ import { createInProcessWindow, type InProcessAppOptions, type InProcessWindow }
 import { shell } from "../../ui/shell/shell";
 import { WINDOW_MENU_LAYOUT } from "../../ui/window-menu";
 import { FACECLAW_VERSION } from "../../version";
-import { TelegramClient, type TelegramAuthState, type TelegramChat, type TelegramChatKind } from "./telegram-client";
+import { ChatView } from "./chat-view";
+import { TelegramClient, type TelegramAuthState, type TelegramChat, type TelegramChatKind, type TelegramMessage } from "./telegram-client";
 import { nativeTdJson } from "./telegram-native";
 import {
   telegramApiHashSetting,
@@ -37,8 +39,6 @@ const CHAT_ROW_GAP = 4;
 const UNREAD_GAP = 8;
 /** Chats left below the selection when the next page starts loading. */
 const CHAT_PRELOAD_ROWS = 5;
-/** Messages left above the view when older ones start loading. */
-const MESSAGE_PRELOAD = 5;
 /** Space above and below the label in a Chats / Groups / Channels row. */
 const KIND_ROW_PAD = 6;
 /** Vertical gap between messages in a chat. */
@@ -111,8 +111,11 @@ class TelegramLayer implements Layer {
       this.list.setItems(this.client.chatList(row.kind) as TelegramChat[], 0);
     },
   });
-  /** Messages hidden below the view in the open chat (0 = newest at the bottom). */
-  private chatScroll = 0;
+  private readonly chatView: ChatView;
+  /** The message the next text answers (chosen with Reply). */
+  private replyTo: TelegramMessage | null = null;
+  /** The chat area's width at the last paint, for the options menu. */
+  private chatWidth = 0;
   private sendError = "";
   private readonly list = new Menu<TelegramChat>({
     wrap: false,
@@ -123,13 +126,18 @@ class TelegramLayer implements Layer {
     onSelect: (chat) => this.openChat(chat),
   });
 
-  constructor(private readonly client: TelegramClient) {}
+  constructor(private readonly client: TelegramClient) {
+    this.chatView = new ChatView(client);
+  }
 
-  /** Text from voice input or handwriting: a reply in the open chat. */
+  /** Text from voice input or handwriting: a message in the open chat (a reply, after Reply). */
   receiveText(text: string): void {
     if (this.view !== "chat") return;
     this.sendError = "";
-    this.client.sendText(text).catch((error) => {
+    const replyTo = this.replyTo;
+    this.replyTo = null;
+    this.chatView.reset();
+    this.client.sendText(text, replyTo?.id).catch((error) => {
       this.sendError = `Not sent: ${String((error as Error)?.message ?? error)}`;
     });
   }
@@ -153,7 +161,7 @@ class TelegramLayer implements Layer {
       return image;
     }
     if (this.view === "chat" && this.client.openChat !== null) {
-      this.paintChat(image, font, area);
+      this.paintChat(image, ctx, area);
       return image;
     }
     const box = { x: area.x, y: 0, width: area.width, height, padTop: padding.top, padBottom: padding.bottom };
@@ -194,46 +202,51 @@ class TelegramLayer implements Layer {
     drawLine(image, font, x, y + lineStep(font), width, preview.replace(/\s+/g, " "), HINT_VALUE);
   }
 
-  private paintChat(image: GrayImage, font: UiFont, area: { x: number; y: number; width: number; height: number }): void {
-    const step = lineStep(font);
-    drawLine(image, font, area.x, area.y, area.width, this.client.chatTitle(this.client.openChat!), NAME_VALUE);
-    const top = area.y + step + MESSAGE_GAP;
-    let bottom = area.y + area.height;
-    const footer = this.sendError || "Tap to write a reply";
-    bottom -= step;
-    drawLine(image, font, area.x, bottom, area.width, footer, HINT_VALUE);
-    bottom -= MESSAGE_GAP;
-    const messages = this.client.messages();
-    this.chatScroll = Math.max(0, Math.min(this.chatScroll, messages.length - 1));
-    // Scrolled up near the oldest loaded message: load the page before it.
-    if (messages.length - this.chatScroll <= MESSAGE_PRELOAD) void this.client.loadOlderMessages().catch(() => {});
-    if (!messages.length) {
-      image.drawText(font, area.x, top, this.client.messagesLoading ? "Loading..." : "No messages yet", HINT_VALUE);
-      return;
+  private paintChat(image: GrayImage, ctx: LayerContext, area: { x: number; y: number; width: number; height: number }): void {
+    const title = getDefaultMediumFont();
+    const small = getDefaultSmallFont();
+    drawLine(image, title, area.x, area.y, area.width, this.client.chatTitle(this.client.openChat!), NAME_VALUE);
+    const footer = this.sendError
+      || (this.replyTo ? `Replying to ${this.replyTo.outgoing ? "yourself" : this.replyTo.sender || "message"}: ${this.replyTo.text}` : "Tap: options · Double tap: write");
+    const footerY = area.y + area.height - small.lineHeight;
+    drawLine(image, small, area.x, footerY, area.width, footer.replace(/\s+/g, " "), HINT_VALUE);
+    const top = area.y + lineStep(title) + MESSAGE_GAP;
+    this.chatWidth = area.width;
+    this.chatView.paint(image, { x: area.x, y: top, width: area.width, height: footerY - MESSAGE_GAP - top }, ctx.stack.isFocused());
+  }
+
+  /** Handwriting for a new message or a reply (voice when there is no band). */
+  private write(replyTo: TelegramMessage | null, voice = false): void {
+    this.replyTo = replyTo;
+    // After the gesture finishes routing, so the dialog doesn't take it.
+    setTimeout(() => {
+      if (voice || !shell.startHandwritingInput()) shell.startVoiceInput();
+    }, 0);
+  }
+
+  private openMessageOptions(ctx: LayerContext): void {
+    const message = this.chatView.selected();
+    if (!message) return;
+    const items: MenuItem[] = [
+      { label: "Reply", onSelect: (menu) => { menu.stack.pop(); this.write(message); } },
+      { label: "Reply by voice", onSelect: (menu) => { menu.stack.pop(); this.write(message, true); } },
+    ];
+    if (this.chatView.selectedIsTruncated(this.chatWidth)) {
+      items.push({ label: "Read full message", onSelect: (menu) => { menu.stack.pop(); menu.stack.push(new FullMessageLayer(message)); } });
     }
-    // Newest at the bottom, filling upward.
-    for (let index = messages.length - 1 - this.chatScroll; index >= 0; index--) {
-      const message = messages[index]!;
-      const body = message.text.split("\n").flatMap((part) => wrapText(font, part, area.width));
-      const lines: Array<{ text: string; value: number }> = [
-        ...(message.sender ? [{ text: message.sender, value: NAME_VALUE }] : []),
-        ...body.map((text) => ({ text, value: message.outgoing ? NAME_VALUE : TEXT_VALUE })),
-      ];
-      const blockHeight = lines.length * step;
-      if (bottom - blockHeight < top) break;
-      let y = bottom - blockHeight;
-      for (const line of lines) {
-        drawLine(image, font, area.x, y, area.width, line.text, line.value);
-        y += step;
-      }
-      bottom -= blockHeight + MESSAGE_GAP;
-    }
+    ctx.stack.push(new MenuLayer(null, items, WINDOW_MENU_LAYOUT));
   }
 
   async handleInput(event: InputEvent, ctx: LayerContext): Promise<void> {
     const state = this.client.state;
     if (event.type === "double-click") {
+      if (this.view === "chat" && isIndexDoubleTap(event)) {
+        // In a chat the band's index double tap writes a message; back is the middle tap.
+        this.write(null);
+        return;
+      }
       if (this.view === "chat") {
+        this.replyTo = null;
         this.view = "chats";
         this.client.closeOpenChat();
         ctx.actions.requestRender();
@@ -250,14 +263,9 @@ class TelegramLayer implements Layer {
       return;
     }
     if (this.view === "chat") {
-      if (event.type === "scroll-up") this.chatScroll++;
-      else if (event.type === "scroll-down") this.chatScroll = Math.max(0, this.chatScroll - 1);
-      else if (event.type === "click") {
-        // After this tap finishes routing: handwriting when the band is there, else voice.
-        setTimeout(() => {
-          if (!shell.startHandwritingInput()) shell.startVoiceInput();
-        }, 0);
-      }
+      if (event.type === "scroll-up") this.chatView.move(-1);
+      else if (event.type === "scroll-down") this.chatView.move(1);
+      else if (event.type === "click") this.openMessageOptions(ctx);
       ctx.actions.requestRender();
       return;
     }
@@ -267,7 +275,8 @@ class TelegramLayer implements Layer {
 
   private openChat(chat: TelegramChat): void {
     this.view = "chat";
-    this.chatScroll = 0;
+    this.replyTo = null;
+    this.chatView.reset();
     this.sendError = "";
     this.client.openChatById(chat.id).catch((error) => {
       this.sendError = String((error as Error)?.message ?? error);
@@ -299,6 +308,36 @@ class TelegramLayer implements Layer {
       default:
         return;
     }
+  }
+}
+
+/** A long message in full, scrolled line by line; back closes it. */
+class FullMessageLayer implements Layer {
+  private scroll = 0;
+
+  constructor(private readonly message: TelegramMessage) {}
+
+  paint(ctx: LayerContext): GrayImage {
+    const { width, height, padding } = ctx.stack.getBaseSize();
+    const image = new GrayImage(width, height, 0);
+    const font = getDefaultLargeFont();
+    const areaWidth = width - padding.left - padding.right;
+    const lines = this.message.text.split("\n").flatMap((part) => wrapText(font, part, areaWidth));
+    const visible = Math.max(1, Math.floor((height - padding.top - padding.bottom) / lineStep(font)));
+    this.scroll = Math.max(0, Math.min(this.scroll, lines.length - visible));
+    let y = padding.top;
+    for (const line of lines.slice(this.scroll, this.scroll + visible)) {
+      drawLine(image, font, padding.left, y, areaWidth, line, TEXT_VALUE);
+      y += lineStep(font);
+    }
+    return image;
+  }
+
+  handleInput(event: InputEvent, ctx: LayerContext): void {
+    if (event.type === "double-click") ctx.stack.pop();
+    else if (event.type === "scroll-down") this.scroll++;
+    else if (event.type === "scroll-up") this.scroll = Math.max(0, this.scroll - 1);
+    ctx.actions.requestRender();
   }
 }
 

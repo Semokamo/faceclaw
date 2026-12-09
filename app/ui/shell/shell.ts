@@ -21,7 +21,8 @@ import { Layer, LayerActions, LayerContext, LayerStack, noopLayerActions } from 
 import { CONTEXT_MENU_DIM, MenuLayer, type MenuItem } from "../menu";
 import { VoiceInputLayer, type VoiceSendTarget } from "./voice-input";
 import { KeyboardInputLayer, type KeyboardInputSession, type KeyboardInputVisibility } from "./keyboard-input";
-import { HandwritingInputLayer, type HandwritingSource } from "./handwriting-input";
+import { HandwritingInputLayer, type HandwritingPreferences, type HandwritingSource } from "./handwriting-input";
+import { type WordLists } from "./handwriting-composer";
 import { voiceActivity } from "./voice-activity";
 import { AssistantLayer } from "./assistant";
 import { AssistantSession, type AssistantBackendConfig } from "../../assistant/session";
@@ -245,6 +246,9 @@ export type ShellConfig = {
    * null. While it returns one, the system menu offers Handwriting.
    */
   handwritingSource?: () => HandwritingSource | null;
+  /** Dictionaries for handwriting's autocorrect and Finglish, and where its choices are kept. */
+  handwritingWordLists?: WordLists;
+  handwritingPreferences?: HandwritingPreferences;
   /** Screen on/off changed: the controller blanks/unblanks the compositor. */
   onScreenStateChanged: (on: boolean) => void;
   /** Window registered/removed or foreground changed (persists the open-app list). */
@@ -1678,10 +1682,11 @@ class Shell {
         onSend: (text) => this.sendToAssistant(text),
       });
     }
-    if (this.foregroundWindow()?.receiveTextInput) {
+    const foreground = this.foregroundWindow();
+    if (foreground?.receiveTextInput) {
       targets.push({
         id: "app",
-        label: "Type Into App",
+        label: `Send to ${foreground.title}`,
         onSend: (text) => this.sendTextToForegroundWindow(text),
       });
     }
@@ -1856,6 +1861,8 @@ class Shell {
       },
       sendTargets: targets,
       defaultTargetIndex: this.foregroundWindow()?.receiveTextInput && appIndex >= 0 ? appIndex : 0,
+      wordLists: this.config.handwritingWordLists,
+      preferences: this.config.handwritingPreferences,
     });
     this.activeHandwritingLayer = layer;
     this.stack.push(layer);

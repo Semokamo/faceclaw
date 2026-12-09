@@ -73,6 +73,11 @@ export type IconGridOptions<T> = {
    * then always keep its few columns free. Default false.
    */
   scrollbar?: boolean;
+  /**
+   * Always select one item, never a whole row: scroll steps item by item
+   * and back leaves the grid at once. Default false.
+   */
+  singleItem?: boolean;
 };
 
 type GridRow<T> =
@@ -137,7 +142,7 @@ type Highlight = { key: number; x: number; y: number; width: number; height: num
  * row can't be replayed that way (a label outside ASCII, say), it snaps.
  */
 export class IconGrid<T> {
-  private mode: GridMode = "row";
+  private mode: GridMode;
   private selectedRow = 0;
   private selectedCol = 0;
   private scrollRow = 0;
@@ -146,7 +151,14 @@ export class IconGrid<T> {
   private readonly highlightMotion = new MenuHighlightMotion();
   private readonly scrollMotion = new MenuScrollMotion();
 
-  constructor(private readonly options: IconGridOptions<T>) {}
+  constructor(private readonly options: IconGridOptions<T>) {
+    this.mode = this.restingMode;
+  }
+
+  /** The mode the grid rests in: rows, unless it always selects single items. */
+  private get restingMode(): GridMode {
+    return this.options.singleItem ? "item" : "row";
+  }
 
   private get columns(): number {
     return this.options.columns ?? DEFAULT_COLUMNS;
@@ -154,7 +166,7 @@ export class IconGrid<T> {
 
   /** Back to row mode on the first row, scrolled to the top (e.g. after entering a directory). */
   resetSelection(): void {
-    this.mode = "row";
+    this.mode = this.restingMode;
     this.selectedRow = 0;
     this.selectedCol = 0;
     this.scrollRow = 0;
@@ -162,7 +174,7 @@ export class IconGrid<T> {
 
   /** Drop from item mode to row mode, keeping the selected row. */
   enterRowMode(): void {
-    this.mode = "row";
+    this.mode = this.restingMode;
   }
 
   /**
@@ -209,7 +221,7 @@ export class IconGrid<T> {
       this.mode = "item";
       this.clampSelection(this.buildRows());
     } else {
-      this.mode = "row";
+      this.mode = this.restingMode;
     }
   }
 
@@ -466,8 +478,8 @@ export class IconGrid<T> {
         await this.activateSelected(false, ctx);
         return;
       case "double-click":
-        if (this.mode === "item") {
-          this.mode = "row";
+        if (this.mode === "item" && !this.options.singleItem) {
+          this.mode = this.restingMode;
         } else {
           this.settleAfter(this.options.onBack(ctx) === true, false);
         }
@@ -558,7 +570,7 @@ export class IconGrid<T> {
   /** The mode rule after a host callback; see IconGridOptions.onBack. */
   private settleAfter(left: boolean, watch: boolean): void {
     if (left) {
-      this.mode = "row";
+      this.mode = this.restingMode;
     } else if (watch) {
       this.mode = "item";
       this.clampSelection(this.buildRows());

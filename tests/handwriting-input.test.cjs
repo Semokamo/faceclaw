@@ -7,7 +7,7 @@ const ts = require('typescript');
 
 function load(file, modules = {}) {
   const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-  const context = { exports: {}, require: (name) => modules[name] ?? {}, console, Intl };
+  const context = { exports: {}, require: (name) => modules[name] ?? {}, console, Intl, setTimeout: () => 0, clearTimeout: () => {} };
   vm.runInNewContext(ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText, context, { filename: file });
@@ -29,14 +29,27 @@ function fakeMenu(rows, selected) {
 }
 
 const painted = [];
+const finglish = load('app/ui/shell/finglish.ts');
+const composer = load('app/ui/shell/handwriting-composer.ts', { './finglish': finglish });
+let indexDoubleTap = false;
 const { HandwritingInputLayer, dropLastCharacter } = load('app/ui/shell/handwriting-input.ts', {
+  '../band-gesture': { isIndexDoubleTap: (event) => event.type === 'double-click' && indexDoubleTap },
+  './handwriting-composer': composer,
   './input-dialog': {
     createInputDialogMenu: fakeMenu,
     paintInputDialog: (_image, content) => painted.push(content),
   },
 });
+const read = (name) => fs.readFileSync(path.join(__dirname, '..', 'app/assets/dict', name), 'utf8');
+const wordLists = (() => {
+  let en, fa;
+  return {
+    english: () => (en ??= composer.EnglishDictionary.parse(read('en.txt'))),
+    persian: () => (fa ??= finglish.PersianDictionary.parse(read('fa.txt'))),
+  };
+})();
 
-function fixture({ startProblem = null, defaultTargetIndex = 1 } = {}) {
+function fixture({ startProblem = null, defaultTargetIndex = 1, saved = { farsi: false, autocorrect: true } } = {}) {
   const log = [];
   let listener = null;
   const source = {
@@ -46,6 +59,7 @@ function fixture({ startProblem = null, defaultTargetIndex = 1 } = {}) {
     stop() { log.push('stop'); },
   };
   const sent = [];
+  const savedPreferences = [];
   const layer = new HandwritingInputLayer({
     actions: { requestRender: () => {} },
     source,
@@ -53,13 +67,20 @@ function fixture({ startProblem = null, defaultTargetIndex = 1 } = {}) {
     dismiss: () => { log.push('dismiss'); layer.onRemoved(); },
     sendTargets: [
       { id: 'assistant', label: 'Send to Assistant', onSend: (text) => sent.push(['assistant', text]) },
-      { id: 'app', label: 'Type Into App', onSend: (text) => sent.push(['app', text]) },
+      { id: 'app', label: 'Send to Telegram', onSend: (text) => sent.push(['app', text]) },
     ],
     defaultTargetIndex,
+    wordLists,
+    preferences: { load: () => saved, save: (p) => savedPreferences.push({ ...p }) },
   });
-  const input = (type) => layer.handleInput({ type, timestampMs: 0, source: 'watch' }, {});
+  const input = (type, { index = false } = {}) => {
+    indexDoubleTap = index;
+    return layer.handleInput({ type, timestampMs: 0, source: 'watch' }, {});
+  };
   const status = () => { painted.length = 0; layer.paint({}, () => ({})); return painted[0]; };
-  return { layer, log, sent, input, status, write: (text) => listener.text(text), phase: (p, m) => listener.phase(p, m) };
+  const writeLetters = (word) => { for (const ch of word) listener.symbol(ch.charCodeAt(0) - 97, ch, null); };
+  return { layer, log, sent, input, status, savedPreferences, writeLetters,
+    write: (text) => listener.text(text), phase: (p, m) => listener.phase(p, m) };
 }
 
 test('the dialog starts the source, follows its phase and shows what is written', () => {
@@ -67,57 +88,75 @@ test('the dialog starts the source, follows its phase and shows what is written'
   assert.deepEqual(h.log, ['start']);
   assert.match(h.status().status, /Starting the Neural Band/);
   h.phase('ready', '');
-  assert.equal(h.status().status, 'Write with your index finger');
-  h.write('hel');
+  assert.equal(h.status().status, 'English · Autocorrect on');
   h.write('hello');
   assert.equal(h.status().text, 'hello');
   h.phase('stopped', 'Handwriting stopped: the band model stopped sending samples');
   assert.match(h.status().status, /stopped sending samples/);
 });
 
-test('a tap sends the trimmed text to the highlighted target and stops the source', () => {
+test('middle tap goes to the send page; a tap there sends the trimmed text and stops the source', () => {
   const h = fixture();
   h.write('  ls -la \n');
   h.input('click');
+  assert.deepEqual(h.sent, [], 'a tap while writing switches language, it does not send');
+  h.input('double-click');
+  assert.equal(h.status().title, 'Send');
+  h.input('click');
   assert.deepEqual(h.sent, [['app', 'ls -la']]);
   assert.deepEqual(h.log, ['start', 'dismiss', 'stop', 'closed']);
-  // Further input after closing does nothing.
   h.input('click');
   assert.equal(h.sent.length, 1);
 });
 
-test('nothing is sent while nothing is written', () => {
-  const h = fixture();
-  h.input('click');
-  assert.deepEqual(h.sent, []);
-  assert.deepEqual(h.log, ['start']);
-});
-
-test('swipes edit: left erases a character, right adds one space; up and down move the menu', () => {
-  const h = fixture();
-  h.write('hi 👋🏽');
-  h.input('swipe-left');
-  assert.equal(h.status().text, 'hi ');
-  h.input('swipe-right');
-  assert.equal(h.status().text, 'hi ');
-  h.input('swipe-left');
-  h.input('swipe-right');
-  assert.equal(h.status().text, 'hi ');
-  assert.deepEqual(h.log.filter((entry) => entry.startsWith('setText')), ['setText:"hi "', 'setText:"hi"', 'setText:"hi "']);
-  h.input('swipe-up');
-  h.input('click');
-  assert.deepEqual(h.sent, [['assistant', 'hi']]);
-});
-
-test('a double tap discards; the screen going off ends the session too', () => {
+test('back from the send page returns to writing; Discard closes', () => {
   const h = fixture();
   h.write('draft');
   h.input('double-click');
+  h.input('double-click');
+  assert.equal(h.status().title, 'Handwriting');
+  h.input('double-click');
+  h.input('scroll-down');
+  h.input('scroll-down');
+  h.input('click');
   assert.deepEqual(h.sent, []);
+  assert.deepEqual(h.log, ['start', 'dismiss', 'stop', 'closed']);
+});
+
+test('middle tap with nothing written just closes', () => {
+  const h = fixture();
+  h.input('double-click');
   assert.deepEqual(h.log, ['start', 'dismiss', 'stop', 'closed']);
   const off = fixture();
   off.layer.onRemoved();
   assert.deepEqual(off.log, ['start', 'stop', 'closed']);
+});
+
+test('tap switches English and Finglish, index double tap switches autocorrect; both are kept', () => {
+  const h = fixture();
+  h.phase('ready', '');
+  h.input('click');
+  assert.match(h.status().status, /فارسی/);
+  h.input('double-click', { index: true });
+  assert.equal(h.status().status, 'Autocorrect off');
+  assert.deepEqual(h.savedPreferences.at(-1), { farsi: true, autocorrect: false });
+  assert.equal(h.status().title, 'Handwriting', 'index double tap is not back');
+});
+
+test('written letters become words: Finglish turns into Persian, swipe up undoes it', () => {
+  const h = fixture({ saved: { farsi: true, autocorrect: true } });
+  h.writeLetters('salam');
+  assert.equal(h.status().text, 'salam');
+  h.input('swipe-right');
+  assert.equal(h.status().text, 'سلام ');
+  assert.match(h.status().hint, /salam/);
+  h.input('swipe-up');
+  assert.equal(h.status().text, 'salam ');
+  h.input('swipe-left');
+  h.input('swipe-left');
+  assert.equal(h.status().text, 'sala');
+  h.input('swipe-down');
+  assert.ok(h.status().text.endsWith('\n'));
 });
 
 test('a source that cannot start says why', () => {
