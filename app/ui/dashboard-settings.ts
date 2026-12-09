@@ -1371,6 +1371,20 @@ export const mapboxApiKeySetting = new ConfigSettingString({
   description: "Mapbox public token (pk. prefix), used by the Navigate app for maps, geocoding, and directions.",
 });
 
+/** Read by app/native/google-maps.ts under GOOGLE_MAPS_KEY_SETTING_KEY (keep the storage key in sync). */
+export const googleMapsApiKeySetting = new ConfigSettingString({
+  id: "google-maps-api-key",
+  label: "Google Maps key",
+  storageKey: "maps.googleApiKey",
+  defaultValue: "",
+  inputKind: "password",
+  editorTitle: "Google Maps API key (AIza...)",
+  glassesEditTitle: "Edit Google Maps key",
+  normalize: (value) => (value ?? "").trim(),
+  formatValue: (value) => (value ? `${value.slice(0, 6)}...` : "(not set)"),
+  description: "Google Cloud key with the Routes and Places APIs. When set, Navigate uses Google for search, directions and public transport.",
+});
+
 /** Edited from the Music app's Spotify menu; a sign-in is tied to the client ID it was made with. */
 export const spotifyClientIdSetting = new ConfigSettingString({
   id: "spotify-client-id",

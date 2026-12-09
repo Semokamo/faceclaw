@@ -1,0 +1,205 @@
+{
+ "routes": [
+  {
+   "legs": [
+    {
+     "steps": [
+      {
+       "distanceMeters": 32,
+       "staticDuration": "25s",
+       "startLocation": {
+        "latLng": {
+         "latitude": 52.5219989,
+         "longitude": 13.4133243
+        }
+       },
+       "navigationInstruction": {
+        "maneuver": "DEPART",
+        "instructions": "Head northwest on Alexanderpl."
+       },
+       "travelMode": "WALK"
+      },
+      {
+       "distanceMeters": 26,
+       "staticDuration": "21s",
+       "startLocation": {
+        "latLng": {
+         "latitude": 52.522180399999996,
+         "longitude": 13.4129644
+        }
+       },
+       "navigationInstruction": {
+        "maneuver": "TURN_RIGHT",
+        "instructions": "Turn right"
+       },
+       "travelMode": "WALK"
+      },
+      {
+       "staticDuration": "0s",
+       "startLocation": {
+        "latLng": {
+         "latitude": 52.5223028,
+         "longitude": 13.413299499999999
+        }
+       },
+       "navigationInstruction": {},
+       "travelMode": "WALK"
+      },
+      {
+       "distanceMeters": 94,
+       "staticDuration": "41s",
+       "startLocation": {
+        "latLng": {
+         "latitude": 52.522242299999995,
+         "longitude": 13.4131775
+        }
+       },
+       "navigationInstruction": {
+        "instructions": "Take entrance O"
+       },
+       "travelMode": "WALK"
+      },
+      {
+       "distanceMeters": 3663,
+       "staticDuration": "690s",
+       "startLocation": {
+        "latLng": {
+         "latitude": 52.521635599999996,
+         "longitude": 13.414145399999999
+        }
+       },
+       "navigationInstruction": {
+        "instructions": "Subway towards U Ruhleben (Berlin)"
+       },
+       "transitDetails": {
+        "stopDetails": {
+         "arrivalStop": {
+          "name": "Potsdamer Platz",
+          "location": {
+           "latLng": {
+            "latitude": 52.509113899999996,
+            "longitude": 13.378106899999999
+           }
+          }
+         },
+         "arrivalTime": "2026-12-09T11:31:30Z",
+         "departureStop": {
+          "name": "Alexanderplatz",
+          "location": {
+           "latLng": {
+            "latitude": 52.521635599999996,
+            "longitude": 13.414145399999999
+           }
+          }
+         },
+         "departureTime": "2026-12-09T11:20:00Z"
+        },
+        "localizedValues": {
+         "arrivalTime": {
+          "time": {
+           "text": "12:31 PM"
+          },
+          "timeZone": "Europe/Berlin"
+         },
+         "departureTime": {
+          "time": {
+           "text": "12:20 PM"
+          },
+          "timeZone": "Europe/Berlin"
+         }
+        },
+        "headsign": "U Ruhleben (Berlin)",
+        "transitLine": {
+         "agencies": [
+          {
+           "name": "Berliner Verkehrsbetriebe",
+           "uri": "http://www.bvg.de/"
+          }
+         ],
+         "name": "U-Bahn-Linie 2",
+         "uri": "https://www.bvg.de/de/verbindungen/netzplaene-und-linien/",
+         "color": "#e94e0f",
+         "nameShort": "U2",
+         "vehicle": {
+          "name": {
+           "text": "Subway"
+          },
+          "type": "SUBWAY",
+          "iconUri": "//maps.gstatic.com/mapfiles/transit/iw2/6/subway2.png",
+          "localIconUri": "//maps.gstatic.com/mapfiles/transit/iw2/6/de-metro.png"
+         }
+        },
+        "stopCount": 7
+       },
+       "travelMode": "TRANSIT"
+      },
+      {
+       "distanceMeters": 118,
+       "staticDuration": "43s",
+       "startLocation": {
+        "latLng": {
+         "latitude": 52.509113899999996,
+         "longitude": 13.378106899999999
+        }
+       },
+       "navigationInstruction": {
+        "instructions": "Take exit C"
+       },
+       "travelMode": "WALK"
+      },
+      {
+       "distanceMeters": 93,
+       "staticDuration": "77s",
+       "startLocation": {
+        "latLng": {
+         "latitude": 52.5083315,
+         "longitude": 13.377229199999999
+        }
+       },
+       "navigationInstruction": {
+        "maneuver": "DEPART",
+        "instructions": "Head northwest on Potsdamer Platz"
+       },
+       "travelMode": "WALK"
+      },
+      {
+       "distanceMeters": 33,
+       "staticDuration": "26s",
+       "startLocation": {
+        "latLng": {
+         "latitude": 52.509105399999996,
+         "longitude": 13.376538
+        }
+       },
+       "navigationInstruction": {
+        "maneuver": "TURN_LEFT",
+        "instructions": "Turn left"
+       },
+       "travelMode": "WALK"
+      },
+      {
+       "distanceMeters": 8,
+       "staticDuration": "6s",
+       "startLocation": {
+        "latLng": {
+         "latitude": 52.509135799999996,
+         "longitude": 13.3761774
+        }
+       },
+       "navigationInstruction": {
+        "maneuver": "TURN_RIGHT",
+        "instructions": "Turn right\nDestination will be on the left"
+       },
+       "travelMode": "WALK"
+      }
+     ]
+    }
+   ],
+   "distanceMeters": 4067,
+   "duration": "929s",
+   "polyline": {
+    "encodedPolyline": "oeq_IgxzpAc@fAWcAJVvBaEAC`AaAj@Y^G`@Bb@RZ`@b@dAf@hBdA`El@jBl@pAZ\\b@Tj@SrA{An@g@~Ak@xAWfAA~AJ|AVrD@pB\\xCTd@Jb@Pl@f@d@ZdB|HTnAh@~DpBdJ\\|Da@vUQnBWxAwHrVIzE]tCE`AFbEHx@Lf@P`@X`@p@h@`@b@NTJXR`ATrEPnIn@dVh@zGXfCVbBh@xEPxBNdCLtAZ~@b@r@~CpCvAdBbAbC@ChDnEM_@}AjBc@VYDEfAK@"
+   }
+  }
+ ]
+}

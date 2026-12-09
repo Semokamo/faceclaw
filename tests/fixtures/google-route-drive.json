@@ -1,0 +1,137 @@
+{
+ "routes": [
+  {
+   "legs": [
+    {
+     "steps": [
+      {
+       "distanceMeters": 124,
+       "staticDuration": "45s",
+       "startLocation": {
+        "latLng": {
+         "latitude": 52.5218752,
+         "longitude": 13.411399099999999
+        }
+       },
+       "navigationInstruction": {
+        "maneuver": "DEPART",
+        "instructions": "Head northwest on Dircksenstraße toward Karl-Liebknecht-Str./B2/B5"
+       },
+       "travelMode": "DRIVE"
+      },
+      {
+       "distanceMeters": 186,
+       "staticDuration": "59s",
+       "startLocation": {
+        "latLng": {
+         "latitude": 52.5227181,
+         "longitude": 13.4103006
+        }
+       },
+       "navigationInstruction": {
+        "maneuver": "TURN_RIGHT",
+        "instructions": "Turn right onto Karl-Liebknecht-Str./B2/B5"
+       },
+       "travelMode": "DRIVE"
+      },
+      {
+       "distanceMeters": 348,
+       "staticDuration": "106s",
+       "startLocation": {
+        "latLng": {
+         "latitude": 52.5239293,
+         "longitude": 13.4121955
+        }
+       },
+       "navigationInstruction": {
+        "maneuver": "TURN_RIGHT",
+        "instructions": "Turn right onto Alexanderstraße/B2/B5"
+       },
+       "travelMode": "DRIVE"
+      },
+      {
+       "distanceMeters": 503,
+       "staticDuration": "87s",
+       "startLocation": {
+        "latLng": {
+         "latitude": 52.522030099999995,
+         "longitude": 13.416280200000001
+        }
+       },
+       "navigationInstruction": {
+        "maneuver": "TURN_RIGHT",
+        "instructions": "Turn right onto Alexanderstraße/B1\nContinue to follow B1"
+       },
+       "travelMode": "DRIVE"
+      },
+      {
+       "distanceMeters": 236,
+       "staticDuration": "50s",
+       "startLocation": {
+        "latLng": {
+         "latitude": 52.5188481,
+         "longitude": 13.411133099999999
+        }
+       },
+       "navigationInstruction": {
+        "maneuver": "NAME_CHANGE",
+        "instructions": "Continue onto Grunerstraße"
+       },
+       "travelMode": "DRIVE"
+      },
+      {
+       "distanceMeters": 68,
+       "staticDuration": "21s",
+       "startLocation": {
+        "latLng": {
+         "latitude": 52.5175321,
+         "longitude": 13.408400799999999
+        }
+       },
+       "navigationInstruction": {
+        "maneuver": "TURN_LEFT",
+        "instructions": "Turn left onto Spandauer Str."
+       },
+       "travelMode": "DRIVE"
+      },
+      {
+       "distanceMeters": 2830,
+       "staticDuration": "483s",
+       "startLocation": {
+        "latLng": {
+         "latitude": 52.5170265,
+         "longitude": 13.4087049
+        }
+       },
+       "navigationInstruction": {
+        "maneuver": "NAME_CHANGE",
+        "instructions": "Continue onto Mühlendamm/B1\nContinue to follow B1"
+       },
+       "travelMode": "DRIVE"
+      },
+      {
+       "distanceMeters": 327,
+       "staticDuration": "79s",
+       "startLocation": {
+        "latLng": {
+         "latitude": 52.5092262,
+         "longitude": 13.371856699999999
+        }
+       },
+       "navigationInstruction": {
+        "maneuver": "UTURN_LEFT",
+        "instructions": "Make a U-turn at Ben-Gurion-Straße\nContinue to follow B1\nDestination will be on the right"
+       },
+       "travelMode": "DRIVE"
+      }
+     ]
+    }
+   ],
+   "distanceMeters": 4621,
+   "duration": "929s",
+   "polyline": {
+    "encodedPolyline": "wdq_IglzpAcCrEMJUC{CwFuAcClEwLlDwJxGtHn@fAfAnClAnDb@tAZh@bAvCVn@~BnGfCpGJVvAsAVKVDTTfH~IpFpG|AzBfE`HxCbFb@fA^~ALj@V~CNdDtAti@LhALh@FbAL`@hBtt@`Ad_@E^DbEB|AdAzZ@b@b@IcAaZ"
+   }
+  }
+ ]
+}

@@ -35,7 +35,8 @@ const STYLE_OVERRIDE_BEFORE_LAYERS = ["tunnel-path-trail", "building"];
 let styleOverrideIndex = 0;
 const FETCH_TIMEOUT_MS = 15_000;
 
-export type RouteProfile = "driving" | "walking" | "cycling";
+/** "transit" is Google only (see maps-provider.ts). */
+export type RouteProfile = "driving" | "walking" | "cycling" | "transit";
 
 export type GeocodeCandidate = {
   name: string;
@@ -118,6 +119,7 @@ export async function fetchRoute(
   destination: { longitude: number; latitude: number },
   profile: RouteProfile,
 ): Promise<Route> {
+  if (profile === "transit") throw new Error("Mapbox has no public transport routes.");
   const coords =
     `${round6(origin.longitude)},${round6(origin.latitude)};` +
     `${round6(destination.longitude)},${round6(destination.latitude)}`;

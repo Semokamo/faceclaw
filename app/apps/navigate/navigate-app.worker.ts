@@ -78,10 +78,9 @@ import {
   type CompassEvent,
   type TrackedLocation,
 } from "./navigation-sensors";
+import { fetchRoute, geocodeForward, isMapsConfigured, supportsTransit } from "../../native/maps-provider";
 import {
-  fetchRoute,
   fetchStaticMapGray,
-  geocodeForward,
   isMapboxConfigured,
   MAPBOX_TOKEN_SETTING_KEY,
   type GeocodeCandidate,
@@ -161,8 +160,8 @@ const NAVIGATE_TOOLS: ToolSpec[] = [
         query: { type: "string", description: "Destination to search for, e.g. 'Golden Gate Park' or '410 Townsend St'." },
         profile: {
           type: "string",
-          enum: ["driving", "walking", "cycling"],
-          description: "Travel mode (default driving).",
+          enum: ["driving", "walking", "cycling", "transit"],
+          description: "Travel mode (default driving). transit is public transport and needs the Google Maps key.",
         },
       },
       required: ["query"],
@@ -466,8 +465,8 @@ async function startMap(): Promise<void> {
 
 async function startNavigationTo(target: NavTarget, requestedProfile: RouteProfile): Promise<string> {
   const query = target.kind === "query" ? target.query : target.name;
-  if (!isMapboxConfigured()) {
-    statusMessage = "Navigation needs a Mapbox token. This is free (up to a usage limit); open Mapbox in a browser on your phone or pick Edit token below.";
+  if (!isMapsConfigured()) {
+    statusMessage = "Navigation needs a Google Maps key (Settings > API Keys) or a Mapbox token. This is free (up to a usage limit); open Mapbox in a browser on your phone or pick Edit token below.";
     phase = "idle";
     render();
     throw new Error(statusMessage);
@@ -905,7 +904,7 @@ async function handleNavigateTool(name: string, args: any): Promise<ToolResult> 
       if (!query) return { ok: false, error: "start_route requires a destination query" };
       const requested = String(args?.profile ?? "driving");
       const routeProfile: RouteProfile =
-        requested === "walking" || requested === "cycling" ? requested : "driving";
+        requested === "walking" || requested === "cycling" || requested === "transit" ? requested : "driving";
       try {
         const summary = await startNavigation(query, routeProfile);
         return { ok: true, content: summary };
@@ -963,6 +962,20 @@ function describeRouteStatus(): string {
  * display and saved-destination settings (Home, Work, custom named places), and the
  * recent-destinations preference.
  */
+const TRAVEL_MODE_LABELS: Record<RouteProfile, string> = {
+  driving: "Drive",
+  walking: "Walk",
+  cycling: "Bike",
+  transit: "Transit",
+};
+
+/** The next travel mode for the menu's Travel mode entry; Transit only with a Google key. */
+function nextTravelMode(current: RouteProfile): RouteProfile {
+  const modes: RouteProfile[] = supportsTransit() ? ["driving", "transit", "walking", "cycling"] : ["driving", "walking", "cycling"];
+  const index = modes.indexOf(current);
+  return modes[(index + 1) % modes.length]!;
+}
+
 function windowMenuItems(): MenuItem[] {
   const items: MenuItem[] = [];
   if (phase !== "idle") {
@@ -972,6 +985,18 @@ function windowMenuItems(): MenuItem[] {
         ctx.stack.pop();
         stopNavigation(phase === "map" ? "" : "Navigation stopped.");
         render();
+      },
+    });
+  }
+  if (phase === "idle") {
+    items.push({
+      label: "Travel mode",
+      onSelect: () => {
+        profile = nextTravelMode(profile);
+      },
+      // Drawn live, so the value changes in place on each tap.
+      render: ({ image, x, y, width }) => {
+        drawRightValueMenuItem(image, smallFont, x, y, width, "Travel mode", TRAVEL_MODE_LABELS[profile]);
       },
     });
   }
@@ -1226,13 +1251,14 @@ function tokenSetupEntries(): IdleEntry[] {
 }
 
 function idleEntries(): IdleEntry[] {
-  if (!isMapboxConfigured()) return tokenSetupEntries();
-  const entries: IdleEntry[] = [{
+  if (!isMapsConfigured()) return tokenSetupEntries();
+  // The map picture is Mapbox only; with just a Google key there are directions without it.
+  const entries: IdleEntry[] = isMapboxConfigured() ? [{
     kind: "action",
     label: "Map around me",
     detail: "Follow my location",
     run: () => { void startMap(); },
-  }];
+  }] : [];
   entries.push(...loadSavedDestinations()
     .filter((dest) => dest.address)
     .map((dest): IdleEntry => ({ kind: "saved", destination: dest })));
@@ -1431,9 +1457,9 @@ function paintIdle(image: GrayImage, win: NavWindow): void {
   image.drawText(mediumFont, text.x, padding.top, "Navigate", 245);
   const busy = phase !== "idle";
   const entries = busy ? [] : idleEntries();
-  const configured = isMapboxConfigured();
+  const configured = isMapsConfigured();
   const hint = !configured
-    ? "Navigation needs a Mapbox public token (free at mapbox.com). Get one, then enter it here or in Settings > API Keys."
+    ? "Navigation needs a Google Maps key or a Mapbox public token. Enter one in Settings > API Keys."
     : entries.length
       ? "View the map or pick a destination below. Use Voice input (system menu, long-press) to say a destination."
       : "Ask the voice assistant to navigate somewhere, or pick Voice input from the system menu (long-press) to say a destination. Save Home, Work and other places from the app menu.";
