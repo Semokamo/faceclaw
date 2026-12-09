@@ -565,7 +565,9 @@ class IosBleCentral(private val platform: ProtocolPlatform = IosProtocolPlatform
 
     override fun disconnect(address: String) {
         val peer = cond.withLock { peers[address.uppercase()] } ?: return
-        dispatch_sync(queue) {
+        // Async: the session also disconnects from inside a BLE-queue callback (a failed
+        // acknowledgement), where dispatch_sync onto the same queue is a fatal deadlock.
+        dispatch_async(queue) {
             if (peer.peripheral.state != CBPeripheralStateDisconnected) central?.cancelPeripheralConnection(peer.peripheral)
         }
         failPeer(peer, "Disconnected", notifyListeners = false)

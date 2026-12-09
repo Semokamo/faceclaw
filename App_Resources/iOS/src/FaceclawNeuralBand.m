@@ -28,7 +28,8 @@ static const NSUInteger kReadChunk = 4096;
 @property (nonatomic, copy, nullable) NSString *message;
 @property (nonatomic, strong, nullable) NSNumber *battery;
 @property (nonatomic, strong, nullable) NSNumber *charging;
-@property (nonatomic) BOOL writing;
+// Not "writing": its setter would be -setWriting:, the method that tells the band (an endless loop).
+@property (nonatomic) BOOL bandIsWriting;
 /** The user wants the band connected: reconnect after drops. */
 @property (nonatomic) BOOL wanted;
 @end
@@ -80,7 +81,7 @@ static const NSUInteger kReadChunk = 4096;
 - (void)publish {
     [self emit:@{@"t": @"state", @"phase": self.phase, @"message": self.message ?: [NSNull null]}];
     [self emit:@{@"t": @"battery", @"level": self.battery ?: [NSNull null], @"charging": self.charging ?: [NSNull null]}];
-    [self emit:@{@"t": @"writing", @"on": @(self.writing)}];
+    [self emit:@{@"t": @"writing", @"on": @(self.bandIsWriting)}];
 }
 
 #pragma mark - The band file (owner key) in the Keychain
@@ -259,7 +260,7 @@ static const NSUInteger kReadChunk = 4096;
         self.battery = [event[@"level"] isKindOfClass:[NSNumber class]] ? event[@"level"] : nil;
         self.charging = [event[@"charging"] isKindOfClass:[NSNumber class]] ? event[@"charging"] : nil;
     } else if ([type isEqualToString:@"writing"]) {
-        self.writing = [event[@"on"] boolValue];
+        self.bandIsWriting = [event[@"on"] boolValue];
     }
     [self emit:event];
 }
@@ -295,8 +296,8 @@ static const NSUInteger kReadChunk = 4096;
     self.channel = nil;
     if (_link) { band_link_free(_link); _link = NULL; }
     [self.outbox setLength:0];
-    BOOL wasWriting = self.writing;
-    self.writing = NO;
+    BOOL wasWriting = self.bandIsWriting;
+    self.bandIsWriting = NO;
     self.battery = nil;
     self.charging = nil;
     if (self.peripheral) [self.central cancelPeripheralConnection:self.peripheral];
