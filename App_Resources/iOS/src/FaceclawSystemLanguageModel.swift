@@ -74,7 +74,7 @@ public class FaceclawSystemLanguageModel: NSObject {
     /// The model's context window in tokens (input and output share it), or 0 when unavailable.
     nonisolated public static func contextSize() -> Int {
         #if canImport(FoundationModels)
-        if #available(iOS 26.0, *) { return SystemLanguageModel.default.contextSize }
+        if #available(iOS 26.0, *) { return modelContextSize(SystemLanguageModel.default) }
         #endif
         return 0
     }
@@ -319,7 +319,7 @@ final class LanguageModelEngine {
     /// otherwise the few the model picks for this request, plus recently used ones.
     private func selectTools(model: SystemLanguageModel, specs: [ToolSpec], history: [[String: Any]],
                              prompt: String) async -> Selection {
-        let budget = Int(Double(model.contextSize) * LanguageModelEngine.toolBudgetFraction)
+        let budget = Int(Double(modelContextSize(model)) * LanguageModelEngine.toolBudgetFraction)
         let cost = await toolTokens(model, buildTools(specs, compact: false))
         if cost <= budget { return .tools(specs) }
 
@@ -412,7 +412,7 @@ final class LanguageModelEngine {
     /// oldest exchanges, then drop the last-registered tools.
     private func fit(model: SystemLanguageModel, system: String, tools specs: [ToolSpec],
                      history: [[String: Any]], prompt: String, maxTokens: Int) async -> Fitted {
-        let contextSize = model.contextSize
+        let contextSize = modelContextSize(model)
         let reserve = min(maxTokens, contextSize / 3) + LanguageModelEngine.contextMargin
         var tools = buildTools(specs, compact: false)
         var past = transcriptEntries(history)
@@ -461,9 +461,11 @@ final class LanguageModelEngine {
     }
 
     private func tokenCount(_ model: SystemLanguageModel, _ entries: [Transcript.Entry], extraCharacters: Int) async -> Int {
+        #if compiler(>=6.3)
         if #available(iOS 26.4, macOS 26.4, *) {
             if let count = try? await model.tokenCount(for: entries) { return count }
         }
+        #endif
         // Before iOS 26.4 there's no tokenizer API: estimate conservatively.
         var characters = extraCharacters
         for entry in entries { characters += estimateCharacters(entry) + 16 }
@@ -691,4 +693,21 @@ private struct SchemaBuilder {
     }
 }
 
+#endif
+
+#if canImport(FoundationModels)
+/// The on-device model's context window when the SDK can't report it: its documented
+/// size since iOS 26.0.
+private let fallbackContextSize = 4096
+
+/// `contextSize` and `tokenCount` arrived in the iOS 26.4 SDK (Swift 6.3); older
+/// Xcodes (CI's Intel runner tops out at 26.2) build with the documented window instead.
+@available(iOS 26.0, macOS 26.0, *)
+private func modelContextSize(_ model: SystemLanguageModel) -> Int {
+    #if compiler(>=6.3)
+    return model.contextSize
+    #else
+    return fallbackContextSize
+    #endif
+}
 #endif
