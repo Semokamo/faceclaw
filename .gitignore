@@ -81,3 +81,5 @@ xcuserdata/
 
 # The band protocol core (Rust)
 native/band/target/
+native/tdlib/work/
+native/tdlib/ios/

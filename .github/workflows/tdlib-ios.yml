@@ -1,0 +1,31 @@
+name: TDLib for iPhone
+# Builds Telegram's TDLib for the iPhone app once per pinned version and keeps
+# it in the Actions cache, where the iPhone build (ios-unsigned.yml) finds it.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - scripts/build_tdlib_ios.sh
+      - .github/workflows/tdlib-ios.yml
+
+jobs:
+  tdlib:
+    runs-on: macos-15-intel
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 26
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+      - name: TDLib cache
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: native/tdlib/ios
+          key: tdlib-ios-${{ hashFiles('scripts/build_tdlib_ios.sh') }}
+      - name: Build TDLib
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          brew install gperf
+          scripts/build_tdlib_ios.sh

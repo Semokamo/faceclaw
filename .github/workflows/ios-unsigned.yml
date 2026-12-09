@@ -7,6 +7,10 @@ name: iPhone build (unsigned)
 on:
   push:
     branches: [ios-neural-band]
+    # A push that only changes the TDLib build runs tdlib-ios.yml alone.
+    paths-ignore:
+      - scripts/build_tdlib_ios.sh
+      - .github/workflows/tdlib-ios.yml
   workflow_dispatch:
 
 permissions:
