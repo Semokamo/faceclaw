@@ -59,8 +59,16 @@ static const NSUInteger kReadChunk = 4096;
 
 - (void)emit:(NSDictionary *)event {
     if (!self.eventHandler) return;
+    // A float the core couldn't represent would make the JSON writer throw; skip that event.
+    if (![NSJSONSerialization isValidJSONObject:event]) return;
     NSData *data = [NSJSONSerialization dataWithJSONObject:event options:0 error:nil];
-    if (data) self.eventHandler([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]);
+    if (!data) return;
+    // An error in the app's handler must not take the whole app down.
+    @try {
+        self.eventHandler([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]);
+    } @catch (NSException *exception) {
+        NSLog(@"[FaceclawNeuralBand] event handler failed: %@", exception.reason);
+    }
 }
 
 - (void)setPhase:(NSString *)phase message:(nullable NSString *)message {
@@ -230,7 +238,8 @@ static const NSUInteger kReadChunk = 4096;
         NSData *bytes = [[NSData alloc] initWithBase64EncodedString:out options:0];
         if (bytes.length) { [self.outbox appendData:bytes]; [self flush]; }
     }
-    for (NSDictionary *event in step[@"events"]) {
+    NSArray *events = [step[@"events"] isKindOfClass:[NSArray class]] ? step[@"events"] : @[];
+    for (NSDictionary *event in events) {
         if ([event isKindOfClass:[NSDictionary class]]) [self handleEvent:event];
     }
     id end = step[@"end"];

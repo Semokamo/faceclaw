@@ -292,6 +292,23 @@ fn into_c(text: String) -> *mut c_char {
     CString::new(text).unwrap_or_default().into_raw()
 }
 
+/// Run one link call, turning a panic into an ended link instead of aborting the whole app (a
+/// panic can't cross `extern "C"`). The step names what went wrong, so it shows on the phone.
+fn guarded(call: impl FnOnce() -> String) -> String {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(call)) {
+        Ok(text) => text,
+        Err(payload) => {
+            let what = payload
+                .downcast_ref::<&str>()
+                .map(|text| (*text).to_owned())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "unknown".to_owned());
+            let message = format!("Band link error ({what}); reconnect the band.");
+            Step { out: Vec::new(), events: vec![json!({"t": "error", "message": message})], end: Some(message) }.json()
+        }
+    }
+}
+
 /// # Safety
 /// `key` must point to `key_len` readable bytes; `error` may be null.
 #[unsafe(no_mangle)]
@@ -327,7 +344,8 @@ pub unsafe extern "C" fn band_link_free(link: *mut Link) {
 /// `link` must be a live link.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn band_link_request(link: *mut Link) -> *mut c_char {
-    into_c(unsafe { &mut *link }.request())
+    let link = unsafe { &mut *link };
+    into_c(guarded(|| link.request()))
 }
 
 /// # Safety
@@ -335,28 +353,32 @@ pub unsafe extern "C" fn band_link_request(link: *mut Link) -> *mut c_char {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn band_link_feed(link: *mut Link, bytes: *const u8, len: usize, now: f64) -> *mut c_char {
     let bytes = if bytes.is_null() { &[][..] } else { unsafe { std::slice::from_raw_parts(bytes, len) } };
-    into_c(unsafe { &mut *link }.feed(bytes, now))
+    let link = unsafe { &mut *link };
+    into_c(guarded(|| link.feed(bytes, now)))
 }
 
 /// # Safety
 /// `link` must be a live link.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn band_link_tick(link: *mut Link, now: f64) -> *mut c_char {
-    into_c(unsafe { &mut *link }.tick(now))
+    let link = unsafe { &mut *link };
+    into_c(guarded(|| link.tick(now)))
 }
 
 /// # Safety
 /// `link` must be a live link.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn band_link_set_writing(link: *mut Link, on: bool) -> *mut c_char {
-    into_c(unsafe { &mut *link }.set_writing(on))
+    let link = unsafe { &mut *link };
+    into_c(guarded(|| link.set_writing(on)))
 }
 
 /// # Safety
 /// `link` must be a live link.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn band_link_stop(link: *mut Link, now: f64) -> *mut c_char {
-    into_c(unsafe { &mut *link }.stop(now))
+    let link = unsafe { &mut *link };
+    into_c(guarded(|| link.stop(now)))
 }
 
 /// # Safety
