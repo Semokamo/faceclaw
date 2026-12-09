@@ -23,3 +23,6 @@ global.registerModule('phone-ui/remote-controls.xml', () => require('./remote-co
 global.registerModule('phone-ui/settings-page', () => require('./settings-page'));
 global.registerModule('phone-ui/settings-page.xml', () => require('./settings-page.xml'));
 global.registerModule('phone-ui/keyboard-input-panel.xml', () => require('./keyboard-input-panel.xml'));
+// The Neural Band page, opened from the iOS menu (main-page.ios.ts).
+global.registerModule('phone-ui/neural-band-page', () => require('./neural-band-page'));
+global.registerModule('phone-ui/neural-band-page.xml', () => require('./neural-band-page.xml'));
