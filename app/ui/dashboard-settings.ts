@@ -891,7 +891,7 @@ export const neuralBandStandbySetting = new ConfigSettingBoolean({
   storageKey: "neuralBand.standby",
   defaultValue: false,
   description:
-    "Experimental. When the glasses screen turns off, put the band in its own standby: it stops sending gestures, which saves band battery and ignores stray movements. To wake, double tap the middle finger (wakes the band), then double tap again, or press the glasses button. Every connection sets the band back to active.",
+    "Experimental. 10 seconds after the glasses screen turns off, the band goes into its own standby: no gestures, less band battery, no stray input. A middle-finger double tap wakes it (and, if the band's data coming back is noticed, the screen too; otherwise double tap again). Every connection sets the band back to active.",
 });
 
 export const neuralBandTwistScrollSetting = new ConfigSettingBoolean({

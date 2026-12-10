@@ -171,12 +171,12 @@ export class NeuralBandRemote implements HandwritingSource {
     if (!neuralBandEnabledSetting.get()) return;
     if (suppressedWhileWriting(gesture, this.handwritingListener !== null, Date.now() - this.lastCharacterAtMs)) return;
     // Screen off: only a double tap gets through, so a stray pinch while the
-    // glasses sleep does nothing. Index wakes to the home screen, middle to
-    // the app grid (or, after "Screen off (keep place)", both to where you were).
+    // glasses sleep does nothing. Either finger wakes: back to the open app if
+    // the screen went off within two minutes, else the home screen. (With band
+    // standby on, only the middle finger reaches the band at all.)
     if (!shell.isScreenOn()) {
       if (gesture !== "double-tap" || !this.takesInput()) return;
-      const target = finger === NEURAL_BAND_MIDDLE_FINGER ? "apps" : "home";
-      this.runOnShell(() => shell.wakeTo(target), "wake");
+      this.wakeFromBand();
       return;
     }
     if (gesture === "hold" && finger === NEURAL_BAND_MIDDLE_FINGER) {
@@ -218,6 +218,12 @@ export class NeuralBandRemote implements HandwritingSource {
     this.dispatch(gesture, finger);
   }
 
+  /** Wake the screen from the band (a double tap, or the band waking from its standby). */
+  wakeFromBand(): void {
+    if (shell.isScreenOn()) return;
+    this.runOnShell(() => shell.wakeResumingRecent(), "wake");
+  }
+
   /** A held single tap goes through now (another gesture came first). */
   private flushPendingTap(): void {
     const pending = this.pendingTap;
@@ -235,7 +241,14 @@ export class NeuralBandRemote implements HandwritingSource {
       noteBandGesture(`${middle ? "middle" : "index"}-${gesture === "tap" ? "tap" : "double-tap"}`);
     }
     if (kind === "menu") this.runOnShell(() => shell.toggleMenu(), "menu");
-    else if (kind === "screen-off") this.runOnShell(() => { shell.sleepKeepingPlace(); return true; }, "screen off");
+    // Middle double tap: to the home screen, and from the home screen, screen off.
+    else if (kind === "screen-off") {
+      this.runOnShell(() => {
+        if (!shell.isHomeInFront() && shell.goHome()) return true;
+        shell.sleepKeepingPlace();
+        return true;
+      }, "screen off");
+    }
     else this.inject(kind);
   }
 

@@ -80,6 +80,10 @@ fn an_owner_key_connects_streams_gestures_and_battery() {
     let quiet = parse(unsafe { band_link_tick(link, 0.5 + 30.0) });
     assert!(quiet["end"].is_null(), "{quiet}");
     pump(link, &mut band, out(&quiet), 30.5);
+    // Data after a quiet spell: the band woke itself (its middle double tap).
+    let data = band.gesture(6, 1, 0).unwrap();
+    let woke = parse(unsafe { band_link_feed(link, data.as_ptr(), data.len(), 30.55) });
+    assert!(woke["events"].as_array().unwrap().iter().any(|e| e["t"] == "band-woke"), "{woke}");
     let active = parse(unsafe { band_link_set_standby(link, false, 30.6) });
     assert!(!out(&active).is_empty());
     pump(link, &mut band, out(&active), 30.6);

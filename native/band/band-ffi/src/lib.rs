@@ -36,6 +36,8 @@ const STOP_WAIT: f64 = 3.0;
 const DEVICE_STATE_FIELD: u32 = 6;
 const DEVICE_STATE_STANDBY: u64 = 1;
 const DEVICE_STATE_ACTIVE: u64 = 2;
+/// Seconds of no stream data in standby after which new data counts as the band waking.
+const STANDBY_QUIET: f64 = 5.0;
 
 pub struct Link {
     session: BandSession,
@@ -51,6 +53,9 @@ pub struct Link {
     stopping: Option<(f64, String)>,
     /// Asked into standby (`set_standby`): the band goes quiet, so silence doesn't end the link.
     standby: bool,
+    /// In standby: when stream data last arrived (or standby began). Data after
+    /// `STANDBY_QUIET` of none means the band woke itself (its middle double tap).
+    standby_last_data: f64,
     ended: Option<String>,
 }
 
@@ -125,6 +130,7 @@ impl Link {
             last_query: now,
             last_input: None,
             standby: false,
+            standby_last_data: now,
             next_battery: now,
             stopping: None,
             ended: None,
@@ -158,7 +164,18 @@ impl Link {
                 self.last_input = Some(now);
                 step.events.push(json!({"t": "connected"}));
             }
-            Event::Heartbeat | Event::DataSeen => self.last_input = Some(now),
+            Event::DataSeen => {
+                self.last_input = Some(now);
+                if self.standby {
+                    let quiet = now - self.standby_last_data;
+                    self.standby_last_data = now;
+                    if quiet >= STANDBY_QUIET {
+                        self.standby = false;
+                        step.events.push(json!({"t": "band-woke", "quiet": quiet}));
+                    }
+                }
+            }
+            Event::Heartbeat => self.last_input = Some(now),
             Event::Gesture(message) => {
                 if let Some(gesture) = self.router.gesture(&message, now) {
                     step.events.push(json!({"t": "gesture", "name": gesture_name(gesture)}));
@@ -297,6 +314,7 @@ impl Link {
             Ok(bytes) => {
                 step.out = bytes;
                 self.standby = on;
+                self.standby_last_data = now;
                 // Silence measured from now on: waking shouldn't look like a stall.
                 self.last_input = Some(now);
                 step.events.push(json!({"t": "standby", "on": on}));

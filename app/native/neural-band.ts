@@ -151,6 +151,10 @@ class NeuralBandBridge {
   /** The band's own standby; iPhone only for now. */
   setStandby(_on: boolean): void {}
 
+  onWokeFromStandby(_listener: () => void): () => void {
+    return () => {};
+  }
+
   /** Run the band's handwriting model, or restore its normal one. Throws when the band can't now. */
   setHandwriting(enabled: boolean): void {
     this.getJava()?.setHandwriting(enabled);

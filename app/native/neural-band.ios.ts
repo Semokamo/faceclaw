@@ -227,6 +227,13 @@ class NeuralBandBridge {
   }
 
   private standby = false;
+  private readonly wakeListeners = new Set<() => void>();
+
+  /** Called when the band wakes itself from standby. Returns the unsubscribe. */
+  onWokeFromStandby(listener: () => void): () => void {
+    this.wakeListeners.add(listener);
+    return () => this.wakeListeners.delete(listener);
+  }
 
   setHandwriting(enabled: boolean): void {
     if (enabled && this.phase !== "live") throw new Error("Connect the Neural Band first.");
@@ -270,6 +277,12 @@ class NeuralBandBridge {
         this.emitStatus();
         return;
       }
+      case "band-woke":
+        // The band left its standby on its own (a middle double tap): stream data came back.
+        this.standby = false;
+        this.log(`woke from standby after ${Math.round(Number(event.quiet) || 0)} s quiet`);
+        for (const listener of Array.from(this.wakeListeners)) listener();
+        return;
       case "gesture":
         if (typeof event.name === "string") for (const gesture of gestureEvents(event.name)) this.emit(gesture);
         return;

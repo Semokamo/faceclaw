@@ -68,6 +68,8 @@ import { transcriptionKey, type VoiceProviderSelection } from '../native/cloud-s
 import type { PhoneGesture } from '../phone-ui/phone-gestures'
 import { claimGlassesOnboardingAutoLaunch, ONBOARDING_APP_ID } from '../apps/onboarding/onboarding-progress'
 
+/** How long after the screen goes off the band goes into standby (when enabled). */
+const BAND_STANDBY_DELAY_MS = 10_000
 const SHELL_SURFACE_ID = 'shell'
 // voiceActivity holder for continuous capture (Transcribe), as on Android.
 const CONTINUOUS_CAPTURE_HOLDER = 'continuous-capture'
@@ -146,6 +148,8 @@ export class IosPreviewController {
   private clockTimer: ReturnType<typeof setInterval> | null = null
   /** Checks the idle screen timeout (see screenTimeoutSetting). */
   private screenTimeoutTimer: ReturnType<typeof setInterval> | null = null
+  /** Puts the band in standby BAND_STANDBY_DELAY_MS after the screen goes off. */
+  private bandStandbyTimer: ReturnType<typeof setTimeout> | null = null
   private offSettings: (() => void) | null = null
   private lastBrightness: string | null = null
   private active = false
@@ -248,8 +252,16 @@ export class IosPreviewController {
       },
       onScreenStateChanged: on => {
         if (on) this.glance.dismiss()
-        // Opt-in band standby while the screen is off; always back to active on wake.
-        if (!on && neuralBandStandbySetting.get()) neuralBand.setStandby(true)
+        // Opt-in band standby a little after the screen goes off (a quick double tap
+        // still wakes in one go); always back to active on wake.
+        if (this.bandStandbyTimer !== null) clearTimeout(this.bandStandbyTimer)
+        this.bandStandbyTimer = null
+        if (!on && neuralBandStandbySetting.get()) {
+          this.bandStandbyTimer = setTimeout(() => {
+            this.bandStandbyTimer = null
+            if (!shell.isScreenOn()) neuralBand.setStandby(true)
+          }, BAND_STANDBY_DELAY_MS)
+        }
         if (on) neuralBand.setStandby(false)
         // A wake unblanks only once the next shell render has staged an awake
         // scene: unblanking composites the retained one, painted while asleep
@@ -353,6 +365,9 @@ export class IosPreviewController {
       appendLog: line => this.logBluetooth(line),
       batteryChanged: () => this.requestShellRender(),
     })
+    // A middle double tap wakes the band from its standby without a gesture; the
+    // returning data is the only sign, so it wakes the screen as the tap would.
+    neuralBand.onWokeFromStandby(() => this.neuralBandRemote?.wakeFromBand())
   }
 
   /** The compositor frames go to: the live session, else the headless preview. */

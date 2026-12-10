@@ -174,7 +174,7 @@ function fixture() {
     './wear-remote': { WearRemote: class { schedulePublish() {} } },
     './ring-connection': { directRingRole: () => null, handRingBackToGlassesIfNeeded: () => {}, noteRingSessionMode: () => {} },
     './neural-band': { NeuralBandRemote: class { handwritingSource() { return null; } } },
-    '../native/neural-band': { neuralBand: { setStandby() {} } },
+    '../native/neural-band': { neuralBand: { setStandby() {}, onWokeFromStandby() { return () => {}; } } },
     './firmware-compat': load('app/g2/firmware-compat.ts', {}), './reconnect-policy': load('app/g2/reconnect-policy.ts', {}),
     './keyboard/service': { keyboardService: keyboard },
     '../apps/launcher': { launcherEntries: () => [] },

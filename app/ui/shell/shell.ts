@@ -1,5 +1,8 @@
 import { encodeShellScene } from "../../graphics/shell-scene";
 import { HOME_WINDOW_ID, LAUNCHER_WINDOW_ID } from "./window-ids";
+
+/** A wake within this long of the screen going off returns to the same app (wakeResumingRecent). */
+const RESUME_AFTER_SLEEP_MS = 2 * 60 * 1000;
 import { GrayImage } from "../../graphics/image";
 import { singlePlane, type Plane } from "../../graphics/plane";
 import { getDefaultSmallFont } from "../../graphics/ui-fonts";
@@ -489,6 +492,8 @@ class Shell {
   private screenOn = true;
   /** Set by "Screen off (keep place)": the next wake returns to where the screen went off. */
   private keepPlaceOnWake = false;
+  /** When the screen last went off (Date.now()), for wakeResumingRecent. */
+  private sleptAtMs = 0;
   private lastInputAtMs = Date.now();
   /** The most recent input event received, for windows gaining focus (see ShellWindow.onFocus). */
   private lastInput: InputEvent | null = null;
@@ -911,6 +916,24 @@ class Shell {
     return this.wake(this.userWakeFocus());
   }
 
+  /**
+   * The Neural Band's wake: back to where you were if the screen went off less than
+   * RESUME_AFTER_SLEEP_MS ago (a pause while reading), else the home screen.
+   */
+  wakeResumingRecent(nowMs = Date.now()): boolean {
+    if (nowMs - this.sleptAtMs < RESUME_AFTER_SLEEP_MS) {
+      this.keepPlaceOnWake = false;
+      return this.wake(this.foregroundWindow() ? "window" : "sidebar");
+    }
+    this.keepPlaceOnWake = false;
+    return this.wakeTo("home");
+  }
+
+  /** Whether the home screen is the window in front. */
+  isHomeInFront(): boolean {
+    return this.screenOn && this.foregroundWindow()?.windowId === HOME_WINDOW_ID;
+  }
+
   /** The home screen in front, when this build has one; false otherwise. */
   goHome(): boolean {
     if (!this.windows.some((window) => window.windowId === HOME_WINDOW_ID)) return false;
@@ -922,6 +945,7 @@ class Shell {
   private sleepAndKeepPlace(keepPlace: boolean): void {
     if (!this.screenOn) return;
     this.keepPlaceOnWake = keepPlace;
+    this.sleptAtMs = Date.now();
     this.returnFromStatusItem();
     this.cancelEscapeMenuTimer();
     this.screenOn = false;
