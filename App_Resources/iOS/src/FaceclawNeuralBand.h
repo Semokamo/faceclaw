@@ -25,6 +25,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)connect;
 - (void)disconnect;
 - (void)setWriting:(BOOL)on;
+/** The band's own standby (no gestures, less battery) or back to active. */
+- (void)setStandby:(BOOL)on;
 /** Re-send the current state, battery and writing events. */
 - (void)publish;
 @end

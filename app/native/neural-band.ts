@@ -148,6 +148,9 @@ class NeuralBandBridge {
     this.getJava()?.setGestureHaptics(enabled);
   }
 
+  /** The band's own standby; iPhone only for now. */
+  setStandby(_on: boolean): void {}
+
   /** Run the band's handwriting model, or restore its normal one. Throws when the band can't now. */
   setHandwriting(enabled: boolean): void {
     this.getJava()?.setHandwriting(enabled);

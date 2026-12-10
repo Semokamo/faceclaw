@@ -216,6 +216,18 @@ class NeuralBandBridge {
   setTwistScroll(_enabled: boolean): void {}
   setGestureHaptics(_enabled: boolean): void {}
 
+  /**
+   * The band's own standby (FaceclawNeuralBand -setStandby:): no gestures, less battery.
+   * Only sent while connected and when it changes; a new connection asks for active itself.
+   */
+  setStandby(on: boolean): void {
+    if (this.phase !== "live" || on === this.standby) return;
+    this.standby = on;
+    this.native()?.setStandby(on);
+  }
+
+  private standby = false;
+
   setHandwriting(enabled: boolean): void {
     if (enabled && this.phase !== "live") throw new Error("Connect the Neural Band first.");
     if (enabled) this.text = "";
@@ -240,6 +252,8 @@ class NeuralBandBridge {
     switch (event.t) {
       case "state":
         this.phase = String(event.phase) as NativePhase;
+        // A new link asks the band for active by itself.
+        if (this.phase !== "live") this.standby = false;
         this.message = typeof event.message === "string" ? event.message : null;
         this.emitStatus();
         return;

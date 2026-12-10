@@ -72,11 +72,23 @@ fn an_owner_key_connects_streams_gestures_and_battery() {
     assert!(!out(&writing).is_empty());
     pump(link, &mut band, out(&writing), 0.4);
 
+    // Standby: bytes for the band, and a quiet band then doesn't end the link.
+    let standby = parse(unsafe { band_link_set_standby(link, true, 0.5) });
+    assert!(!out(&standby).is_empty());
+    pump(link, &mut band, out(&standby), 0.5);
+    assert!(standby["events"].as_array().unwrap().iter().any(|e| e["t"] == "standby" && e["on"] == true), "{standby}");
+    let quiet = parse(unsafe { band_link_tick(link, 0.5 + 30.0) });
+    assert!(quiet["end"].is_null(), "{quiet}");
+    pump(link, &mut band, out(&quiet), 30.5);
+    let active = parse(unsafe { band_link_set_standby(link, false, 30.6) });
+    assert!(!out(&active).is_empty());
+    pump(link, &mut band, out(&active), 30.6);
+
     // Stopping ends the link once the band acknowledges (or after the wait).
-    let stop = parse(unsafe { band_link_stop(link, 1.0) });
+    let stop = parse(unsafe { band_link_stop(link, 31.0) });
     let reply = band.respond(&out(&stop)).unwrap();
-    let step = parse(unsafe { band_link_feed(link, reply.as_ptr(), reply.len(), 1.1) });
-    let end = if step["end"].is_null() { parse(unsafe { band_link_tick(link, 5.0) })["end"].clone() } else { step["end"].clone() };
+    let step = parse(unsafe { band_link_feed(link, reply.as_ptr(), reply.len(), 31.1) });
+    let end = if step["end"].is_null() { parse(unsafe { band_link_tick(link, 35.0) })["end"].clone() } else { step["end"].clone() };
     assert_eq!(end, "disconnected");
     unsafe { band_link_free(link) };
 }

@@ -885,6 +885,15 @@ export const neuralBandEnabledSetting = new ConfigSettingBoolean({
     "Keep the paired Meta Neural Band connected and act on its gestures. Pair one from the phone app's Neural Band page. Turn off to disconnect it.",
 });
 
+export const neuralBandStandbySetting = new ConfigSettingBoolean({
+  id: "neural-band-standby",
+  label: "Band standby with screen off",
+  storageKey: "neuralBand.standby",
+  defaultValue: false,
+  description:
+    "Experimental. When the glasses screen turns off, put the band in its own standby: it stops sending gestures, which saves band battery and ignores stray movements. To wake, double tap the middle finger (wakes the band), then double tap again, or press the glasses button. Every connection sets the band back to active.",
+});
+
 export const neuralBandTwistScrollSetting = new ConfigSettingBoolean({
   id: "neural-band-twist-scroll",
   label: "Pinch and twist to scroll",

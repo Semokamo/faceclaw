@@ -20,6 +20,7 @@ use band_core::events::Event;
 use band_core::gestures::{GestureRouter, Recognized, Swipe, Tap};
 use band_core::handwriting::symbol;
 use band_core::identity::EnrollmentIdentity;
+use band_core::proto::field_int;
 use band_core::session::BandSession;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -31,6 +32,10 @@ const QUIET_QUERY: f64 = 2.0;
 const STALL_LIVE: f64 = 8.0;
 const STALL_BEFORE_INPUT: f64 = 50.0;
 const STOP_WAIT: f64 = 3.0;
+/// `ConfigReq.deviceState` (field 6): 1 standby, 2 active.
+const DEVICE_STATE_FIELD: u32 = 6;
+const DEVICE_STATE_STANDBY: u64 = 1;
+const DEVICE_STATE_ACTIVE: u64 = 2;
 
 pub struct Link {
     session: BandSession,
@@ -44,6 +49,8 @@ pub struct Link {
     next_battery: f64,
     /// Set once a stop was sent: (give up at, why).
     stopping: Option<(f64, String)>,
+    /// Asked into standby (`set_standby`): the band goes quiet, so silence doesn't end the link.
+    standby: bool,
     ended: Option<String>,
 }
 
@@ -117,6 +124,7 @@ impl Link {
             last_read: now,
             last_query: now,
             last_input: None,
+            standby: false,
             next_battery: now,
             stopping: None,
             ended: None,
@@ -259,7 +267,7 @@ impl Link {
         }
         let silent = now - self.last_input.unwrap_or(self.start);
         let limit = if self.live { STALL_LIVE } else { STALL_BEFORE_INPUT };
-        if silent > limit {
+        if silent > limit && !self.standby {
             self.begin_stop(&mut step, now, "the band stopped responding");
         }
         step.json()
@@ -271,6 +279,27 @@ impl Link {
             Ok(bytes) => {
                 step.out = bytes;
                 step.events.push(json!({"t": "writing", "on": on}));
+            }
+            Err(error) => step.events.push(json!({"t": "error", "message": describe(&error)})),
+        }
+        step.json()
+    }
+
+    /// Opt-in power saving: the band's own standby (`ConfigReq.deviceState` 1) or active (2),
+    /// the setting Meta's app and Rokid Lumen send on channel 0x8006. In standby the band sends
+    /// no gestures and wakes itself silently on a middle double tap, so the app wakes it again
+    /// (active) when the screen comes on. The band keeps the state, and every new link asks for
+    /// active (`BandSession::request_active`), so a lost link can't leave it asleep.
+    pub fn set_standby(&mut self, on: bool, now: f64) -> String {
+        let mut step = Step::default();
+        let config = field_int(DEVICE_STATE_FIELD, if on { DEVICE_STATE_STANDBY } else { DEVICE_STATE_ACTIVE });
+        match self.session.write_config(&config) {
+            Ok(bytes) => {
+                step.out = bytes;
+                self.standby = on;
+                // Silence measured from now on: waking shouldn't look like a stall.
+                self.last_input = Some(now);
+                step.events.push(json!({"t": "standby", "on": on}));
             }
             Err(error) => step.events.push(json!({"t": "error", "message": describe(&error)})),
         }
@@ -371,6 +400,14 @@ pub unsafe extern "C" fn band_link_tick(link: *mut Link, now: f64) -> *mut c_cha
 pub unsafe extern "C" fn band_link_set_writing(link: *mut Link, on: bool) -> *mut c_char {
     let link = unsafe { &mut *link };
     into_c(guarded(|| link.set_writing(on)))
+}
+
+/// # Safety
+/// `link` must be a live link.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn band_link_set_standby(link: *mut Link, on: bool, now: f64) -> *mut c_char {
+    let link = unsafe { &mut *link };
+    into_c(guarded(|| link.set_standby(on, now)))
 }
 
 /// # Safety

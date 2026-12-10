@@ -40,6 +40,7 @@ import type { KeyEvent } from './keyboard/keys'
 import { isHaltedSessionPhase, resumeAutoReconnect, suppressAutoReconnect } from './reconnect-policy'
 import { WearRemote, type WearRemoteInputKind } from './wear-remote'
 import { NeuralBandRemote } from './neural-band'
+import { neuralBand } from '../native/neural-band'
 import { deviceAddressError } from './ios-peripheral-identity'
 import { createLauncherWindow, LAUNCHER_SURFACE_ID } from '../apps/launcher/launcher-app'
 import { createNotificationsAppWindow, NOTIFICATIONS_SURFACE_ID, NOTIFICATIONS_WINDOW_ID } from '../apps/notifications/notifications-app'
@@ -62,7 +63,7 @@ import { onAnySettingChanged,
   previewColorSetting, lockScreenEnabledSetting, getBrightnessPreferences, getStringSettingById,
   nightscoutSiteUrlSetting, nightscoutApiTokenSetting, voiceProviderSetting, elevenLabsApiKeySetting,
   openAiApiKeySetting, sonioxApiKeySetting, whisperServerApiKeySetting, whisperServerLanguageSetting,
-  whisperServerModelSetting, whisperServerUrlSetting, effectiveRingConnectionMode, type RingConnectionMode, saveRecordingSetting, screenTimeoutSetting, screenTimeoutSettingToMs, glassesTypeSetting, glassesModelName, shouldPopUpNewNotification } from '../ui/dashboard-settings'
+  whisperServerModelSetting, whisperServerUrlSetting, effectiveRingConnectionMode, type RingConnectionMode, saveRecordingSetting, screenTimeoutSetting, screenTimeoutSettingToMs, neuralBandStandbySetting, glassesTypeSetting, glassesModelName, shouldPopUpNewNotification } from '../ui/dashboard-settings'
 import { transcriptionKey, type VoiceProviderSelection } from '../native/cloud-stt-provider'
 import type { PhoneGesture } from '../phone-ui/phone-gestures'
 import { claimGlassesOnboardingAutoLaunch, ONBOARDING_APP_ID } from '../apps/onboarding/onboarding-progress'
@@ -247,6 +248,9 @@ export class IosPreviewController {
       },
       onScreenStateChanged: on => {
         if (on) this.glance.dismiss()
+        // Opt-in band standby while the screen is off; always back to active on wake.
+        if (!on && neuralBandStandbySetting.get()) neuralBand.setStandby(true)
+        if (on) neuralBand.setStandby(false)
         // A wake unblanks only once the next shell render has staged an awake
         // scene: unblanking composites the retained one, painted while asleep
         // with no chrome and depth 0, and that first frame is the one the

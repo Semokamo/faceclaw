@@ -97,6 +97,7 @@ import {
   neuralBandEnabledSetting,
   neuralBandHapticsSetting,
   neuralBandTwistScrollSetting,
+  neuralBandStandbySetting,
 } from "../dashboard-settings";
 import { neuralBand } from "../../native/neural-band";
 import { neuralBandStatusLine } from "../../g2/neural-band-core";
@@ -234,6 +235,7 @@ function settingsSections(): SettingsSection[] {
         toggleSettingMenuItem(neuralBandEnabledSetting),
         toggleSettingMenuItem(neuralBandTwistScrollSetting),
         toggleSettingMenuItem(neuralBandHapticsSetting),
+        toggleSettingMenuItem(neuralBandStandbySetting),
       ],
       renderDetail: renderNeuralBandStatus,
     }] : []),
