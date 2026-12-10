@@ -20,6 +20,7 @@ import calendarApp from "./calendar";
 import stocksApp from "./stocks";
 import telegramApp from "./telegram";
 import notesApp from "./notes";
+import canvasApp from "./canvas";
 import weatherApp from "./weather";
 import navigateApp from "./navigate";
 import compassApp from "./compass";
@@ -67,6 +68,7 @@ const APPS_IN_ORDER: readonly AppDefinition[] = [
   aiChatApp,
   telegramApp,
   notesApp,
+  canvasApp,
   timerApp,
   calculatorApp,
   terminalApp,

@@ -9,13 +9,14 @@
 import { Application, Utils } from "@nativescript/core";
 import {
   UNSUPPORTED_STATUS,
+  type BandPointerEvent,
   parseNeuralBandEvent,
   type NeuralBandEvent,
   type NeuralBandGesture,
   type NeuralBandStatus,
 } from "./neural-band-types";
 
-export { type NeuralBandEvent, type NeuralBandGesture, type NeuralBandStatus };
+export { type BandPointerEvent, type NeuralBandEvent, type NeuralBandGesture, type NeuralBandStatus };
 
 declare const com: any;
 
@@ -163,6 +164,11 @@ class NeuralBandBridge {
   /** Replace the handwriting text (the dialog's own edits), so later writing continues from it. */
   setHandwritingText(text: string): void {
     this.getJava()?.setHandwritingText(text);
+  }
+
+  /** Pointer mode (the Canvas app); iPhone only for now. */
+  startPointer(_listener: (event: BandPointerEvent) => void): (() => void) | null {
+    return null;
   }
 
   /** Throws (from the native side) until the band is connected and has reported its wrist. */

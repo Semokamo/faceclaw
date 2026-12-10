@@ -1,0 +1,200 @@
+import { GrayImage } from "../../graphics/image";
+import { getDefaultSmallFont } from "../../graphics/ui-fonts";
+import { neuralBand, type BandPointerEvent } from "../../native/neural-band";
+import { getStringSetting, setStringSetting } from "../../native/settings-store";
+import { type InputEvent } from "../../ui/gestures";
+import { type Layer, type LayerContext } from "../../ui/layers";
+import { MenuLayer, type MenuItem } from "../../ui/menu";
+import { createInProcessWindow, type InProcessAppOptions, type InProcessWindow } from "../../ui/shell/in-process-window";
+import { shell } from "../../ui/shell/shell";
+import { WINDOW_MENU_LAYOUT } from "../../ui/window-menu";
+
+export const CANVAS_WINDOW_ID = "canvas";
+export const CANVAS_SURFACE_ID = "canvas";
+
+/**
+ * Draw with the hand: the Neural Band's pointer mode turns wrist rotation into a cursor,
+ * and a held index pinch puts the pen down. Release, move, pinch again to draw elsewhere.
+ * A middle tap opens the options (undo, clear, center, which way the cursor moves).
+ */
+
+type Point = { x: number; y: number };
+
+const INK = 255;
+const CURSOR_VALUE = 160;
+const HINT_VALUE = 110;
+/** Cursor arms, in pixels from its centre. */
+const CURSOR_ARM = 6;
+/** Pen size: a stroke is drawn this many pixels wide (and the down cursor this big). */
+const PEN_WIDTH = 2;
+/** Cursor pixels per degree of wrist rotation, by speed. */
+const SPEEDS = { slow: 6, normal: 10, fast: 16 } as const;
+type Speed = keyof typeof SPEEDS;
+const SPEED_ORDER: readonly Speed[] = ["slow", "normal", "fast"];
+/** Which band axis moves the cursor sideways and which up/down, and their signs (tuned on the glasses). */
+type Mapping = { horizontalAxis: number; verticalAxis: number; flipX: boolean; flipY: boolean; speed: Speed };
+const DEFAULT_MAPPING: Mapping = { horizontalAxis: 2, verticalAxis: 1, flipX: true, flipY: true, speed: "normal" };
+const MAPPING_KEY = "canvas.mapping";
+const AXES = 3;
+
+function loadMapping(): Mapping {
+  try {
+    const saved = JSON.parse(getStringSetting(MAPPING_KEY, "{}"));
+    const mapping = { ...DEFAULT_MAPPING, ...saved };
+    if (mapping.horizontalAxis === mapping.verticalAxis || !(mapping.speed in SPEEDS)) return DEFAULT_MAPPING;
+    return mapping;
+  } catch {
+    return DEFAULT_MAPPING;
+  }
+}
+
+function saveMapping(mapping: Mapping): void {
+  setStringSetting(MAPPING_KEY, JSON.stringify(mapping));
+}
+
+class CanvasLayer implements Layer {
+  private strokes: Point[][] = [];
+  private cursor: Point | null = null;
+  private pen = false;
+  private size = { width: 0, height: 0 };
+  private mapping = loadMapping();
+  private stopPointer: (() => void) | null = null;
+  private status = "";
+
+  constructor(private readonly requestRender: () => void) {}
+
+  /** Pointer mode on (the window is open): null status, or why it can't draw. */
+  start(): void {
+    this.stopPointer?.();
+    this.stopPointer = neuralBand.startPointer((event) => this.pointer(event));
+    this.status = this.stopPointer ? "" : "Connect the Neural Band to draw.";
+  }
+
+  stop(): void {
+    this.stopPointer?.();
+    this.stopPointer = null;
+  }
+
+  private pointer(event: BandPointerEvent): void {
+    const cursor = this.cursor ?? this.center();
+    if (event.type === "pen") {
+      this.pen = event.down;
+      if (event.down) this.strokes.push([{ ...cursor }]);
+    } else {
+      const { horizontalAxis, verticalAxis, flipX, flipY, speed } = this.mapping;
+      const scale = SPEEDS[speed];
+      const dx = event.degrees[horizontalAxis]! * scale * (flipX ? -1 : 1);
+      const dy = event.degrees[verticalAxis]! * scale * (flipY ? -1 : 1);
+      cursor.x = Math.max(0, Math.min(this.size.width - 1, cursor.x + dx));
+      cursor.y = Math.max(0, Math.min(this.size.height - 1, cursor.y + dy));
+      if (this.pen) this.strokes.at(-1)?.push({ ...cursor });
+    }
+    this.cursor = cursor;
+    this.requestRender();
+  }
+
+  private center(): Point {
+    return { x: Math.round(this.size.width / 2), y: Math.round(this.size.height / 2) };
+  }
+
+  paint(ctx: LayerContext): GrayImage {
+    const { width, height } = ctx.stack.getBaseSize();
+    this.size = { width, height };
+    const image = new GrayImage(width, height, 0);
+    for (const stroke of this.strokes) {
+      if (stroke.length === 1) image.fillRect(Math.round(stroke[0]!.x), Math.round(stroke[0]!.y), PEN_WIDTH, PEN_WIDTH, INK);
+      for (let i = 1; i < stroke.length; i++) {
+        const a = stroke[i - 1]!;
+        const b = stroke[i]!;
+        for (let offset = 0; offset < PEN_WIDTH; offset++) {
+          image.drawLine(Math.round(a.x) + offset, Math.round(a.y), Math.round(b.x) + offset, Math.round(b.y), INK);
+          image.drawLine(Math.round(a.x), Math.round(a.y) + offset, Math.round(b.x), Math.round(b.y) + offset, INK);
+        }
+      }
+    }
+    const cursor = this.cursor ?? this.center();
+    const x = Math.round(cursor.x);
+    const y = Math.round(cursor.y);
+    if (this.pen) {
+      image.fillRect(x - PEN_WIDTH, y - PEN_WIDTH, 2 * PEN_WIDTH + 1, 2 * PEN_WIDTH + 1, INK);
+    } else {
+      image.drawLine(x - CURSOR_ARM, y, x + CURSOR_ARM, y, CURSOR_VALUE);
+      image.drawLine(x, y - CURSOR_ARM, x, y + CURSOR_ARM, CURSOR_VALUE);
+    }
+    const hint = this.status || (this.strokes.length ? "" : "Pinch and hold to draw · middle tap: options");
+    if (hint) {
+      const font = getDefaultSmallFont();
+      image.drawText(font, Math.max(0, Math.round((width - font.measureText(hint)) / 2)), height - font.lineHeight - 4, hint, HINT_VALUE);
+    }
+    return image;
+  }
+
+  handleInput(event: InputEvent, ctx: LayerContext): void {
+    // A short pinch is a tap and a held one draws; only the middle finger (double-click) asks for the menu.
+    if (event.type === "double-click") ctx.stack.push(new MenuLayer("Canvas", this.options(), WINDOW_MENU_LAYOUT));
+    else if (event.type === "scroll-up" || event.type === "scroll-down") return;
+    ctx.actions.requestRender();
+  }
+
+  private options(): MenuItem[] {
+    const done = (ctx: LayerContext, change: () => void) => {
+      change();
+      ctx.stack.pop();
+      ctx.actions.requestRender();
+    };
+    const remap = (change: (mapping: Mapping) => Mapping) => (ctx: LayerContext) =>
+      done(ctx, () => {
+        this.mapping = change(this.mapping);
+        saveMapping(this.mapping);
+      });
+    return [
+      { label: "Undo", onSelect: (ctx) => done(ctx, () => { this.strokes.pop(); }) },
+      { label: "Clear", onSelect: (ctx) => done(ctx, () => { this.strokes = []; }) },
+      { label: "Center cursor", onSelect: (ctx) => done(ctx, () => { this.cursor = this.center(); }) },
+      { label: `Speed: ${this.mapping.speed}`, onSelect: remap((mapping) => ({ ...mapping, speed: SPEED_ORDER[(SPEED_ORDER.indexOf(mapping.speed) + 1) % SPEED_ORDER.length]! })) },
+      { label: "Flip left/right", onSelect: remap((mapping) => ({ ...mapping, flipX: !mapping.flipX })) },
+      { label: "Flip up/down", onSelect: remap((mapping) => ({ ...mapping, flipY: !mapping.flipY })) },
+      {
+        // Three band axes: step through which pair moves the cursor, for a band worn either way.
+        label: "Use other wrist axes",
+        onSelect: remap((mapping) => {
+          const horizontalAxis = (mapping.horizontalAxis + 1) % AXES;
+          const verticalAxis = horizontalAxis === mapping.verticalAxis ? (mapping.verticalAxis + 1) % AXES : mapping.verticalAxis;
+          return { ...mapping, horizontalAxis, verticalAxis };
+        }),
+      },
+      { label: "Close", onSelect: (ctx) => { ctx.stack.pop(); shell.closeForegroundWindow(); } },
+    ];
+  }
+}
+
+export function createCanvasAppWindow(options: InProcessAppOptions): InProcessWindow {
+  // The layer repaints through the window, which is made after it.
+  let render = (): void => {};
+  const layer = new CanvasLayer(() => render());
+  const app = createInProcessWindow({
+    appId: "canvas",
+    windowId: CANVAS_WINDOW_ID,
+    title: "Canvas",
+    iconLetter: "Ca",
+    icon: "image",
+    closeable: true,
+    heightMode: "max",
+    immersive: true,
+    actions: options.actions,
+    // Held pinches draw: they mustn't open the system menu.
+    claimsLongPress: () => true,
+    onForegroundChanged: (foreground) => (foreground ? layer.start() : layer.stop()),
+    baseLayer: layer,
+    submitFrame: options.submitFrame,
+    setSurfaceVisible: options.setSurfaceVisible,
+    removeSurface: options.removeSurface,
+    onClosed: () => {
+      layer.stop();
+      options.onClosed();
+    },
+  });
+  render = app.requestRender;
+  layer.start();
+  return app;
+}

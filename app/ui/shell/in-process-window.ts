@@ -47,6 +47,8 @@ export type InProcessWindowOptions = {
    * holding past the escape threshold still reaches the system menu.
    */
   holdOpensMenu?: boolean;
+  /** The window keeps a plain hold for itself (its page gets the long-press): Canvas draws with held pinches. */
+  claimsLongPress?: () => boolean;
   isVoiceCapturing?: () => boolean;
   onSystemMenuOpened?: () => void;
   onAppMenuOpened?: () => void;
@@ -184,7 +186,7 @@ export function createInProcessWindow(options: InProcessWindowOptions): InProces
     // directional or falls back to click / double-click.
     acceptsDirectional: true,
     holdToTalk: options.holdToTalk,
-    claimsLongPress: options.holdOpensMenu ? () => stack.isAtBase() && appMenuItems().length > 0 : undefined,
+    claimsLongPress: options.claimsLongPress ?? (options.holdOpensMenu ? () => stack.isAtBase() && appMenuItems().length > 0 : undefined),
     isVoiceCapturing: options.isVoiceCapturing,
     keepsScreenOn: options.keepsScreenOn,
     restoresApp: options.restoresApp,

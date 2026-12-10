@@ -13,6 +13,7 @@ char *band_link_request(Link *link);
 char *band_link_feed(Link *link, const uint8_t *bytes, size_t len, double now);
 char *band_link_tick(Link *link, double now);
 char *band_link_set_writing(Link *link, bool on);
+char *band_link_set_pointer(Link *link, bool on);
 char *band_link_set_standby(Link *link, bool on, double now);
 char *band_link_stop(Link *link, double now);
 void band_string_free(char *text);

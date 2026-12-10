@@ -48,6 +48,53 @@ const DEVICE_STATE_STANDBY: u64 = 1;
 const DEVICE_STATE_ACTIVE: u64 = 2;
 /// Seconds of no stream data in standby after which new data counts as the band waking.
 const STANDBY_QUIET: f64 = 5.0;
+/// Pointer mode (the Canvas app): gyro samples this far apart (µs) or more break the integral.
+const POINTER_MAX_GAP_US: u64 = 50_000;
+/// Raw gyro counts to degrees per second (the dial's observed scale, band-core/src/dial.rs).
+const GYRO_DEGREES_PER_COUNT: f64 = 0.07;
+/// While the pen is up and the hand still (every axis within this many counts of its bias),
+/// the bias follows the readings, so a resting hand doesn't drift the cursor.
+const POINTER_STILL_COUNTS: f64 = 45.0;
+/// Seconds over which the bias catches up with a still hand.
+const POINTER_BIAS_SECONDS: f64 = 2.0;
+
+/// Pointer mode: hand rotation (bias-corrected, in degrees) and pen up/down (a held index
+/// pinch, the dial's engagement) reported to the phone, for drawing with the hand.
+#[derive(Default)]
+struct Pointer {
+    on: bool,
+    bias: [f64; 3],
+    last_us: Option<u64>,
+    /// Rotation not yet reported (sent once per feed).
+    pending: [f64; 3],
+    pen: bool,
+}
+
+impl Pointer {
+    fn sample(&mut self, timestamp: u64, gyro: [f64; 3]) {
+        let previous = self.last_us.replace(timestamp);
+        let Some(previous) = previous.filter(|&at| timestamp > at && timestamp - at <= POINTER_MAX_GAP_US) else {
+            return;
+        };
+        let dt = (timestamp - previous) as f64 / 1e6;
+        if !self.pen && (0..3).all(|i| (gyro[i] - self.bias[i]).abs() < POINTER_STILL_COUNTS) {
+            let k = 1.0 - (-dt / POINTER_BIAS_SECONDS).exp();
+            for (bias, value) in self.bias.iter_mut().zip(gyro) {
+                *bias += (value - *bias) * k;
+            }
+        }
+        for i in 0..3 {
+            self.pending[i] += (gyro[i] - self.bias[i]) * GYRO_DEGREES_PER_COUNT * dt;
+        }
+    }
+
+    fn flush(&mut self, step: &mut Step) {
+        if self.pending.iter().any(|&d| d != 0.0) {
+            step.events.push(json!({"t": "move", "d": self.pending.to_vec()}));
+            self.pending = [0.0; 3];
+        }
+    }
+}
 
 pub struct Link {
     session: BandSession,
@@ -76,6 +123,7 @@ pub struct Link {
     battery_start: Option<(u64, f64)>,
     battery_latest: Option<(u64, f64)>,
     settings_read: bool,
+    pointer: Pointer,
 }
 
 #[derive(Default)]
@@ -159,6 +207,7 @@ impl Link {
             battery_start: None,
             battery_latest: None,
             settings_read: false,
+            pointer: Pointer::default(),
         })
         .map(|mut link: Self| {
             // Nothing here reads gyro or orientation (no dial, no air mouse on iOS): gestures and
@@ -213,7 +262,7 @@ impl Link {
                     self.standby_last_data = now;
                     if quiet >= STANDBY_QUIET {
                         self.standby = false;
-                        if let Ok(bytes) = self.session.set_motion(false) {
+                        if let Ok(bytes) = self.session.set_motion(self.pointer.on) {
                             step.out.extend(bytes);
                         }
                         step.events.push(json!({"t": "band-woke", "quiet": quiet}));
@@ -221,6 +270,13 @@ impl Link {
                 }
             }
             Event::Heartbeat => self.last_input = Some(now),
+            Event::Motion { timestamp_us, gyro } if self.pointer.on => self.pointer.sample(timestamp_us, gyro),
+            Event::DialState(down) if self.pointer.on && down != self.pointer.pen => {
+                // Movement up to now belongs to the old pen state.
+                self.pointer.flush(step);
+                self.pointer.pen = down;
+                step.events.push(json!({"t": "pen", "down": down}));
+            }
             Event::Gesture(message) => {
                 if let Some(gesture) = self.router.gesture(&message, now) {
                     step.events.push(json!({"t": "gesture", "name": gesture_name(gesture)}));
@@ -276,6 +332,9 @@ impl Link {
             if !stopping {
                 self.report(&mut step, event, now);
             }
+        }
+        if !stopping && self.pointer.on {
+            self.pointer.flush(&mut step);
         }
         if !stopping {
             for written in self.session.take_written() {
@@ -420,6 +479,22 @@ impl Link {
         self.done(step)
     }
 
+    /// Pointer mode for the Canvas app: motion streams and the phone gets `move` (rotation in
+    /// degrees since the last one, per axis) and `pen` (index pinch held or released) events.
+    /// Off restores gestures-only (motion stays on in standby).
+    pub fn set_pointer(&mut self, on: bool) -> String {
+        let mut step = Step::default();
+        self.pointer = Pointer { on, ..Pointer::default() };
+        match self.session.set_motion(on || self.standby) {
+            Ok(bytes) => {
+                step.out = bytes;
+                step.events.push(json!({"t": "pointer", "on": on}));
+            }
+            Err(error) => step.events.push(json!({"t": "error", "message": describe(&error)})),
+        }
+        self.done(step)
+    }
+
     /// Opt-in power saving: the band's own standby (`ConfigReq.deviceState` 1) or active (2),
     /// the setting Meta's app and Rokid Lumen send on channel 0x8006. In standby the band sends
     /// no gestures and wakes itself silently on a middle double tap, so the app wakes it again
@@ -434,7 +509,7 @@ impl Link {
                 // Motion on in standby only: if the band pauses it there, its samples resuming
                 // are how its silent wake (middle double tap) shows. The power log tells whether
                 // it does (gyro frames per second while "standby" is true).
-                match self.session.set_motion(on) {
+                match self.session.set_motion(on || self.pointer.on) {
                     Ok(motion) => step.out.extend(motion),
                     Err(error) => step.events.push(json!({"t": "error", "message": describe(&error)})),
                 }
@@ -548,6 +623,14 @@ pub unsafe extern "C" fn band_link_set_writing(link: *mut Link, on: bool) -> *mu
 /// # Safety
 /// `link` must be a live link.
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn band_link_set_pointer(link: *mut Link, on: bool) -> *mut c_char {
+    let link = unsafe { &mut *link };
+    into_c(guarded(|| link.set_pointer(on)))
+}
+
+/// # Safety
+/// `link` must be a live link.
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn band_link_set_standby(link: *mut Link, on: bool, now: f64) -> *mut c_char {
     let link = unsafe { &mut *link };
     into_c(guarded(|| link.set_standby(on, now)))
@@ -576,4 +659,42 @@ pub fn read_c(text: *mut c_char) -> String {
     let value = unsafe { CStr::from_ptr(text) }.to_string_lossy().into_owned();
     unsafe { band_string_free(text) };
     value
+}
+
+#[cfg(test)]
+mod pointer_tests {
+    use super::{Pointer, Step, GYRO_DEGREES_PER_COUNT};
+
+    #[test]
+    fn a_turning_hand_reports_degrees_and_a_still_one_learns_its_bias() {
+        let mut pointer = Pointer { on: true, ..Pointer::default() };
+        // 1000 counts for 0.1 s with the pen down: 7 degrees on x.
+        pointer.pen = true;
+        for i in 0..=10 {
+            pointer.sample(1_000_000 + i * 10_000, [1000.0, 0.0, 0.0]);
+        }
+        let mut step = Step::default();
+        pointer.flush(&mut step);
+        let d = step.events[0]["d"][0].as_f64().unwrap();
+        assert!((d - 1000.0 * GYRO_DEGREES_PER_COUNT * 0.1).abs() < 1e-9, "{d}");
+
+        // Pen up, a small steady offset: the bias soaks it up, so movement fades.
+        pointer.pen = false;
+        for i in 0..1000 {
+            pointer.sample(3_000_000 + i * 10_000, [20.0, 0.0, 0.0]);
+        }
+        pointer.pending = [0.0; 3];
+        for i in 0..10 {
+            pointer.sample(13_000_000 + i * 10_000, [20.0, 0.0, 0.0]);
+        }
+        assert!(pointer.pending[0].abs() < 0.01, "{:?}", pointer.pending);
+    }
+
+    #[test]
+    fn a_gap_in_samples_adds_nothing() {
+        let mut pointer = Pointer { on: true, pen: true, ..Pointer::default() };
+        pointer.sample(1_000_000, [1000.0, 0.0, 0.0]);
+        pointer.sample(2_000_000, [1000.0, 0.0, 0.0]);
+        assert_eq!(pointer.pending, [0.0; 3]);
+    }
 }

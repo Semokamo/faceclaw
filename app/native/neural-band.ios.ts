@@ -15,6 +15,7 @@
  */
 import {
   UNSUPPORTED_STATUS,
+  type BandPointerEvent,
   type NeuralBandEvent,
   type NeuralBandGesture,
   type NeuralBandHandwritingPhase,
@@ -23,7 +24,7 @@ import {
 } from "./neural-band-types";
 import { isLetter } from "../util/unicode-class";
 
-export { type NeuralBandEvent, type NeuralBandGesture, type NeuralBandStatus };
+export { type BandPointerEvent, type NeuralBandEvent, type NeuralBandGesture, type NeuralBandStatus };
 
 declare const FaceclawNeuralBand: any;
 declare const UIPasteboard: any;
@@ -245,6 +246,27 @@ class NeuralBandBridge {
     this.text = text;
   }
 
+  private readonly pointerListeners = new Set<(event: BandPointerEvent) => void>();
+
+  /**
+   * Pointer mode (the Canvas app): while a listener is subscribed, the band streams motion
+   * and reports hand rotation and pen up/down (a held index pinch). Returns the unsubscribe;
+   * the last one turns it off. Null when the band isn't connected.
+   */
+  startPointer(listener: (event: BandPointerEvent) => void): (() => void) | null {
+    if (this.phase !== "live") return null;
+    this.pointerListeners.add(listener);
+    if (this.pointerListeners.size === 1) this.native()?.setPointer(true);
+    return () => {
+      if (!this.pointerListeners.delete(listener) || this.pointerListeners.size) return;
+      if (this.phase === "live") this.native()?.setPointer(false);
+    };
+  }
+
+  private emitPointer(event: BandPointerEvent): void {
+    for (const listener of Array.from(this.pointerListeners)) listener(event);
+  }
+
   setHand(_hand: "left" | "right"): void {
     throw new Error("Setting the wrist isn't supported on iPhone yet.");
   }
@@ -292,6 +314,17 @@ class NeuralBandBridge {
         return;
       case "power":
         this.log(powerLine(event));
+        return;
+      case "move":
+        if (Array.isArray(event.d)) {
+          const [x, y, z] = (event.d as unknown[]).map(Number);
+          this.emitPointer({ type: "move", degrees: [x || 0, y || 0, z || 0] });
+        }
+        return;
+      case "pen":
+        this.emitPointer({ type: "pen", down: event.down === true });
+        return;
+      case "pointer":
         return;
       case "gesture":
         if (typeof event.name === "string") for (const gesture of gestureEvents(event.name)) this.emit(gesture);

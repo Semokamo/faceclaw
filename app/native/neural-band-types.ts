@@ -37,6 +37,14 @@ export type NeuralBandStatus = {
   handwritingUnsupported: boolean;
 };
 
+/**
+ * Pointer mode (the Canvas app): hand rotation since the last event, in degrees per band
+ * axis, and the pen going down (an index pinch held) or up.
+ */
+export type BandPointerEvent =
+  | { type: "move"; degrees: [number, number, number] }
+  | { type: "pen"; down: boolean };
+
 export type NeuralBandHandwritingPhase = "idle" | "preparing" | "ready" | "restoring" | "finished";
 
 /**
