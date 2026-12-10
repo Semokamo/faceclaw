@@ -9,6 +9,7 @@ import {
   type PhoneInputStyle,
 } from '../ui/dashboard-settings';
 import { telegramClient } from '../apps/telegram/telegram-app';
+import { type TelegramChatKind } from '../apps/telegram/telegram-client';
 import { favoriteChatIds, MAX_FAVORITES, toggleFavoriteChat } from '../apps/telegram/telegram-favorites';
 import { formatBatteryLine } from '../g2/glasses-display-state';
 import { getGlassesPresence, onGlassesPresenceChanged } from '../g2/glasses-presence';
@@ -18,6 +19,29 @@ import { openWatchAppInstall, watchAppPrompt, type WatchAppPrompt } from './watc
 
 /** Recent chats offered when choosing Telegram favourites. */
 const FAVORITE_CHOICES = 30;
+const FAVORITE_KINDS: ReadonlyArray<[TelegramChatKind, string]> = [["chat", "Chats"], ["group", "Groups"], ["channel", "Channels"]];
+const LOAD_MORE_LABEL = "Load more…";
+/** Longest wait for a page of chats before showing what is there. */
+const CHAT_PAGE_WAIT_MS = 5000;
+/** Pages loaded at most for one look, so a kind with few chats doesn't load the whole list. */
+const CHAT_PAGES_PER_LOOK = 3;
+
+/** Load up to a few pages of chats (each resolves on the client's next change or a timeout). */
+async function loadChatPage(client: ReturnType<typeof telegramClient>): Promise<void> {
+  for (let page = 0; page < CHAT_PAGES_PER_LOOK && !client.chatsComplete; page++) {
+    await new Promise<void>((resolve) => {
+      let off: () => void = () => {};
+      const timer = setTimeout(() => { off(); resolve(); }, CHAT_PAGE_WAIT_MS);
+      off = client.onChange(() => {
+        if (client.chatsLoadingNow) return;
+        clearTimeout(timer);
+        off();
+        resolve();
+      });
+      client.loadMoreChats();
+    });
+  }
+}
 
 /** What each input style's touchpad does, under the Phone input style row. */
 const INPUT_STYLE_HINTS: Record<PhoneInputStyle, string> = {
@@ -81,19 +105,40 @@ export class SettingsViewModel extends Observable {
       await Dialogs.alert({ title: "Telegram", message: "Sign in to Telegram on the glasses first.", okButtonText: "OK" });
       return;
     }
-    if (client.chatList().length < FAVORITE_CHOICES) client.loadMoreChats();
+    // Kind first: channels and groups post often enough to bury private chats in one list.
     for (;;) {
+      const kindLabels = FAVORITE_KINDS.map(([, label]) => label);
+      const pickedKind = await Dialogs.action({ title: "Telegram favourites", message: this.telegramFavoritesLine, cancelButtonText: "Done", actions: kindLabels });
+      const kindIndex = kindLabels.indexOf(pickedKind);
+      if (kindIndex < 0) return;
+      await this.pickFavorites(FAVORITE_KINDS[kindIndex]![0], kindLabels[kindIndex]!);
+    }
+  }
+
+  /** One kind's chats, most recent first, its favourites starred; a pick adds or removes one. */
+  private async pickFavorites(kind: TelegramChatKind, title: string): Promise<void> {
+    const client = telegramClient();
+    let shown = FAVORITE_CHOICES;
+    for (;;) {
+      if (client.chatList(kind).length < shown && !client.chatsComplete) await loadChatPage(client);
       const favorites = new Set(favoriteChatIds());
-      const chats = [
-        ...favoriteChatIds().map((id) => client.ensureChat(id)).filter((chat) => chat !== undefined),
-        ...client.chatList().filter((chat) => !favorites.has(chat.id)).slice(0, FAVORITE_CHOICES),
-      ];
-      const labels = chats.map((chat) => `${favorites.has(chat!.id) ? "★ " : ""}${chat!.title || "(no title)"}`);
-      const picked = await Dialogs.action({ title: "Telegram favourites", message: `Up to ${MAX_FAVORITES}. Pick one to add or remove it.`, cancelButtonText: "Done", actions: labels });
+      const chats = client.chatList(kind).slice(0, shown);
+      const labels = chats.map((chat) => `${favorites.has(chat.id) ? "★ " : ""}${chat.title || "(no title)"}`);
+      const more = !client.chatsComplete || client.chatList(kind).length > shown;
+      const actions = more ? [...labels, LOAD_MORE_LABEL] : labels;
+      if (!labels.length && !more) {
+        await Dialogs.alert({ title, message: "None found.", okButtonText: "OK" });
+        return;
+      }
+      const picked = await Dialogs.action({ title, message: `Up to ${MAX_FAVORITES} in all. Pick one to add or remove it.`, cancelButtonText: "Back", actions });
+      if (picked === LOAD_MORE_LABEL) {
+        shown += FAVORITE_CHOICES;
+        continue;
+      }
       const index = labels.indexOf(picked);
-      if (index < 0) break;
+      if (index < 0) return;
       if (!toggleFavoriteChat(chats[index]!.id)) {
-        await Dialogs.alert({ title: "Telegram favourites", message: `At most ${MAX_FAVORITES}: remove one first.`, okButtonText: "OK" });
+        await Dialogs.alert({ title, message: `At most ${MAX_FAVORITES}: remove one first.`, okButtonText: "OK" });
       }
       this.notifyPropertyChange("telegramFavoritesLine", this.telegramFavoritesLine);
     }
