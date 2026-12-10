@@ -28,6 +28,8 @@ type VoiceMenuRow = InputDialogRow & { onSelect: () => void };
 export type VoiceSendTarget = {
   id: string;
   label: string;
+  /** Sends the recording itself (a voice message), so it needs no transcript. */
+  sendsAudio?: boolean;
   onSend: (text: string) => void;
 };
 
@@ -234,11 +236,11 @@ export class VoiceInputLayer implements Layer {
     for (const target of this.sendTargets) {
       rows.push({
         label: target.label,
-        dim: !hasText,
+        dim: !hasText && !target.sendsAudio,
         onSelect: () => {
           if (this.stoppingCapture) return;
           this.dismiss();
-          if (hasText) target.onSend(text);
+          if (hasText || target.sendsAudio) target.onSend(text);
         },
       });
     }

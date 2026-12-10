@@ -16,5 +16,12 @@
 - (NSString *)startPcmCaptureWithEndpointing:(BOOL)endpointing phone:(BOOL)phone;
 - (void)acceptPacket:(NSData *)packet;
 - (void)finish;
+/**
+ * The last capture's audio as an AAC voice note (.m4a, 16 kHz mono) at `path`: "" when
+ * written, else why not. Kept from each start until the next, whatever the recognizer.
+ */
+- (NSString *)writeRecordingTo:(NSString *)path;
+/** Seconds of audio the last capture kept. */
+- (double)recordedSeconds;
 - (void)cancel;
 @end

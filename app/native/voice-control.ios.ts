@@ -290,6 +290,19 @@ export class IosVoiceControlBridge {
     if (this.continuous) { if (this.capturing) void this.finalizeCapture(continuousMessage); return }
     this.stop(); this.setStatus(message); this.emitEnd()
   }
+  /**
+   * The last voice capture's audio as a voice note (.m4a) in the app's temporary folder,
+   * with its length; null when nothing was recorded or it couldn't be written.
+   */
+  saveVoiceNote(): { path: string; seconds: number } | null {
+    const native = this.ensureNative()
+    const seconds = Number(native.recordedSeconds())
+    if (!(seconds > 0)) return null
+    const path = `${NSTemporaryDirectory()}voice-note-${Date.now()}.m4a`
+    const error = String(native.writeRecordingTo(path) ?? '')
+    if (error) { this.log(`voice note: ${error}`); return null }
+    return { path, seconds }
+  }
   /** Subscribe to the raw tap's decoded glasses PCM (16 kHz mono S16LE). */
   onRawPcm(listener: (pcm: Uint8Array) => void): () => void {
     this.rawListeners.add(listener); return () => { this.rawListeners.delete(listener) }

@@ -23,6 +23,8 @@
 @property(nonatomic, copy) NSString *bestText;
 @property(nonatomic, strong) FaceclawSpeechTranscript *transcript;
 @property(nonatomic, strong) FaceclawKitVoiceEndpointDetector *endpointDetector;
+/** The capture's audio (16 kHz mono PCM16LE), for a voice note; see writeRecordingTo:. */
+@property(nonatomic, strong) NSMutableData *recorded;
 @end
 /** Resamples one tap buffer to 16 kHz mono PCM16LE. Called on the serial
  * audio queue; the converter keeps its filter state between buffers. */
@@ -74,6 +76,7 @@ static NSData *resampleToPcm(AVAudioConverter *converter, AVAudioPCMBuffer *inpu
 }
 - (NSString *)startWithEndpointing:(BOOL)endpointing phone:(BOOL)phone pcm:(BOOL)pcm {
     [self cancel];
+    @synchronized (self) { self.recorded = [NSMutableData data]; }
     if (phone && [FaceclawSpeech microphoneAuthorizationStatus] != AVAuthorizationStatusAuthorized)
         return @"Allow Microphone access for Faceclaw in iPhone Settings.";
     NSString *language = NSLocale.preferredLanguages.firstObject ?: @"en-US";
@@ -157,10 +160,11 @@ static NSData *resampleToPcm(AVAudioConverter *converter, AVAudioPCMBuffer *inpu
     AVAudioFormat *format = [input outputFormatForBus:0];
     if (format.sampleRate <= 0 || !format.channelCount) return @"No phone microphone is available. Check your audio input and try again.";
     AVAudioConverter *converter = nil;
-    if (self.pcmOutput) {
+    // 16 kHz PCM for the PCM consumer and for the voice-note recording.
+    {
         AVAudioFormat *pcmFormat = [[AVAudioFormat alloc] initWithCommonFormat:AVAudioPCMFormatInt16 sampleRate:16000 channels:1 interleaved:YES];
         converter = [[AVAudioConverter alloc] initFromFormat:format toFormat:pcmFormat];
-        if (!converter) return @"Could not convert phone microphone audio.";
+        if (!converter && self.pcmOutput) return @"Could not convert phone microphone audio.";
         converter.downmix = YES;
     }
     NSUInteger generation = self.generation;
@@ -180,8 +184,9 @@ static NSData *resampleToPcm(AVAudioConverter *converter, AVAudioPCMBuffer *inpu
             memcpy(destination->mBuffers[i].mData, source->mBuffers[i].mData, source->mBuffers[i].mDataByteSize);
         dispatch_async(owner.audioQueue, ^{ @autoreleasepool {
             if (owner.generation != generation) return;
-            if (converter) {
-                NSData *pcm = resampleToPcm(converter, copy);
+            NSData *pcm = converter ? resampleToPcm(converter, copy) : nil;
+            if (pcm.length) [owner record:pcm];
+            if (owner.pcmOutput) {
                 if (pcm.length) [owner deliverPcm:pcm generation:generation];
             } else [request appendAudioPCMBuffer:copy];
             double sum = 0;
@@ -254,6 +259,7 @@ static NSData *resampleToPcm(AVAudioConverter *converter, AVAudioPCMBuffer *inpu
             rms = sqrt(rms / frames);
             if (self.generation == generation) {
                 // The decoder's output is already the PCM consumer's format.
+                [self record:pcm];
                 if (pcmOutput) [self deliverPcm:pcm generation:generation];
                 else [request appendAudioPCMBuffer:buffer];
             }
@@ -297,6 +303,44 @@ static NSData *resampleToPcm(AVAudioConverter *converter, AVAudioPCMBuffer *inpu
     if (text.length) [self emit:@{@"kind":@"transcript", @"text":text, @"final":@YES}];
     if (self.generation == generation) [self emit:@{@"kind":@"ended", @"message":status}];
 }
+/** A voice note is capped at this much audio (16 kHz PCM16: 32 000 bytes a second). */
+static const NSUInteger kRecordingLimitBytes = 32000 * 600;
+static const double kRecordingSampleRate = 16000;
+static const NSInteger kVoiceNoteBitRate = 32000;
+
+- (void)record:(NSData *)pcm {
+    @synchronized (self) {
+        if (self.recorded && self.recorded.length + pcm.length <= kRecordingLimitBytes) [self.recorded appendData:pcm];
+    }
+}
+
+- (double)recordedSeconds {
+    @synchronized (self) { return self.recorded.length / 2.0 / kRecordingSampleRate; }
+}
+
+- (NSString *)writeRecordingTo:(NSString *)path {
+    NSData *pcm;
+    @synchronized (self) { pcm = [self.recorded copy]; }
+    AVAudioFrameCount frames = (AVAudioFrameCount)(pcm.length / 2);
+    if (!frames) return @"Nothing was recorded.";
+    [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+    NSDictionary *settings = @{
+        AVFormatIDKey: @(kAudioFormatMPEG4AAC),
+        AVSampleRateKey: @(kRecordingSampleRate),
+        AVNumberOfChannelsKey: @1,
+        AVEncoderBitRateKey: @(kVoiceNoteBitRate),
+    };
+    NSError *error = nil;
+    AVAudioFile *file = [[AVAudioFile alloc] initForWriting:[NSURL fileURLWithPath:path] settings:settings
+        commonFormat:AVAudioPCMFormatInt16 interleaved:YES error:&error];
+    if (!file) return error.localizedDescription ?: @"Could not create the voice note.";
+    AVAudioPCMBuffer *buffer = [[AVAudioPCMBuffer alloc] initWithPCMFormat:file.processingFormat frameCapacity:frames];
+    buffer.frameLength = frames;
+    memcpy(buffer.int16ChannelData[0], pcm.bytes, frames * 2);
+    if (![file writeFromBuffer:buffer error:&error]) return error.localizedDescription ?: @"Could not write the voice note.";
+    return @"";
+}
+
 - (void)deliverPcm:(NSData *)pcm generation:(NSUInteger)generation {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (self.generation == generation && self.pcmHandler) self.pcmHandler(pcm);

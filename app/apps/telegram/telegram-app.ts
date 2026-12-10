@@ -1,3 +1,4 @@
+import { voiceControlBridge } from "../../native/voice-control";
 import { knownFolders } from "@nativescript/core";
 import { GrayImage, type UiFont } from "../../graphics/image";
 import { containsRtl, isRtlParagraph } from "../../graphics/rtl-text";
@@ -168,6 +169,23 @@ class TelegramLayer implements Layer {
     this.replyTo = null;
     this.chatView.reset();
     this.client.sendText(text, replyTo?.id).catch((error) => {
+      this.sendError = `Not sent: ${String((error as Error)?.message ?? error)}`;
+    });
+  }
+
+  /** The voice dialog's recording as a voice message (a reply, after Reply by voice). */
+  receiveVoiceNote(): void {
+    if (this.view !== "chat") return;
+    const replyTo = this.replyTo;
+    this.replyTo = null;
+    const note = voiceControlBridge.saveVoiceNote();
+    if (!note) {
+      this.sendError = "Not sent: nothing was recorded";
+      return;
+    }
+    this.sendError = "";
+    this.chatView.reset();
+    this.client.sendVoiceNote(note.path, note.seconds, replyTo?.id).catch((error) => {
       this.sendError = `Not sent: ${String((error as Error)?.message ?? error)}`;
     });
   }
@@ -388,7 +406,7 @@ class TelegramLayer implements Layer {
     this.listView = this.view === "favorites" ? "favorites" : "chats";
     this.view = "chat";
     this.replyTo = null;
-    this.chatView.reset();
+    this.chatView.openAtUnread(chat.lastReadInbox, chat.unread);
     this.sendError = "";
     this.client.openChatById(chat.id).catch((error) => {
       this.sendError = String((error as Error)?.message ?? error);
@@ -528,6 +546,7 @@ export function createTelegramAppWindow(options: InProcessAppOptions): InProcess
     actions: options.actions,
     menuItems: () => telegramMenuItems(client),
     receiveTextInput: (text) => layer.receiveText(text),
+    receiveVoiceNote: () => layer.receiveVoiceNote(),
     baseLayer: layer,
     submitFrame: options.submitFrame,
     setSurfaceVisible: options.setSurfaceVisible,

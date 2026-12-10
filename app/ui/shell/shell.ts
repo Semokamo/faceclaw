@@ -196,6 +196,11 @@ export type ShellWindow = {
    */
   receiveTextInput?: (text: string, options?: { submit?: boolean }) => void;
   /**
+   * Take the voice dialog's last recording as audio (a voice message), not its text: the
+   * voice dialog then offers "Send to <title> as voice", even when nothing was transcribed.
+   */
+  receiveVoiceNote?: () => void;
+  /**
    * Take a key from a hardware keyboard (app/g2/keyboard) as a key. Optional:
    * only windows that give keys a meaning of their own (the terminal)
    * implement it. They get the keys no keybinding claimed while they have
@@ -1681,7 +1686,7 @@ class Shell {
     handsFree?: boolean;
     defaultTarget: "assistant" | "app";
   }): void {
-    const targets = this.buildVoiceSendTargets();
+    const targets = this.buildVoiceSendTargets(true);
     let defaultIndex = targets.findIndex((target) => target.id === options.defaultTarget);
     if (defaultIndex < 0) defaultIndex = 0;
     // Skip the menu only for a hands-free (wakeword) capture aimed at the
@@ -1722,7 +1727,7 @@ class Shell {
    * API key is configured) and/or typing into the foreground window (when it
    * accepts text). Order fixes the menu row order.
    */
-  private buildVoiceSendTargets(): VoiceSendTarget[] {
+  private buildVoiceSendTargets(spoken = false): VoiceSendTarget[] {
     const targets: VoiceSendTarget[] = [];
     if (this.isAssistantAvailable()) {
       targets.push({
@@ -1737,6 +1742,16 @@ class Shell {
         id: "app",
         label: `Send to ${foreground.title}`,
         onSend: (text) => this.sendTextToForegroundWindow(text),
+      });
+    }
+    // Only a spoken message has a recording to send.
+    if (spoken && foreground?.receiveVoiceNote) {
+      const receive = foreground.receiveVoiceNote;
+      targets.push({
+        id: "voice-note",
+        label: `Send to ${foreground.title} as voice`,
+        sendsAudio: true,
+        onSend: () => receive(),
       });
     }
     // Guarantee at least one destination so the dialog is never a dead end.

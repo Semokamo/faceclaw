@@ -89,12 +89,52 @@ export class ChatView {
   private selectedId: number | null = null;
   /** The message at the bottom of the view. */
   private bottomId: number | null = null;
+  /** The newest message last painted: a newer incoming one brings the view to the bottom. */
+  private newestId: number | null = null;
+  /**
+   * Opening a chat: start at the first message I haven't read (incoming, newer than this
+   * id), once the loaded messages reach back to it; null once placed.
+   */
+  private unreadAfter: number | null = null;
 
   constructor(private readonly client: TelegramClient) {}
 
   reset(): void {
     this.selectedId = null;
     this.bottomId = null;
+    this.newestId = null;
+    this.unreadAfter = null;
+  }
+
+  /** A chat just opened: start at its first unread message (`lastReadInbox` from the chat). */
+  openAtUnread(lastReadInbox: number, unread: number): void {
+    this.reset();
+    if (unread > 0) this.unreadAfter = lastReadInbox;
+  }
+
+  /**
+   * Place the view before painting: on its first unread message while opening, and at
+   * the bottom whenever someone else's new message arrives (wherever I had scrolled).
+   */
+  private follow(messages: readonly TelegramMessage[]): void {
+    const newest = messages.at(-1);
+    if (!newest) return;
+    if (this.unreadAfter !== null) {
+      const after = this.unreadAfter;
+      const first = messages.find((message) => !message.outgoing && message.id > after);
+      if (first && (messages[0]!.id <= after || this.client.messagesComplete)) {
+        this.selectedId = first === newest ? null : first.id;
+        this.unreadAfter = null;
+      } else if (!first) {
+        this.unreadAfter = null;
+      } else {
+        // The first unread is older than what is loaded: hold the oldest so more load.
+        this.selectedId = messages[0]!.id;
+      }
+    } else if (this.newestId !== null && newest.id !== this.newestId && !newest.outgoing) {
+      this.selectedId = null;
+    }
+    this.newestId = newest.id;
   }
 
   private selectedIndex(messages: readonly TelegramMessage[]): number {
@@ -131,6 +171,7 @@ export class ChatView {
       if (!this.client.messagesComplete) void this.client.loadOlderMessages().catch(() => {});
       return;
     }
+    this.follow(messages);
     const selected = this.selectedIndex(messages);
     if (selected < MESSAGE_PRELOAD) void this.client.loadOlderMessages().catch(() => {});
     const bubbles = new Map<number, Bubble>();

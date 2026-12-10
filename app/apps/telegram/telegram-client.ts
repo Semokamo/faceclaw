@@ -55,6 +55,8 @@ export type TelegramChat = {
   unread: number;
   /** My newest message the other side has read (for the read ticks). */
   lastReadOutbox: number;
+  /** The newest incoming message I have read; newer incoming ones are unread. */
+  lastReadInbox: number;
 };
 
 /** One reaction under a message: its emoji, how many, and whether I gave it. */
@@ -397,6 +399,22 @@ export class TelegramClient {
     });
   }
 
+  /** Send an audio file as a voice message to the open chat (a reply to `replyToId` when given). */
+  async sendVoiceNote(path: string, seconds: number, replyToId?: number): Promise<void> {
+    const chatId = this.openChatId;
+    if (chatId === null) return;
+    await this.request({
+      "@type": "sendMessage",
+      chat_id: chatId,
+      ...(replyToId ? { reply_to: { "@type": "inputMessageReplyToMessage", message_id: replyToId } } : {}),
+      input_message_content: {
+        "@type": "inputMessageVoiceNote",
+        voice_note: { "@type": "inputFileLocal", path },
+        duration: Math.max(1, Math.round(seconds)),
+      },
+    });
+  }
+
   // --- TDLib plumbing ---
 
   private send(request: object): void {
@@ -447,7 +465,10 @@ export class TelegramClient {
         if (message.chat_id === this.openChatId && message.last_message) this.handleNewMessage(message.last_message);
         return;
       case "updateChatReadInbox":
-        this.patchChat(message.chat_id, (chat) => { chat.unread = Number(message.unread_count ?? 0); });
+        this.patchChat(message.chat_id, (chat) => {
+          chat.unread = Number(message.unread_count ?? 0);
+          chat.lastReadInbox = Number(message.last_read_inbox_message_id ?? chat.lastReadInbox);
+        });
         return;
       case "updateChatReadOutbox":
         this.patchChat(message.chat_id, (chat) => { chat.lastReadOutbox = Number(message.last_read_outbox_message_id ?? 0); });
@@ -539,6 +560,7 @@ export class TelegramClient {
       lastDate: 0,
       unread: Number(raw.unread_count ?? 0),
       lastReadOutbox: Number(raw.last_read_outbox_message_id ?? 0),
+      lastReadInbox: Number(raw.last_read_inbox_message_id ?? 0),
     };
     this.applyLastMessage(chat, raw.last_message);
     for (const position of raw.positions ?? []) this.applyPosition(chat, position);

@@ -420,6 +420,11 @@ export class FaceclawVoiceControlBridge {
   }
 
   /** Subscribe to decoded raw mic PCM (16 kHz mono S16LE). */
+  /** Voice notes are recorded on iPhone only (voice-control.ios.ts). */
+  saveVoiceNote(): { path: string; seconds: number } | null {
+    return null;
+  }
+
   onRawPcm(listener: RawPcmListener): () => void {
     this.rawPcmListeners.add(listener);
     return () => this.rawPcmListeners.delete(listener);
