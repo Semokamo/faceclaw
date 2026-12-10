@@ -61,6 +61,8 @@ export type HandwritingInputLayerOptions = {
 };
 
 /** Drawn where the next letter goes, while that is inside the text. */
+/** How long a tap waits for a second one before it switches the language. */
+const LANGUAGE_TAP_WAIT_MS = 600;
 const CARET_MARK = "|";
 /** How long a toggle's confirmation replaces the status line. */
 const FLASH_MS = 1_800;
@@ -72,7 +74,7 @@ const NO_WORD_LISTS: WordLists = { english: () => null, persian: () => null };
  *
  *   swipe left/right   move where the next letter goes (draw ← to erase)
  *   swipe down    new line     swipe up      undo the last autocorrect
- *   index tap     English / فارسی (Finglish: Persian written in Latin letters)
+ *   index tap     English / Farsi (Finglish: Persian written in Latin letters), after a moment for a double tap
  *   index double  autocorrect on / off
  *   middle tap    done: choose where to send it (nothing written: close)
  *
@@ -89,6 +91,8 @@ export class HandwritingInputLayer implements Layer {
   private status = "";
   private flash: { text: string; untilMs: number } | null = null;
   private flashTimer: ReturnType<typeof setTimeout> | null = null;
+  /** A tap waiting to see whether it is the start of a double tap (LANGUAGE_TAP_WAIT_MS). */
+  private pendingTap: ReturnType<typeof setTimeout> | null = null;
   private readonly menu: Menu<HandwritingMenuRow>;
   private closed = false;
   private readonly actions: LayerActions;
@@ -157,9 +161,9 @@ export class HandwritingInputLayer implements Layer {
     ];
   }
 
-  /** What the writer has chosen, for the status line. */
-  private modeLine(): string {
-    return `${this.composer.farsi ? "فارسی" : "English"} · Autocorrect ${this.composer.autocorrect ? "on" : "off"}`;
+  /** The title, with what the writer has chosen: "Handwriting · Farsi · Auto". */
+  private title(): string {
+    return `Handwriting · ${this.composer.farsi ? "Farsi" : "English"} · ${this.composer.autocorrect ? "Auto" : "Auto off"}`;
   }
 
   /** The text, with a caret mark where the next letter goes when that isn't the end. */
@@ -173,7 +177,7 @@ export class HandwritingInputLayer implements Layer {
   private hint(): string {
     const fix = this.usingSymbols ? this.composer.undoableFix : null;
     if (fix) return `Swipe up: back to "${fix.original}"`;
-    const language = this.composer.farsi ? "English" : "فارسی";
+    const language = this.composer.farsi ? "English" : "Farsi";
     return `Tap: ${language} · Double tap: autocorrect · Middle tap: done`;
   }
 
@@ -185,9 +189,9 @@ export class HandwritingInputLayer implements Layer {
       return image;
     }
     const flash = this.flash && this.flash.untilMs > Date.now() ? this.flash.text : null;
-    const status = flash ?? (this.phase === "ready" ? this.modeLine() : this.status);
+    const status = flash ?? (this.phase === "ready" ? "" : this.status);
     paintInputDialog<HandwritingMenuRow>(image, {
-      title: "Handwriting",
+      title: this.title(),
       status,
       statusValue: flash ? 255 : this.phase === "stopped" ? 200 : undefined,
       text: this.textWithCaret() || (this.phase === "ready" ? "(write letters in the air or on a surface)" : ""),
@@ -217,11 +221,19 @@ export class HandwritingInputLayer implements Layer {
         if (this.usingSymbols && this.composer.undoFix()) this.afterEdit();
         return;
       case "click":
-        this.composer.farsi = !this.composer.farsi;
-        this.savePreferences();
-        this.showFlash(this.composer.farsi ? "فارسی · Finglish: salam → سلام" : "English");
+        // The band can report a double tap's second tap late: wait a moment, and
+        // switch the language only if no double tap follows.
+        this.cancelPendingTap();
+        this.pendingTap = setTimeout(() => {
+          this.pendingTap = null;
+          if (this.closed || this.mode !== "writing") return;
+          this.composer.farsi = !this.composer.farsi;
+          this.savePreferences();
+          this.showFlash(this.composer.farsi ? "Farsi" : "English");
+        }, LANGUAGE_TAP_WAIT_MS);
         return;
       case "double-click":
+        this.cancelPendingTap();
         if (isIndexDoubleTap(event)) {
           this.composer.autocorrect = !this.composer.autocorrect;
           this.savePreferences();
@@ -286,6 +298,11 @@ export class HandwritingInputLayer implements Layer {
     this.actions.requestRender();
   }
 
+  private cancelPendingTap(): void {
+    if (this.pendingTap !== null) clearTimeout(this.pendingTap);
+    this.pendingTap = null;
+  }
+
   private savePreferences(): void {
     this.preferences?.save({ farsi: this.composer.farsi, autocorrect: this.composer.autocorrect });
   }
@@ -318,6 +335,7 @@ export class HandwritingInputLayer implements Layer {
     if (this.closed) return;
     this.closed = true;
     if (this.flashTimer) clearTimeout(this.flashTimer);
+    this.cancelPendingTap();
     this.source.stop();
     this.onClosed();
   }

@@ -5,9 +5,16 @@ const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
 
+// Timers run only when a test says so (runTimers): the language tap waits for a double tap.
+const timers = new Map();
+let nextTimer = 1;
+function runTimers() {
+  for (const [id, fn] of [...timers]) { timers.delete(id); fn(); }
+}
 function load(file, modules = {}) {
   const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-  const context = { exports: {}, require: (name) => modules[name] ?? {}, console, Intl, setTimeout: () => 0, clearTimeout: () => {} };
+  const context = { exports: {}, require: (name) => modules[name] ?? {}, console, Intl,
+    setTimeout: (fn) => { const id = nextTimer++; timers.set(id, fn); return id; }, clearTimeout: (id) => timers.delete(id) };
   vm.runInNewContext(ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText, context, { filename: file });
@@ -89,7 +96,8 @@ test('the dialog starts the source, follows its phase and shows what is written'
   assert.deepEqual(h.log, ['start']);
   assert.match(h.status().status, /Starting the Neural Band/);
   h.phase('ready', '');
-  assert.equal(h.status().status, 'English · Autocorrect on');
+  assert.equal(h.status().title, 'Handwriting · English · Auto');
+  assert.equal(h.status().status, '');
   h.write('hello');
   assert.equal(h.status().text, 'hello');
   h.phase('stopped', 'Handwriting stopped: the band model stopped sending samples');
@@ -115,7 +123,7 @@ test('back from the send page returns to writing; Discard closes', () => {
   h.write('draft');
   h.input('double-click');
   h.input('double-click');
-  assert.equal(h.status().title, 'Handwriting');
+  assert.equal(h.status().title, 'Handwriting · English · Auto');
   h.input('double-click');
   h.input('scroll-down');
   h.input('scroll-down');
@@ -137,11 +145,19 @@ test('tap switches English and Finglish, index double tap switches autocorrect; 
   const h = fixture();
   h.phase('ready', '');
   h.input('click');
-  assert.match(h.status().status, /فارسی/);
+  assert.equal(h.status().title, 'Handwriting · English · Auto', 'a tap waits for a possible double tap');
+  runTimers();
+  assert.equal(h.status().status, 'Farsi');
+  assert.equal(h.status().title, 'Handwriting · Farsi · Auto');
   h.input('double-click', { index: true });
   assert.equal(h.status().status, 'Autocorrect off');
   assert.deepEqual(h.savedPreferences.at(-1), { farsi: true, autocorrect: false });
-  assert.equal(h.status().title, 'Handwriting', 'index double tap is not back');
+  assert.equal(h.status().title, 'Handwriting · Farsi · Auto off', 'index double tap is not back');
+  // A tap followed by a double tap is the double tap: the language stays.
+  h.input('click');
+  h.input('double-click', { index: true });
+  runTimers();
+  assert.equal(h.status().title, 'Handwriting · Farsi · Auto');
 });
 
 test('written letters become words: Finglish turns into Persian, swipe up undoes it; swipes move the caret', () => {
