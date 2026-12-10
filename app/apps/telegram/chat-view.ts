@@ -201,7 +201,11 @@ export class ChatView {
     const metaWidth = (time ? small.measureText(time) : 0) + (ticks ? TICK_GAP + 2 * TICK_WIDTH - TICK_OVERLAP : 0);
     const reactionsWidth = reactions.reduce((sum, reaction) => sum + small.measureText(reaction.label) + 2 * REACTION_PAD_X + META_GAP, 0);
     const lastWidth = body.measureText(lines[lines.length - 1] ?? "");
-    const timeInline = !reactions.length && lastWidth + META_GAP + metaWidth <= inner;
+    // Beside the last line only when that line reads left to right: a Persian or
+    // Arabic line is right-aligned, where the time would be drawn over it.
+    const lastLine = lines[lines.length - 1] ?? "";
+    const rightToLeft = containsRtl(lastLine) && isRtlParagraph(lastLine);
+    const timeInline = !reactions.length && !rightToLeft && lastWidth + META_GAP + metaWidth <= inner;
     const metaRow = reactions.length ? reactionsWidth + metaWidth : timeInline ? 0 : metaWidth;
     const contentWidth = Math.max(
       ...lines.map((line) => body.measureText(line)),
