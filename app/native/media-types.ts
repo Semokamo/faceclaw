@@ -117,6 +117,8 @@ export interface MediaControllerBridge {
   requestAccess(): Promise<boolean>;
   /** Jump playback to a queue item (see getQueue). */
   skipToQueueItem(id: number): Promise<void>;
+  /** Jump within the playing song, when the player allows it. */
+  seekTo?(positionMs: number): Promise<void>;
   /** Media volume normalized to 0..100; -1 when unavailable. */
   getMediaVolumePercent(): number;
   setMediaVolumePercent(volumePercent: number): void;

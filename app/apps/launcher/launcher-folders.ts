@@ -72,6 +72,22 @@ export function setAppFolder(appId: string, folder: string | null): void {
   setStringSetting(STORAGE_KEY, JSON.stringify(assignments));
 }
 
+/** Give a folder a new name (merging into a folder already called that). Returns how many apps moved. */
+export function renameFolder(folder: string, name: string): number {
+  const target = name.trim().slice(0, FOLDER_NAME_MAX_LENGTH);
+  if (!target || target === folder) return 0;
+  const assignments = getFolderAssignments();
+  let moved = 0;
+  for (const appId of Object.keys(assignments)) {
+    if (assignments[appId] === folder) {
+      assignments[appId] = target;
+      moved++;
+    }
+  }
+  if (moved > 0) setStringSetting(STORAGE_KEY, JSON.stringify(assignments));
+  return moved;
+}
+
 /** Move every app out of a folder. Returns how many apps were moved. */
 export function disbandFolder(folder: string): number {
   const assignments = getFolderAssignments();

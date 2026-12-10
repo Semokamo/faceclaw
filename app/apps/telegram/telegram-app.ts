@@ -320,7 +320,14 @@ class TelegramLayer implements Layer {
   private openMessageOptions(ctx: LayerContext): void {
     const message = this.chatView.selected();
     if (!message) return;
-    const items: MenuItem[] = [];
+    // New message first, then replies; the cursor starts on Reply.
+    const items: MenuItem[] = [
+      { label: "Send voice", onSelect: (menu) => { menu.stack.pop(); this.write(null, true); } },
+      { label: "Handwrite", onSelect: (menu) => { menu.stack.pop(); this.write(null); } },
+      { label: "Reply", onSelect: (menu) => { menu.stack.pop(); this.write(message); } },
+      { label: "Reply by voice", onSelect: (menu) => { menu.stack.pop(); this.write(message, true); } },
+    ];
+    const replyIndex = 2;
     if (message.photoFileId !== null) {
       const fileId = message.photoFileId;
       items.push({ label: "View photo", onSelect: (menu) => { menu.stack.pop(); menu.stack.push(new PhotoLayer(this.client, fileId)); } });
@@ -329,14 +336,12 @@ class TelegramLayer implements Layer {
       const fileId = message.voiceFileId;
       items.push({ label: this.voice?.playing ? "Stop playing" : "Play voice message", onSelect: (menu) => { menu.stack.pop(); this.toggleVoice(fileId); } });
     }
-    items.push(
-      { label: "Reply", onSelect: (menu) => { menu.stack.pop(); this.write(message); } },
-      { label: "Reply by voice", onSelect: (menu) => { menu.stack.pop(); this.write(message, true); } },
-    );
     if (this.chatView.selectedIsTruncated(this.chatWidth)) {
       items.push({ label: "Read full message", onSelect: (menu) => { menu.stack.pop(); menu.stack.push(new FullMessageLayer(message)); } });
     }
-    ctx.stack.push(new MessageOptionsLayer(items, () => this.write(null)));
+    const layer = new MessageOptionsLayer(items, () => this.write(null));
+    layer.selectItem(replyIndex);
+    ctx.stack.push(layer);
   }
 
   async handleInput(event: InputEvent, ctx: LayerContext): Promise<void> {

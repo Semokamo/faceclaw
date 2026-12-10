@@ -13,7 +13,7 @@ import { type TelegramChatKind } from '../apps/telegram/telegram-client';
 import { hubCardLayout, moveHubCard, resetHubCards, toggleHubCard } from '../apps/home/home-card-layout';
 import { ALL_APPS } from '../apps/all-apps';
 import { launcherEntries } from '../apps/launcher';
-import { FOLDER_NAME_MAX_LENGTH, getFolderAssignments, getFolders, resolveFolderName, setAppFolder } from '../apps/launcher/launcher-folders';
+import { FOLDER_NAME_MAX_LENGTH, getFolderAssignments, getFolders, renameFolder, resolveFolderName, setAppFolder } from '../apps/launcher/launcher-folders';
 import { favoriteChatIds, MAX_FAVORITES, toggleFavoriteChat } from '../apps/telegram/telegram-favorites';
 import { formatBatteryLine } from '../g2/glasses-display-state';
 import { getGlassesPresence, onGlassesPresenceChanged } from '../g2/glasses-presence';
@@ -65,6 +65,7 @@ const INPUT_STYLE_HINTS: Record<PhoneInputStyle, string> = {
 /** The app folders editor's choices besides the existing folders. */
 const NEW_FOLDER_LABEL = "New folder…";
 const NO_FOLDER_LABEL = "No folder";
+const RENAME_FOLDER_LABEL = "Rename a folder…";
 
 export class SettingsViewModel extends Observable {
   private readonly unsubscribers: Array<() => void> = [];
@@ -198,7 +199,14 @@ export class SettingsViewModel extends Observable {
       const apps = launcherEntries(ALL_APPS);
       const assignments = getFolderAssignments();
       const labels = apps.map((app) => (assignments[app.appId] ? `${app.label} · ${assignments[app.appId]}` : app.label));
-      const picked = await Dialogs.action({ title: "App folders", message: "Pick an app to move it.", cancelButtonText: "Done", actions: labels });
+      const folderNames = Array.from(getFolders().keys());
+      const extra = folderNames.length ? [RENAME_FOLDER_LABEL] : [];
+      const picked = await Dialogs.action({ title: "App folders", message: "Pick an app to move it.", cancelButtonText: "Done", actions: [...extra, ...labels] });
+      if (picked === RENAME_FOLDER_LABEL) {
+        await this.renameAppFolder(folderNames);
+        this.notifyPropertyChange("appFoldersLine", this.appFoldersLine);
+        continue;
+      }
       const index = labels.indexOf(picked);
       if (index < 0) break;
       const app = apps[index]!;
@@ -217,6 +225,13 @@ export class SettingsViewModel extends Observable {
       }
       this.notifyPropertyChange("appFoldersLine", this.appFoldersLine);
     }
+  }
+
+  private async renameAppFolder(folderNames: string[]): Promise<void> {
+    const folder = await Dialogs.action({ title: "Rename folder", cancelButtonText: "Back", actions: folderNames });
+    if (!folderNames.includes(folder)) return;
+    const answer = await Dialogs.prompt({ title: `Rename ${folder}`, okButtonText: "Rename", cancelButtonText: "Cancel", defaultText: folder });
+    if (answer.result) renameFolder(folder, resolveFolderName(answer.text.slice(0, FOLDER_NAME_MAX_LENGTH)));
   }
 
   onBackTap(): void {

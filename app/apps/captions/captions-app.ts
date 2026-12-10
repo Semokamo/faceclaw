@@ -14,7 +14,7 @@ import {
   type InProcessAppOptions,
   type InProcessWindow,
 } from "../../ui/shell/in-process-window";
-import { captionLanguageName, captionsSpokenLanguageSetting, liveTranslateTargetSetting } from "./captions-settings";
+import { captionLanguageName, captionsProvider, captionsSpokenLanguageSetting, guessCaptionLanguage, liveTranslateTargetSetting, spokenLanguageCode } from "./captions-settings";
 
 export const CAPTIONS_WINDOW_ID = "captions";
 export const LIVE_TRANSLATE_WINDOW_ID = "live-translate";
@@ -77,7 +77,8 @@ class CaptionsLayer implements Layer {
     const caption: Caption = { original: text, translated: null, failed: null };
     this.captions = [...this.captions, caption].slice(-KEPT_CAPTIONS);
     if (!this.translate) return;
-    const from = captionsSpokenLanguageSetting.get();
+    const spoken = captionsSpokenLanguageSetting.get();
+    const from = spoken === "auto" ? guessCaptionLanguage(text) : spoken;
     const to = liveTranslateTargetSetting.get();
     if (from === to) {
       caption.translated = text;
@@ -157,8 +158,10 @@ function drawAligned(image: GrayImage, font: UiFont, x: number, y: number, width
 export function createCaptionsAppWindow(options: CaptionsAppOptions): InProcessWindow {
   const windowId = options.translate ? LIVE_TRANSLATE_WINDOW_ID : CAPTIONS_WINDOW_ID;
   const startCapture = (): void => {
-    // The iPhone's own recognizer ("onboard"), in the spoken language.
-    options.startContinuousVoiceCapture({ transcription: { provider: "onboard", language: captionsSpokenLanguageSetting.get() } });
+    // The cloud or Whisper server provider when one is set up (Farsi, auto-detect), else the iPhone's.
+    options.startContinuousVoiceCapture({
+      transcription: { provider: captionsProvider(), language: spokenLanguageCode(captionsSpokenLanguageSetting.get()) },
+    });
   };
   const restart = (): void => {
     options.stopContinuousVoiceCapture();

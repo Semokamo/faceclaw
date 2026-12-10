@@ -69,3 +69,30 @@ export function currentLyricIndex(lines: readonly LyricLine[], positionMs: numbe
   }
   return found;
 }
+
+/**
+ * Where each verse starts: a line after a blank one (or the first line). Lyrics with no
+ * blank lines have no verses to tell apart, so then every line counts as one.
+ */
+export function verseStarts(lines: readonly LyricLine[]): number[] {
+  const starts: number[] = [];
+  for (let index = 0; index < lines.length; index++) {
+    if (lines[index]!.text && (index === 0 || !lines[index - 1]!.text)) starts.push(index);
+  }
+  if (starts.length >= 2) return starts;
+  return lines.flatMap((line, index) => (line.text ? [index] : []));
+}
+
+/** Back this soon after a verse starts goes to the one before, not the start of this one. */
+const VERSE_RESTART_MS = 2_000;
+
+/** The time of the next verse (direction 1) or the previous one (-1) from `positionMs`; null at the ends. */
+export function verseTarget(lines: readonly LyricLine[], positionMs: number, direction: 1 | -1): number | null {
+  const times = verseStarts(lines).map((index) => lines[index]!.atMs);
+  if (direction === 1) return times.find((at) => at > positionMs) ?? null;
+  const earlier = times.filter((at) => at <= positionMs);
+  const current = earlier.at(-1);
+  if (current === undefined) return null;
+  if (positionMs - current >= VERSE_RESTART_MS || earlier.length === 1) return current;
+  return earlier.at(-2)!;
+}

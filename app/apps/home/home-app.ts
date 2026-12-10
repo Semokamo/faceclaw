@@ -38,6 +38,8 @@ class AppsCard implements GlanceWidget {
   }
 }
 
+/** The left column's share of the width (time, date, batteries); the card has the rest. */
+const CLOCK_SHARE = 0.4;
 const APPS_ICON_SIZE = 64;
 const APPS_LABEL_GAP = 8;
 
@@ -79,8 +81,8 @@ const DOT_GAP = 6;
 const CARD_GAP = 4;
 
 /**
- * The home screen: time, date and batteries on the left half (the
- * Glanceboard's system card), one card on the right half. Swipe up/down for
+ * The home screen: time, date and batteries on the left 40% (the
+ * Glanceboard's system card), one card on the right 60%. Swipe up/down for
  * the next card, tap to open its app (Apps opens the app grid), back turns
  * the screen off.
  */
@@ -140,7 +142,8 @@ export class HomeLayer implements Layer {
     if (shell.isWindowVisible(HOME_WINDOW_ID)) this.setActive(true);
     const { width, height, padding } = ctx.stack.getBaseSize();
     const image = new GrayImage(width, height, 0);
-    const half = Math.floor(width / 2);
+    // Time, date and batteries take 40%; the card the rest.
+    const half = Math.floor(width * CLOCK_SHARE);
     const top = padding.top;
     const bottom = height - padding.bottom;
 

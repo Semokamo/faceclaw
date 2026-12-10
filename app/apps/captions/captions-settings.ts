@@ -1,27 +1,56 @@
-import { ConfigSettingEnum } from "../../ui/dashboard-settings";
+import { ConfigSettingEnum, isVoiceProviderSetUp, voiceProviderSetting, type VoiceProvider } from "../../ui/dashboard-settings";
 
 /** Languages offered for live captions and translation (ISO 639-1). */
 export const CAPTION_LANGUAGES = ["en", "fa", "fr", "de", "es", "ar", "tr", "it"] as const;
 export type CaptionLanguage = (typeof CAPTION_LANGUAGES)[number];
 
-const LANGUAGE_NAMES: Record<CaptionLanguage, string> = {
-  en: "English", fa: "فارسی", fr: "Français", de: "Deutsch", es: "Español", ar: "العربية", tr: "Türkçe", it: "Italiano",
+/** What can be spoken: a language, or "auto" for the recognizer to tell. */
+export type SpokenLanguage = CaptionLanguage | "auto";
+export const SPOKEN_LANGUAGES: readonly SpokenLanguage[] = ["auto", ...CAPTION_LANGUAGES];
+
+const LANGUAGE_NAMES: Record<SpokenLanguage, string> = {
+  auto: "Auto", en: "English", fa: "Farsi", fr: "Français", de: "Deutsch", es: "Español", ar: "العربية", tr: "Türkçe", it: "Italiano",
 };
 
-export function captionLanguageName(language: CaptionLanguage): string {
+export function captionLanguageName(language: SpokenLanguage): string {
   return LANGUAGE_NAMES[language];
 }
 
 /** The language being spoken, for Captions and Live Translate. */
-export const captionsSpokenLanguageSetting = new ConfigSettingEnum<CaptionLanguage>({
+export const captionsSpokenLanguageSetting = new ConfigSettingEnum<SpokenLanguage>({
   id: "captions-spoken-language",
   label: "Spoken language",
   storageKey: "captions.spokenLanguage",
   defaultValue: "en",
-  values: CAPTION_LANGUAGES,
+  values: SPOKEN_LANGUAGES,
   formatValue: captionLanguageName,
-  description: "The language being spoken. English, French, German, Spanish and Italian are recognized on the phone; Persian, Arabic and Turkish may use Apple's servers.",
+  description: "The language being spoken. Auto lets the recognizer tell (on the iPhone: its own language). The iPhone recognizes English, French, German, Spanish and Italian; for Farsi choose a cloud provider or your own Whisper server as the Transcription Provider (Settings > Voice), which Captions then uses.",
 });
+
+/**
+ * What Captions transcribes with: the Transcription Provider when it is a cloud one or a
+ * Whisper server that is set up (they know Farsi and can tell the language), else the
+ * iPhone's own recognizer.
+ */
+export function captionsProvider(): VoiceProvider {
+  const chosen = voiceProviderSetting.get();
+  return chosen !== "onboard" && chosen !== "onboard-whisper" && isVoiceProviderSetUp(chosen) ? chosen : "onboard";
+}
+
+/** The language a recognizer is told to expect: "" lets it tell. */
+export function spokenLanguageCode(language: SpokenLanguage): string {
+  return language === "auto" ? "" : language;
+}
+
+/**
+ * A caption's language for translation when the spoken one is Auto: Persian letters
+ * (پ چ ژ گ ک ی) mean Farsi, other Arabic script Arabic; anything else is taken as English.
+ */
+export function guessCaptionLanguage(text: string): CaptionLanguage {
+  if (/[پچژگکی]/.test(text)) return "fa";
+  if (/[\u0600-\u06ff]/.test(text)) return "ar";
+  return "en";
+}
 
 /** What Live Translate translates into. */
 export const liveTranslateTargetSetting = new ConfigSettingEnum<CaptionLanguage>({

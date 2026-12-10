@@ -54,8 +54,18 @@ export function appleMusicState(raw: any): MediaControllerState {
     canSkipNext: hasItem,
     canSkipPrevious: hasItem,
     artVersion: finiteOr(raw.artVersion, 0),
+    // The order rows of the music menu: whichever isn't on now.
+    customActions: hasItem
+      ? [raw.shuffle === true
+        ? { name: "Play in order", action: APPLE_MUSIC_IN_ORDER }
+        : { name: "Shuffle", action: APPLE_MUSIC_SHUFFLE }]
+      : [],
   };
 }
+
+/** Apple Music's custom actions (appleMusicState): shuffle songs, or play in order. */
+const APPLE_MUSIC_SHUFFLE = "apple-music-shuffle";
+const APPLE_MUSIC_IN_ORDER = "apple-music-in-order";
 
 function finiteOr(value: unknown, fallback: number): number {
   const number = Number(value);
@@ -151,6 +161,16 @@ export class AppleMusicControllerBridge implements MediaControllerBridge {
 
   async skipToQueueItem(id: number): Promise<void> {
     this.native().skipToQueueIndex(Math.round(id));
+  }
+
+  async seekTo(positionMs: number): Promise<void> {
+    this.native().seekToMs(Math.max(0, positionMs));
+  }
+
+  async sendCustomAction(action: string): Promise<void> {
+    if (action === APPLE_MUSIC_SHUFFLE || action === APPLE_MUSIC_IN_ORDER) {
+      this.native().setShuffle(action === APPLE_MUSIC_SHUFFLE);
+    }
   }
 
   getMediaVolumePercent(): number {
@@ -378,6 +398,10 @@ export class IosMediaControllerBridge implements MediaControllerBridge {
 
   async sendCustomAction(action: string): Promise<void> {
     await this.active().sendCustomAction?.(action);
+  }
+
+  async seekTo(positionMs: number): Promise<void> {
+    await this.active().seekTo?.(positionMs);
   }
 
   async refresh(): Promise<void> {

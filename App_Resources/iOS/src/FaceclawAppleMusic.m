@@ -191,6 +191,7 @@ static NSDictionary *BrowseRow(NSString *mediaId, NSString *title, NSString *sub
         @"durationMs": @(item && isfinite(duration) && duration > 0 ? duration * 1000.0 : -1),
         @"rate": @(isfinite(rate) ? rate : 0),
         @"artVersion": @(self.artVersion),
+        @"shuffle": @(player.shuffleMode == MPMusicShuffleModeSongs || player.shuffleMode == MPMusicShuffleModeAlbums),
     }, @"{\"access\":true}");
 }
 
@@ -207,6 +208,18 @@ static NSDictionary *BrowseRow(NSString *mediaId, NSString *title, NSString *sub
             [player play];
             break;
     }
+}
+
+- (void)seekToMs:(double)positionMs {
+    if (![self hasPermission] || !isfinite(positionMs) || positionMs < 0) return;
+    MPMusicPlayerController.systemMusicPlayer.currentPlaybackTime = positionMs / 1000.0;
+    [self notifyChanged];
+}
+
+- (void)setShuffle:(BOOL)on {
+    if (![self hasPermission]) return;
+    MPMusicPlayerController.systemMusicPlayer.shuffleMode = on ? MPMusicShuffleModeSongs : MPMusicShuffleModeOff;
+    [self notifyChanged];
 }
 
 - (void)skipNext {

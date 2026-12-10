@@ -20,6 +20,8 @@
 /** The system player as a JSON object; {"access": false} until access is granted. */
 - (NSString *)stateJson;
 - (void)playPause;
+/** Shuffle songs (YES) or play in order (NO). */
+- (void)setShuffle:(BOOL)on;
 - (void)skipNext;
 - (void)skipPrevious;
 /**
@@ -29,6 +31,8 @@
  */
 - (NSString *)queueJson;
 - (void)skipToQueueIndex:(NSInteger)index;
+/** Jump within the playing song. */
+- (void)seekToMs:(double)positionMs;
 /** [widthLo, widthHi, heightLo, heightHi, BGRA...] fitted within maxSize (never upscaled), or nil. */
 - (NSData *)albumArt:(NSInteger)maxSize;
 /** System output volume 0..100, or -1 when unknown. */

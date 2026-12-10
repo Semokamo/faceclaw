@@ -5,7 +5,7 @@ import { mediaControllerBridge } from "../../native/media-controller";
 import { type InputEvent } from "../../ui/gestures";
 import { type Layer, type LayerContext } from "../../ui/layers";
 import { lineStep } from "../../ui/metrics";
-import { currentLyricIndex, lyricsFor, songKey, type Lyrics } from "./lyrics";
+import { currentLyricIndex, lyricsFor, songKey, verseTarget, type Lyrics } from "./lyrics";
 
 /** Repaints while lyrics follow the song: often enough that a line changes on time. */
 const FOLLOW_INTERVAL_MS = 250;
@@ -156,11 +156,20 @@ export class LyricsLayer implements Layer {
         if (media.canSkipPrevious) await mediaControllerBridge.skipPrevious();
         break;
       case "scroll-up":
-        this.plainTop -= PLAIN_SCROLL_LINES;
-        break;
+      case "swipe-up":
       case "scroll-down":
-        this.plainTop += PLAIN_SCROLL_LINES;
+      case "swipe-down": {
+        const forward = event.type === "scroll-down" || event.type === "swipe-down";
+        // Synced lyrics: jump the song to the next or previous verse. Plain ones scroll.
+        const synced = this.lyrics?.synced ?? [];
+        if (synced.length && mediaControllerBridge.seekTo && media.positionMs >= 0) {
+          const target = verseTarget(synced, media.positionMs, forward ? 1 : -1);
+          if (target !== null) await mediaControllerBridge.seekTo(target);
+        } else {
+          this.plainTop += forward ? PLAIN_SCROLL_LINES : -PLAIN_SCROLL_LINES;
+        }
         break;
+      }
       default:
         return;
     }

@@ -1,9 +1,9 @@
-import { getDefaultMediumFont, getDefaultSmallFont } from "../../graphics/ui-fonts";
+import { getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { GrayImage, type UiFont } from "../../graphics/image";
 import { wrapText, truncateText } from "../../graphics/textwrap";
 import { clamp } from "../../util/numeric-util";
-import { directionalFallback, GESTURE_CLICK, GESTURE_DOUBLE_CLICK, GESTURE_SCROLL_DOWN, GESTURE_SCROLL_UP, type InputEvent, isDirectionalInput } from "../../ui/gestures";
-import { MenuLayer, drawSubmenuIndicator } from "../../ui/menu";
+import { directionalFallback, GESTURE_CLICK, type InputEvent, isDirectionalInput } from "../../ui/gestures";
+import { MenuLayer, drawSubmenuIndicator, type MenuItem } from "../../ui/menu";
 import { Menu, type MenuDrawArgs } from "../../ui/menu-core";
 import { centeredTextY, lineStep, tightRowHeight } from "../../ui/metrics";
 import { mediaControllerBridge, type MediaControllerState, type MediaQueueItem } from "../../native/media-controller";
@@ -13,7 +13,7 @@ import { MediaBrowseLayer } from "./media-browse";
 import { MusicSettingsLayer } from "./music-settings";
 import { spotifyMenuItem } from "./spotify-menu";
 import { LyricsLayer } from "./lyrics-layer";
-import { Layer, type LayerContext, type PaintBelow } from "../../ui/layers";
+import { Layer, type LayerContext } from "../../ui/layers";
 import { createInProcessWindow, YieldAtRootLayer, type InProcessAppOptions, type InProcessWindow } from "../../ui/shell/in-process-window";
 import type { Viewport } from "../../ui/viewport";
 
@@ -35,14 +35,8 @@ const PROGRESS_BAR_OFFSET_Y = 116;
 const LIST_OFFSET_Y = 128;
 /** Clear rows between the time labels' baseline (digits have no descenders) and the bar. */
 const PROGRESS_TIME_GAP = 3;
-const ACTION_WIDTH = 154;
 /** Horizontal inset of row text from its selection box. */
 const LIST_TEXT_INSET = 6;
-/** The actions column's selection boxes, which start at the window's left padding. */
-const ACTION_BOX_WIDTH = ACTION_WIDTH + 2 * LIST_TEXT_INSET - 4;
-/** The column divider and the queue's selection boxes, right of the actions column's left edge. */
-const COLUMN_DIVIDER_OFFSET_X = 174;
-const QUEUE_OFFSET_X = 182;
 /** Width of the bar Menu.drawScrollbar draws, and the room kept for it right of a list's rows. */
 const SCROLLBAR_WIDTH = 3;
 const SCROLLBAR_GUTTER = 6;
@@ -50,21 +44,12 @@ const SCROLLBAR_GUTTER = 6;
 const PROMPT_INDENT = 4;
 /** Gap between the no-session page's status line, its prompt and its list. */
 const SECTION_GAP = 6;
-const PLAYLIST_ACTION_INDEX = 1;
-/** Minimum room for the dim artist after a queue row's title; less and it is left off. */
-const QUEUE_SUBTITLE_MIN_WIDTH = 40;
-
-type MusicAction =
-  | { kind: "play-pause"; label: string; enabled: boolean }
-  | { kind: "previous"; label: string; enabled: boolean }
-  | { kind: "next"; label: string; enabled: boolean }
-  | { kind: "volume"; label: string; enabled: boolean }
-  | { kind: "playlist"; label: string; enabled: boolean }
-  | { kind: "browse"; label: string; enabled: boolean }
-  /** A player-specific action from the state's customActions (Spotify's shuffle / repeat / like). */
-  | { kind: "custom"; label: string; enabled: boolean; action: string };
-
-type FocusColumn = "actions" | "playlist";
+/** Up and down change the volume by this much; the bar then shows for VOLUME_SHOWN_MS. */
+const VOLUME_STEP = 5;
+const VOLUME_SHOWN_MS = 1_500;
+const VOLUME_BAR_HEIGHT = 7;
+const VOLUME_BAR_GAP = 8;
+const CONTROLS_HINT = "Tap play/pause · ◀ ▶ song · ▲ ▼ volume · hold: options";
 
 /**
  * Music controller app: metadata + album art + transport controls for the
@@ -80,21 +65,6 @@ type FocusColumn = "actions" | "playlist";
 class MusicAppLayer implements Layer {
   // Watch swipes skip tracks: right = next, left = previous.
   readonly acceptsDirectional = true;
-  private focusColumn: FocusColumn = "actions";
-  private readonly actionsMenu = new Menu<MusicAction>({
-    wrap: true,
-    rowGap: 1,
-    highlight: { radius: 4 },
-    getHeight: () => tightRowHeight(getDefaultSmallFont()),
-    draw: (args) => this.drawAction(args),
-  });
-  private readonly queueMenu = new Menu<MediaQueueItem>({
-    wrap: false,
-    rowGap: 1,
-    highlight: { radius: 4 },
-    getHeight: () => tightRowHeight(getDefaultSmallFont()),
-    draw: (args) => this.drawQueueItem(args),
-  });
   /** The no-session front page's picker of apps whose library can be browsed. */
   private readonly libraryMenu = new Menu<MediaBrowserApp>({
     wrap: false,
@@ -112,9 +82,11 @@ class MusicAppLayer implements Layer {
   /** The artVersion `art` was fetched for; -1 = not fetched yet. */
   private artVersion = -1;
 
-  isPlaylistFocused(): boolean {
-    return this.focusColumn === "playlist";
-  }
+  /** Until when the volume bar shows, after up or down changed it. */
+  private volumeShownUntil = 0;
+  private volumeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(private readonly requestRender: () => void) {}
 
   paint(ctx: LayerContext): GrayImage {
     const font = getDefaultSmallFont();
@@ -206,35 +178,24 @@ class MusicAppLayer implements Layer {
     );
     this.drawProgress(image, media, metaX, progressBarY, metaWidth);
 
-    const queue = mediaControllerBridge.getQueue();
-    const actions = this.buildActions(media, queue);
-    this.reconcileSelection(actions, queue);
+    // No side menu: the gestures do it all, and a hold opens the options (menuItems).
     const listTop = artY + LIST_OFFSET_Y;
-    paintListToBottomEdge(image, this.actionsMenu, { x: listX, top: listTop, width: ACTION_BOX_WIDTH }, viewport,
-      focused && this.focusColumn === "actions");
-
-    // The divider is fixed, so it stops at the window's bottom padding.
-    const dividerX = listX + COLUMN_DIVIDER_OFFSET_X;
-    const dividerBottom = height - padding.bottom - 1;
-    if (dividerBottom > listTop) image.drawLine(dividerX, listTop - 3, dividerX, dividerBottom, 45);
-    const queueX = listX + QUEUE_OFFSET_X;
-    if (!queue.length) {
-      image.drawText(font, queueX + LIST_TEXT_INSET, listTop + 1, "Playlist unavailable", 90);
+    const rowWidth = rowsRight - listX - 2 * LIST_TEXT_INSET;
+    const volume = Date.now() < this.volumeShownUntil ? mediaControllerBridge.getMediaVolumePercent() : -1;
+    if (volume >= 0) {
+      const label = `Volume ${volume}`;
+      image.drawText(font, listX + LIST_TEXT_INSET, listTop + 1, label, 220);
+      const barX = listX + LIST_TEXT_INSET + font.measureText(label) + VOLUME_BAR_GAP;
+      const barWidth = rowsRight - LIST_TEXT_INSET - barX;
+      const barY = centeredTextY(font, listTop + 1, font.lineHeight) + Math.round((font.lineHeight - VOLUME_BAR_HEIGHT) / 2);
+      if (barWidth > 0) {
+        image.drawRect(barX, barY, barWidth, VOLUME_BAR_HEIGHT, 65);
+        image.fillRect(barX + 1, barY + 1, Math.round((barWidth - 2) * volume / 100), VOLUME_BAR_HEIGHT - 2, 175);
+      }
     } else {
-      paintListToBottomEdge(image, this.queueMenu, { x: queueX, top: listTop, width: rowsRight - queueX }, viewport,
-        focused && this.focusColumn === "playlist", true);
+      image.drawText(font, listX + LIST_TEXT_INSET, listTop + 1, truncateText(font, CONTROLS_HINT, rowWidth), 110);
     }
-
     return image;
-  }
-
-  private drawAction({ image, item: action, x, y, width, height, selected }: MenuDrawArgs<MusicAction>): void {
-    const font = getDefaultSmallFont();
-    const value = !action.enabled ? (selected ? 130 : 90) : selected ? 255 : 200;
-    image.drawText(font, x + LIST_TEXT_INSET, centeredTextY(font, y, height), truncateText(font, action.label, ACTION_WIDTH - 16), value);
-    if ((action.kind === "playlist" || action.kind === "browse") && action.enabled) {
-      drawSubmenuIndicator(image, font, x, y, width, height, value);
-    }
   }
 
   private drawLibraryApp({ image, item: app, x, y, width, height, selected }: MenuDrawArgs<MediaBrowserApp>): void {
@@ -244,27 +205,7 @@ class MusicAppLayer implements Layer {
     drawSubmenuIndicator(image, font, x, y, width, height, value);
   }
 
-  private drawQueueItem({ image, item, x, y, width, height, selected }: MenuDrawArgs<MediaQueueItem>): void {
-    const font = getDefaultSmallFont();
-    const label = `${item.active ? "> " : "  "}${item.title || "(untitled)"}`;
-    const textWidth = width - 2 * LIST_TEXT_INSET;
-    const textY = centeredTextY(font, y, height);
-    const title = truncateText(font, label, textWidth);
-    image.drawText(font, x + LIST_TEXT_INSET, textY, title, selected ? 255 : 200);
-    // The artist, dimmer, in whatever room the title leaves.
-    const subtitleX = font.measureText(`${label}  `);
-    if (item.subtitle && title === label && textWidth - subtitleX >= QUEUE_SUBTITLE_MIN_WIDTH) {
-      image.drawText(font, x + LIST_TEXT_INSET + subtitleX, textY,
-        truncateText(font, item.subtitle, textWidth - subtitleX), selected ? 150 : 110);
-    }
-  }
-
   async handleInput(event: InputEvent, ctx: LayerContext): Promise<void> {
-    if (event.type === "double-click" && this.focusColumn === "playlist") {
-      this.focusColumn = "actions";
-      this.actionsMenu.select(PLAYLIST_ACTION_INDEX);
-      return;
-    }
     const media = mediaControllerBridge.snapshot();
     if ((!media.accessEnabled || !media.available) && isDirectionalInput(event)) {
       // Nothing to skip between yet: the setup prompts take select / back.
@@ -288,9 +229,6 @@ class MusicAppLayer implements Layer {
       }
       return;
     }
-    const queue = mediaControllerBridge.getQueue();
-    const actions = this.buildActions(media, queue);
-    this.reconcileSelection(actions, queue);
     switch (event.type) {
       case "swipe-right":
         if (media.canSkipNext) await mediaControllerBridge.skipNext();
@@ -299,42 +237,70 @@ class MusicAppLayer implements Layer {
         if (media.canSkipPrevious) await mediaControllerBridge.skipPrevious();
         return;
       case "swipe-up":
-        return this.handleInput({ type: "scroll-up", timestampMs: event.timestampMs }, ctx);
-      case "swipe-down":
-        return this.handleInput({ type: "scroll-down", timestampMs: event.timestampMs }, ctx);
       case "scroll-up":
+        this.changeVolume(VOLUME_STEP);
+        return;
+      case "swipe-down":
       case "scroll-down":
-        await (this.focusColumn === "playlist" ? this.queueMenu : this.actionsMenu).handleInput(event);
+        this.changeVolume(-VOLUME_STEP);
         return;
-      case "click": {
-        if (this.focusColumn === "playlist") {
-          const item = this.queueMenu.selectedItem;
-          if (item) {
-            await mediaControllerBridge.skipToQueueItem(item.id);
-            // Android players rebuild the queue with the chosen track at index 0.
-            if (mediaControllerBridge.skipRebuildsQueue) this.queueMenu.select(0);
-          }
-          return;
-        }
-        const action = this.actionsMenu.selectedItem;
-        if (!action || !action.enabled) return;
-        if (action.kind === "play-pause") await mediaControllerBridge.playPause();
-        else if (action.kind === "previous") await mediaControllerBridge.skipPrevious();
-        else if (action.kind === "next") await mediaControllerBridge.skipNext();
-        else if (action.kind === "browse") this.openBrowse(ctx);
-        else if (action.kind === "custom") await mediaControllerBridge.sendCustomAction?.(action.action);
-        else if (action.kind === "volume") {
-          ctx.stack.push(new VolumeModalLayer(mediaControllerBridge.getMediaVolumePercent()));
-        } else if (action.kind === "playlist") {
-          const activeIndex = queue.findIndex((item) => item.active);
-          if (activeIndex >= 0) this.queueMenu.select(activeIndex);
-          this.focusColumn = "playlist";
-        }
+      case "click":
+        if (media.canPlayPause) await mediaControllerBridge.playPause();
         return;
-      }
       default:
         return;
     }
+  }
+
+  private changeVolume(delta: number): void {
+    const volume = mediaControllerBridge.getMediaVolumePercent();
+    if (volume < 0) return;
+    mediaControllerBridge.setMediaVolumePercent(clamp(volume + delta, 0, 100));
+    this.volumeShownUntil = Date.now() + VOLUME_SHOWN_MS;
+    if (this.volumeTimer !== null) clearTimeout(this.volumeTimer);
+    this.volumeTimer = setTimeout(() => {
+      this.volumeTimer = null;
+      this.requestRender();
+    }, VOLUME_SHOWN_MS);
+  }
+
+  /**
+   * The options a hold opens: go to a song in the playlist, shuffle or in order (and the
+   * player's other actions), the library's playlists, and the lyrics view.
+   */
+  menuItems(): MenuItem[] {
+    const media = mediaControllerBridge.snapshot();
+    const items: MenuItem[] = [];
+    const queue = media.available ? mediaControllerBridge.getQueue() : [];
+    if (queue.length) {
+      items.push({ label: "Go to song", onSelect: (ctx) => { ctx.stack.pop(); this.openQueue(ctx, queue); } });
+    }
+    if (media.available && mediaControllerBridge.sendCustomAction) {
+      for (const custom of media.customActions ?? []) {
+        items.push({ label: custom.name, onSelect: (ctx) => { ctx.stack.pop(); void mediaControllerBridge.sendCustomAction?.(custom.action); } });
+      }
+    }
+    if (mediaBrowserBridge.listBrowsableApps().length > 0) {
+      items.push({ label: "Playlists", onSelect: (ctx) => { ctx.stack.pop(); this.openBrowse(ctx); } });
+    }
+    return items;
+  }
+
+  /** The playlist as a menu, the playing song selected; a tap plays the one chosen. */
+  private openQueue(ctx: LayerContext, queue: MediaQueueItem[]): void {
+    const layer = new MenuLayer(
+      "Go to song",
+      queue.map((item) => ({
+        label: `${item.active ? "> " : ""}${item.title || "(untitled)"}`,
+        onSelect: (menuCtx: LayerContext) => {
+          menuCtx.stack.pop();
+          void mediaControllerBridge.skipToQueueItem(item.id);
+        },
+      })),
+    );
+    const active = queue.findIndex((item) => item.active);
+    if (active >= 0) layer.selectItem(active);
+    ctx.stack.push(layer);
   }
 
   /**
@@ -372,38 +338,6 @@ class MusicAppLayer implements Layer {
         onLeave: (browseCtx) => browseCtx.stack.pop(),
       }),
     );
-  }
-
-  private buildActions(media: MediaControllerState, queue: MediaQueueItem[]): MusicAction[] {
-    const volume = mediaControllerBridge.getMediaVolumePercent();
-    return [
-      {
-        kind: "play-pause",
-        label: media.playbackState === "playing" ? "Pause" : "Play",
-        enabled: media.canPlayPause,
-      },
-      { kind: "playlist", label: "Playlist", enabled: queue.length > 0 },
-      { kind: "browse", label: "Browse library", enabled: mediaBrowserBridge.listBrowsableApps().length > 0 },
-      { kind: "volume", label: volume >= 0 ? `Volume (${volume})` : "Volume", enabled: volume >= 0 },
-      { kind: "next", label: "Next track", enabled: media.canSkipNext },
-      { kind: "previous", label: "Previous track", enabled: media.canSkipPrevious },
-      ...(mediaControllerBridge.sendCustomAction ? media.customActions ?? [] : []).map((custom): MusicAction => ({
-        kind: "custom",
-        label: custom.name,
-        enabled: true,
-        action: custom.action,
-      })),
-    ];
-  }
-
-  /** Hand the menus the freshly built rows; each keeps its selection index, clamped. */
-  private reconcileSelection(actions: MusicAction[], queue: MediaQueueItem[]): void {
-    this.actionsMenu.setItems(actions);
-    this.queueMenu.setItems(queue);
-    if (!queue.length && this.focusColumn === "playlist") {
-      this.focusColumn = "actions";
-      this.actionsMenu.select(PLAYLIST_ACTION_INDEX);
-    }
   }
 
   /** The elapsed/duration labels and, under them, the bar at (x, barY), `width` wide. */
@@ -452,90 +386,11 @@ class MusicAppLayer implements Layer {
   }
 }
 
-/** Centered volume control overlay; scroll gestures adjust a 0..100 target by two. */
-class VolumeModalLayer implements Layer {
-  private volume: number;
-
-  constructor(initialVolume: number) {
-    this.volume = clamp(initialVolume, 0, 100);
-  }
-
-  paint(ctx: LayerContext, paintBelow: PaintBelow): GrayImage {
-    const image = paintBelow();
-    const small = getDefaultSmallFont();
-    const medium = getDefaultMediumFont();
-    const { width, height } = ctx.stack.getBaseSize();
-    const boxWidth = 340;
-    const boxHeight = 150;
-    const x = ((width - boxWidth) / 2) | 0;
-    const y = ((height - boxHeight) / 2) | 0;
-
-    image.fillRoundedRect(x, y, boxWidth, boxHeight, 1, 8);
-    image.drawRoundedRect(x, y, boxWidth, boxHeight, 95, 8);
-    image.drawText(small, x + 18, y + 14, "Media volume", 180);
-
-    const value = `${this.volume} / 100`;
-    const valueX = x + (((boxWidth - medium.measureText(value)) / 2) | 0);
-    image.drawText(medium, valueX, y + 45, value, 245);
-
-    const barX = x + 28;
-    const barY = y + 83;
-    const barWidth = boxWidth - 56;
-    image.drawRect(barX, barY, barWidth, 9, 65);
-    image.fillRect(barX + 1, barY + 1, Math.round((barWidth - 2) * this.volume / 100), 7, 175);
-
-    const hint = `${GESTURE_SCROLL_UP} +2   ${GESTURE_SCROLL_DOWN} -2   ${GESTURE_DOUBLE_CLICK} done`;
-    const hintX = x + (((boxWidth - small.measureText(hint)) / 2) | 0);
-    image.drawText(small, hintX, y + 116, hint, 120);
-    return image;
-  }
-
-  handleInput(event: InputEvent, ctx: LayerContext): void {
-    if (event.type === "scroll-up") {
-      this.adjust(2);
-    } else if (event.type === "scroll-down") {
-      this.adjust(-2);
-    } else if (event.type === "double-click") {
-      ctx.stack.pop();
-    }
-  }
-
-  private adjust(delta: number): void {
-    this.volume = clamp(this.volume + delta, 0, 100);
-    mediaControllerBridge.setMediaVolumePercent(this.volume);
-  }
-}
-
-/** Let back leave the playlist column before the root wrapper yields to the shell. */
-class MusicRootLayer implements Layer {
-  readonly acceptsDirectional = true;
-  private readonly yieldAtRoot: YieldAtRootLayer;
-
-  constructor(private readonly music: MusicAppLayer) {
-    this.yieldAtRoot = new YieldAtRootLayer(music);
-  }
-
-  paint(ctx: LayerContext, paintBelow: PaintBelow): GrayImage {
-    return this.yieldAtRoot.paint(ctx, paintBelow);
-  }
-
-  async handleInput(event: InputEvent, ctx: LayerContext): Promise<void> {
-    if (event.type === "double-click" && this.music.isPlaylistFocused()) {
-      await this.music.handleInput(event, ctx);
-      return;
-    }
-    await this.yieldAtRoot.handleInput(event, ctx);
-  }
-
-  onRemoved(): void {
-    this.yieldAtRoot.onRemoved();
-  }
-}
-
 export function createMusicAppWindow(options: InProcessAppOptions): InProcessWindow {
   let unsubscribe: (() => void) | null = null;
   let progressTimer: ReturnType<typeof setInterval> | null = null;
-  const musicLayer = new MusicAppLayer();
+  // Called only on input, after `app` below exists.
+  const musicLayer = new MusicAppLayer(() => app.requestRender());
   const stopProgressTimer = () => {
     if (progressTimer !== null) {
       clearInterval(progressTimer);
@@ -555,6 +410,7 @@ export function createMusicAppWindow(options: InProcessAppOptions): InProcessWin
     menuItems: () => {
       const spotify = spotifyService();
       return [
+        ...musicLayer.menuItems(),
         {
           // Only the words, following the song (lyrics-layer.ts); back leaves it.
           label: "Lyrics only",
@@ -574,7 +430,8 @@ export function createMusicAppWindow(options: InProcessAppOptions): InProcessWin
       ];
     },
     actions: options.actions,
-    baseLayer: new MusicRootLayer(musicLayer),
+    baseLayer: new YieldAtRootLayer(musicLayer),
+    holdOpensMenu: true,
     submitFrame: options.submitFrame,
     setSurfaceVisible: options.setSurfaceVisible,
     removeSurface: options.removeSurface,

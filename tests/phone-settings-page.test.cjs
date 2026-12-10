@@ -30,7 +30,7 @@ function fixture() {
     '../apps/telegram/telegram-app': { telegramClient: () => ({ state: 'needs-phone', ensureChat: () => undefined, chatList: () => [], loadMoreChats() {} }) },
     '../apps/all-apps': { ALL_APPS: [] },
     '../apps/launcher': { launcherEntries: () => [] },
-    '../apps/launcher/launcher-folders': { FOLDER_NAME_MAX_LENGTH: 24, getFolderAssignments: () => ({}), getFolders: () => new Map(), resolveFolderName: name => name, setAppFolder() {} },
+    '../apps/launcher/launcher-folders': { FOLDER_NAME_MAX_LENGTH: 24, getFolderAssignments: () => ({}), getFolders: () => new Map(), renameFolder() { return 0; }, resolveFolderName: name => name, setAppFolder() {} },
     '../apps/telegram/telegram-favorites': { favoriteChatIds: () => [], MAX_FAVORITES: 8, toggleFavoriteChat: () => true },
     '../native/watch-app-install': { watchAppInstall: { getState: () => watch.state, getSource: () => watch.source,
       onStateChanged: subscribe(watchListeners), openSource: async () => { watch.opened++; return true; } } },

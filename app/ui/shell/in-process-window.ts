@@ -42,6 +42,11 @@ export type InProcessWindowOptions = {
   menuItems?: () => MenuItem[];
   /** Dedicated chat gestures: click menu, hold microphone, tap-hold system menu. */
   holdToTalk?: boolean;
+  /**
+   * A plain hold on the window's own page opens its menu (menuItems), not the system menu;
+   * holding past the escape threshold still reaches the system menu.
+   */
+  holdOpensMenu?: boolean;
   isVoiceCapturing?: () => boolean;
   onSystemMenuOpened?: () => void;
   onAppMenuOpened?: () => void;
@@ -177,6 +182,7 @@ export function createInProcessWindow(options: InProcessWindowOptions): InProces
     // directional or falls back to click / double-click.
     acceptsDirectional: true,
     holdToTalk: options.holdToTalk,
+    claimsLongPress: options.holdOpensMenu ? () => stack.isAtBase() && appMenuItems().length > 0 : undefined,
     isVoiceCapturing: options.isVoiceCapturing,
     keepsScreenOn: options.keepsScreenOn,
     restoresApp: options.restoresApp,
@@ -209,7 +215,8 @@ export function createInProcessWindow(options: InProcessWindowOptions): InProces
       // submenus and app content alike. A plain long-press never arrives:
       // the shell keeps it for the system menu (no in-process window claims
       // it).
-      if ((!options.holdToTalk && event.type === "short-then-long-press") ||
+      if ((options.holdOpensMenu && event.type === "long-press" && stack.isAtBase()) ||
+          (!options.holdToTalk && event.type === "short-then-long-press") ||
           (options.holdToTalk && event.type === "click" && stack.isAtBase())) {
         openWindowMenu();
         await render(frameId);
