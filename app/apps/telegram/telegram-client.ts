@@ -53,7 +53,12 @@ export type TelegramChat = {
   lastSender: string;
   lastDate: number;
   unread: number;
+  /** My newest message the other side has read (for the read ticks). */
+  lastReadOutbox: number;
 };
+
+/** One reaction under a message: its emoji, how many, and whether I gave it. */
+export type TelegramReaction = { emoji: string; count: number; mine: boolean };
 
 export type TelegramMessage = {
   id: number;
@@ -66,6 +71,7 @@ export type TelegramMessage = {
   replyToId: number | null;
   photoFileId: number | null;
   voiceFileId: number | null;
+  reactions: TelegramReaction[];
 };
 
 /** How often TDLib's queue is drained, and the most responses taken per drain. */
@@ -443,6 +449,15 @@ export class TelegramClient {
       case "updateChatReadInbox":
         this.patchChat(message.chat_id, (chat) => { chat.unread = Number(message.unread_count ?? 0); });
         return;
+      case "updateChatReadOutbox":
+        this.patchChat(message.chat_id, (chat) => { chat.lastReadOutbox = Number(message.last_read_outbox_message_id ?? 0); });
+        return;
+      case "updateMessageInteractionInfo":
+        if (message.chat_id !== this.openChatId) return;
+        this.openMessages = this.openMessages.map((item) =>
+          item.id === message.message_id ? { ...item, reactions: messageReactions(message.interaction_info) } : item);
+        this.changed();
+        return;
       case "updateNewMessage":
         this.handleNewMessage(message.message);
         return;
@@ -523,6 +538,7 @@ export class TelegramClient {
       lastSender: "",
       lastDate: 0,
       unread: Number(raw.unread_count ?? 0),
+      lastReadOutbox: Number(raw.last_read_outbox_message_id ?? 0),
     };
     this.applyLastMessage(chat, raw.last_message);
     for (const position of raw.positions ?? []) this.applyPosition(chat, position);
@@ -595,6 +611,7 @@ export class TelegramClient {
       replyToId: replyToMessageId(raw),
       photoFileId: photoFileId(raw?.content),
       voiceFileId: voiceFileId(raw?.content),
+      reactions: messageReactions(raw?.interaction_info),
     };
   }
 
@@ -635,4 +652,17 @@ export class TelegramClient {
       }
     }
   }
+}
+
+/** A message's reactions (emoji ones; paid and custom ones show as a star). */
+export function messageReactions(info: any): TelegramReaction[] {
+  const list = info?.reactions?.reactions;
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((reaction: any) => ({
+      emoji: reaction?.type?.["@type"] === "reactionTypeEmoji" ? String(reaction.type.emoji ?? "") : "★",
+      count: Number(reaction?.total_count ?? 0),
+      mine: Boolean(reaction?.is_chosen),
+    }))
+    .filter((reaction: TelegramReaction) => reaction.emoji && reaction.count > 0);
 }

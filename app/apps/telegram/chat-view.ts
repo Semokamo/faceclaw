@@ -2,9 +2,9 @@ import { type GrayImage, type UiFont } from "../../graphics/image";
 import { containsRtl, isRtlParagraph } from "../../graphics/rtl-text";
 import { truncateText, wrapText } from "../../graphics/textwrap";
 import { getDefaultLargeFont, getDefaultSmallFont } from "../../graphics/ui-fonts";
-import { formatClockTime } from "../../ui/clock-format";
+import { formatClockDate, formatClockTime } from "../../ui/clock-format";
 import { lineStep } from "../../ui/metrics";
-import { type TelegramClient, type TelegramMessage } from "./telegram-client";
+import { type TelegramClient, type TelegramMessage, type TelegramReaction } from "./telegram-client";
 
 export type ChatArea = { x: number; y: number; width: number; height: number };
 
@@ -35,6 +35,30 @@ const HINT_VALUE = 110;
 const QUOTE_BAR_WIDTH = 2;
 const QUOTE_GAP = 6;
 const QUOTE_VALUE = 150;
+/** Space between the last line and a time beside it, and between reactions. */
+const META_GAP = 8;
+/** The read ticks after my messages' time: one sent, two read. */
+const TICK_WIDTH = 7;
+const TICK_HEIGHT = 5;
+const TICK_OVERLAP = 3;
+const TICK_GAP = 4;
+/** A reaction's pill: padding, and the outline (brighter when it is mine). */
+const REACTION_PAD_X = 5;
+const REACTION_BORDER = 90;
+const MY_REACTION_BORDER = 200;
+const REACTION_RADIUS = 6;
+/** The day label between days ("Today", "Yesterday", "Mon 8 Dec"). */
+const DAY_PAD_X = 8;
+const DAY_PAD_Y = 1;
+const DAY_GAP = 4;
+const DAY_BORDER = 70;
+const DAY_VALUE = 170;
+const SECONDS_PER_DAY = 86_400;
+const MS_PER_SECOND = 1000;
+/** Emoji the glasses font may lack, as plain text. */
+const EMOJI_FALLBACK: Record<string, string> = {
+  "❤": "♥", "👍": "+1", "👎": "-1", "😂": "haha", "🔥": "fire", "😁": ":D", "😢": ":(", "😮": ":o", "🙏": "thanks", "👏": "clap", "🎉": "yay", "🤔": "hmm", "😍": "<3", "💯": "100", "⭐": "★",
+};
 
 type Bubble = {
   message: TelegramMessage;
@@ -44,6 +68,13 @@ type Bubble = {
   lines: string[];
   truncated: boolean;
   time: string;
+  /** My message's state: "sent" (one tick) or "read" (two); null for theirs. */
+  ticks: "sent" | "read" | null;
+  reactions: Array<{ label: string; mine: boolean }>;
+  /** The time sits on the last text line (it fits there and there are no reactions). */
+  timeInline: boolean;
+  /** The day label above this bubble ("" when it is the same day as the one before). */
+  day: string;
   width: number;
   height: number;
 };
@@ -89,7 +120,7 @@ export class ChatView {
   /** Whether the selected message is cut short in its bubble. */
   selectedIsTruncated(width: number): boolean {
     const message = this.selected();
-    return message ? this.bubble(message, width).truncated : false;
+    return message ? this.bubble(message, width, null).truncated : false;
   }
 
   paint(image: GrayImage, area: ChatArea, focused: boolean): void {
@@ -106,7 +137,7 @@ export class ChatView {
     const bubbleAt = (index: number): Bubble => {
       let bubble = bubbles.get(index);
       if (!bubble) {
-        bubble = this.bubble(messages[index]!, area.width);
+        bubble = this.bubble(messages[index]!, area.width, messages[index - 1] ?? null);
         bubbles.set(index, bubble);
       }
       return bubble;
@@ -140,6 +171,8 @@ export class ChatView {
       shown = fitUpFrom(bottom);
     }
     this.bottomId = messages[bottom]!.id;
+    // Room left above the oldest loaded message: load more to fill the view.
+    if (shown[shown.length - 1] === 0 && !this.client.messagesComplete) void this.client.loadOlderMessages().catch(() => {});
 
     let y = area.y + area.height;
     for (const index of shown) {
@@ -150,7 +183,7 @@ export class ChatView {
     }
   }
 
-  private bubble(message: TelegramMessage, areaWidth: number): Bubble {
+  private bubble(message: TelegramMessage, areaWidth: number, previous: TelegramMessage | null): Bubble {
     const body = getDefaultLargeFont();
     const small = getDefaultSmallFont();
     const inner = Math.floor(areaWidth * BUBBLE_WIDTH_SHARE) - 2 * BUBBLE_PAD_X;
@@ -162,29 +195,50 @@ export class ChatView {
     const chat = this.client.chat(message.chatId);
     const name = !message.outgoing && chat?.kind === "group" ? truncateText(small, message.sender, inner) : "";
     const quote = message.replyToId ? truncateText(small, quoteText(this.client.messageById(message.replyToId)), inner - QUOTE_BAR_WIDTH - QUOTE_GAP) : "";
-    const time = message.date ? formatClockTime(new Date(message.date * 1000)) : "";
+    const time = message.date ? formatClockTime(new Date(message.date * MS_PER_SECOND)) : "";
+    const ticks = message.outgoing ? (chat && message.id <= chat.lastReadOutbox ? "read" : "sent") : null;
+    const reactions = message.reactions.map((reaction) => ({ label: reactionLabel(small, reaction), mine: reaction.mine }));
+    const metaWidth = (time ? small.measureText(time) : 0) + (ticks ? TICK_GAP + 2 * TICK_WIDTH - TICK_OVERLAP : 0);
+    const reactionsWidth = reactions.reduce((sum, reaction) => sum + small.measureText(reaction.label) + 2 * REACTION_PAD_X + META_GAP, 0);
+    const lastWidth = body.measureText(lines[lines.length - 1] ?? "");
+    const timeInline = !reactions.length && lastWidth + META_GAP + metaWidth <= inner;
+    const metaRow = reactions.length ? reactionsWidth + metaWidth : timeInline ? 0 : metaWidth;
     const contentWidth = Math.max(
       ...lines.map((line) => body.measureText(line)),
+      timeInline ? lastWidth + META_GAP + metaWidth : 0,
       name ? small.measureText(name) : 0,
       quote ? small.measureText(quote) + QUOTE_BAR_WIDTH + QUOTE_GAP : 0,
-      time ? small.measureText(time) : 0,
+      Math.min(inner, metaRow),
     );
+    const day = previous && sameDay(previous.date, message.date) ? "" : dayLabel(message.date);
     const height = 2 * BUBBLE_PAD_Y
+      + (day ? small.lineHeight + 2 * DAY_PAD_Y + 2 * DAY_GAP : 0)
       + (name ? small.lineHeight + NAME_GAP : 0)
       + (quote ? small.lineHeight + NAME_GAP : 0)
       + lines.length * lineStep(body)
-      + (time ? small.lineHeight + NAME_GAP : 0);
-    return { message, name, quote, lines, truncated, time, width: Math.ceil(contentWidth) + 2 * BUBBLE_PAD_X, height };
+      + (timeInline || (!time && !reactions.length) ? 0 : small.lineHeight + 2 * NAME_GAP);
+    return { message, name, quote, lines, truncated, time, ticks, reactions, timeInline, day, width: Math.ceil(contentWidth) + 2 * BUBBLE_PAD_X, height };
   }
 
   private drawBubble(image: GrayImage, bubble: Bubble, area: ChatArea, top: number, selected: boolean): void {
     const body = getDefaultLargeFont();
     const small = getDefaultSmallFont();
+    if (bubble.day) {
+      // A day label, centred above the day's first message.
+      const width = small.measureText(bubble.day) + 2 * DAY_PAD_X;
+      const height = small.lineHeight + 2 * DAY_PAD_Y;
+      const dayX = area.x + Math.round((area.width - width) / 2);
+      const dayY = top + DAY_GAP;
+      image.drawRoundedRect(dayX, dayY, width, height, DAY_BORDER, Math.floor(height / 2));
+      image.drawText(small, dayX + DAY_PAD_X, dayY + DAY_PAD_Y, bubble.day, DAY_VALUE);
+      top += height + 2 * DAY_GAP;
+    }
+    const boxHeight = bubble.height - (bubble.day ? small.lineHeight + 2 * DAY_PAD_Y + 2 * DAY_GAP : 0);
     const mine = bubble.message.outgoing;
     const x = mine ? area.x + area.width - bubble.width : area.x;
-    image.fillRoundedRect(x, top, bubble.width, bubble.height, 0, BUBBLE_RADIUS);
-    image.drawRoundedRect(x, top, bubble.width, bubble.height, selected ? SELECTED_BORDER : mine ? MY_BORDER : THEIR_BORDER, BUBBLE_RADIUS);
-    if (selected) image.drawRoundedRect(x + 1, top + 1, bubble.width - 2, bubble.height - 2, SELECTED_BORDER, BUBBLE_RADIUS - 1);
+    image.fillRoundedRect(x, top, bubble.width, boxHeight, 0, BUBBLE_RADIUS);
+    image.drawRoundedRect(x, top, bubble.width, boxHeight, selected ? SELECTED_BORDER : mine ? MY_BORDER : THEIR_BORDER, BUBBLE_RADIUS);
+    if (selected) image.drawRoundedRect(x + 1, top + 1, bubble.width - 2, boxHeight - 2, SELECTED_BORDER, BUBBLE_RADIUS - 1);
     const innerX = x + BUBBLE_PAD_X;
     const innerWidth = bubble.width - 2 * BUBBLE_PAD_X;
     let y = top + BUBBLE_PAD_Y;
@@ -201,11 +255,54 @@ export class ChatView {
       drawAligned(image, body, innerX, y, innerWidth, line, TEXT_VALUE);
       y += lineStep(body);
     }
-    if (bubble.time) {
-      y += NAME_GAP;
-      image.drawText(small, innerX + innerWidth - small.measureText(bubble.time), y, bubble.time, TIME_VALUE);
+    // Time (and my ticks) at the bottom right: on the last line when it fits, else under it.
+    const metaY = bubble.timeInline ? y - lineStep(body) + (body.ascent - small.ascent) : y + NAME_GAP;
+    let right = innerX + innerWidth;
+    if (bubble.ticks) {
+      right -= 2 * TICK_WIDTH - TICK_OVERLAP;
+      drawTicks(image, right, metaY + small.ascent - TICK_HEIGHT, bubble.ticks === "read");
+      right -= TICK_GAP;
+    }
+    if (bubble.time) image.drawText(small, right - small.measureText(bubble.time), metaY, bubble.time, TIME_VALUE);
+    let reactionX = innerX;
+    for (const reaction of bubble.reactions) {
+      const width = small.measureText(reaction.label) + 2 * REACTION_PAD_X;
+      image.drawRoundedRect(reactionX, metaY - 1, width, small.lineHeight + 2, reaction.mine ? MY_REACTION_BORDER : REACTION_BORDER, REACTION_RADIUS);
+      image.drawText(small, reactionX + REACTION_PAD_X, metaY, reaction.label, TEXT_VALUE);
+      reactionX += width + META_GAP;
     }
   }
+}
+
+/** One tick ("sent") or two ("read"), drawn: the font may not have ✓. */
+function drawTicks(image: GrayImage, x: number, y: number, read: boolean): void {
+  const tick = (left: number): void => {
+    image.drawLine(left, y + TICK_HEIGHT - 2, left + 2, y + TICK_HEIGHT, TIME_VALUE);
+    image.drawLine(left + 2, y + TICK_HEIGHT, left + TICK_WIDTH, y, TIME_VALUE);
+  };
+  if (read) tick(x);
+  tick(x + TICK_WIDTH - TICK_OVERLAP);
+}
+
+/** A reaction as drawn: its emoji when the font has it, else a short word; with its count past one. */
+function reactionLabel(font: UiFont, reaction: TelegramReaction): string {
+  const emoji = reaction.emoji.replace(/\uFE0F/g, "");
+  const drawable = Array.from(emoji).every((char) => font.hasGlyph(char.codePointAt(0)!));
+  const label = drawable ? emoji : EMOJI_FALLBACK[emoji] ?? "•";
+  return reaction.count > 1 ? `${label} ${reaction.count}` : label;
+}
+
+function sameDay(a: number, b: number): boolean {
+  return new Date(a * MS_PER_SECOND).toDateString() === new Date(b * MS_PER_SECOND).toDateString();
+}
+
+/** "Today", "Yesterday", else the date. */
+function dayLabel(date: number): string {
+  if (!date) return "";
+  const now = Date.now() / MS_PER_SECOND;
+  if (sameDay(date, now)) return "Today";
+  if (sameDay(date, now - SECONDS_PER_DAY)) return "Yesterday";
+  return formatClockDate(new Date(date * MS_PER_SECOND));
 }
 
 /** A right-to-left line (Persian, Arabic) is right-aligned in its box. */

@@ -26,7 +26,7 @@ const { ChatView, MAX_BUBBLE_LINES } = load('app/apps/telegram/chat-view.ts', {
   '../../graphics/rtl-text': { containsRtl: () => false, isRtlParagraph: () => false },
   '../../graphics/textwrap': { wrapText, truncateText: (_f, text) => text },
   '../../graphics/ui-fonts': { getDefaultLargeFont: () => large, getDefaultSmallFont: () => small },
-  '../../ui/clock-format': { formatClockTime: () => '12:00' },
+  '../../ui/clock-format': { formatClockTime: () => '12:00', formatClockDate: () => 'Mon 1 Jan' },
   '../../ui/metrics': { lineStep: (f) => f.lineHeight },
 });
 
@@ -37,13 +37,14 @@ function fakeImage() {
     rects, texts,
     fillRoundedRect(x, y, w, h, value) { rects.push({ x, y, w, h, value, kind: 'fill' }); },
     drawRoundedRect(x, y, w, h, value) { rects.push({ x, y, w, h, value, kind: 'border' }); },
+    drawLine() {},
     drawText(_f, x, y, text) { texts.push({ x, y, text }); },
   };
 }
 
 function client(count, { loadOlder = () => {} } = {}) {
   const messages = Array.from({ length: count }, (_, i) => ({
-    id: i + 1, chatId: 1, sender: 'Sara', outgoing: i % 2 === 1, text: `message ${i + 1}`, date: 1,
+    id: i + 1, chatId: 1, sender: 'Sara', outgoing: i % 2 === 1, text: `message ${i + 1}`, date: 1, reactions: [],
   }));
   return {
     messages: () => messages,

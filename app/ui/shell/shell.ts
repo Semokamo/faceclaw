@@ -49,7 +49,6 @@ import {
   assistantSkipConfirmationSetting,
   veniceWebSearchSetting,
   batteryIndicatorSettingsKey,
-  brightnessSetting,
   newNotificationDisplaySetting,
   newNotificationDisplayTimeoutMs,
   onAnySettingChanged,
@@ -2179,47 +2178,9 @@ class Shell {
     if (!this.screenOn || this.activeVoiceLayer || !this.stack.isAtBase()) return;
     const foreground = this.foregroundWindow();
     if (!foreground) return;
-    const items: MenuItem[] = [];
-    // The app's own menu, as the first entry: one gesture (the band's middle
-    // tap, or long-press) reaches every menu, with no tap-then-hold needed.
-    const appMenu = Boolean(foreground.hasAppMenu?.()) && !foreground.holdToTalk;
-    if (appMenu) {
-      items.push({
-        label: `${foreground.title || "App"} options`,
-        onSelect: (ctx) => {
-          // Keep focus on the window, then hand it the app-menu gesture.
-          layer.keepWindowFocus = true;
-          ctx.stack.pop();
-          // After this click has finished routing, so the gesture meets a settled stack.
-          setTimeout(() => void this.receiveInput(makeInputEvent({ type: "short-then-long-press", source: "watch" })), 0);
-        },
-      });
-    }
-    if (foreground.closeable) {
-      items.push({
-        label: "Close app",
-        onSelect: (ctx) => {
-          // Pop the menu first (its onRemoved returns focus to the sidebar),
-          // then close the window the menu was opened over.
-          ctx.stack.pop();
-          this.closeForegroundWindow();
-        },
-      });
-    }
-    // The menu opens on the app's options when it has some; otherwise on Focus
-    // Home, past Close app, so a reflexive tap never closes the window.
-    const initialSelection = appMenu ? 0 : items.length;
-    items.push(
-      {
-        // Defocus the app (hand focus to the sidebar) without closing it: the
-        // reliable way out of an app that consumes double-click. Closing the
-        // menu is what yields focus, so popping is the whole action.
-        label: "Home",
-        onSelect: (ctx) => {
-          ctx.stack.pop();
-          if (!this.goHome()) this.yieldFocusToSidebar();
-        },
-      },
+    // Only these five, in this order (the user's choice); Close app is last, so
+    // a reflexive tap on the first entry never closes the window.
+    const items: MenuItem[] = [
       {
         label: "Screen off (keep place)",
         onSelect: (ctx) => {
@@ -2228,16 +2189,14 @@ class Shell {
           this.sleepKeepingPlace();
         },
       },
-      ...(this.config.voiceInputEnabled === false ? [] : [{
-        label: "Voice input",
+      {
+        label: "Brightness",
         onSelect: (ctx) => {
-          // The transcript is aimed at the foreground window, so keep focus
-          // there through the pop instead of yielding to the sidebar.
-          layer.keepWindowFocus = true;
           ctx.stack.pop();
-          this.startVoiceInput();
+          ctx.stack.push(new BrightnessPickerLayer(() => this.returnFocusToWindow()));
+          this.config.requestShellRender();
         },
-      }]),
+      },
       ...(this.isHandwritingAvailable() ? [{
         label: "Handwriting",
         onSelect: (ctx: LayerContext) => {
@@ -2247,18 +2206,27 @@ class Shell {
           this.startHandwritingInput();
         },
       }] : []),
-    );
-    if (brightnessSetting.get() !== "auto") {
-      items.push({
-        label: "Brightness",
-        onSelect: (ctx) => {
+      ...(this.config.voiceInputEnabled === false ? [] : [{
+        label: "Voice input",
+        onSelect: (ctx: LayerContext) => {
+          // The transcript is aimed at the foreground window, so keep focus
+          // there through the pop instead of yielding to the sidebar.
+          layer.keepWindowFocus = true;
           ctx.stack.pop();
-          ctx.stack.push(new BrightnessPickerLayer(() => this.returnFocusToWindow()));
-          this.config.requestShellRender();
+          this.startVoiceInput();
         },
-      });
-    }
-    // The app's menu is an entry above, so there is no gesture to explain.
+      }]),
+      ...(foreground.closeable ? [{
+        label: "Close app",
+        onSelect: (ctx: LayerContext) => {
+          // Pop the menu first (its onRemoved returns focus to the sidebar),
+          // then close the window the menu was opened over.
+          ctx.stack.pop();
+          this.closeForegroundWindow();
+        },
+      }] : []),
+    ];
+    const initialSelection = 0;
     // Closing the menu (back) returns to the app it was opened over.
     const layer = new ShellOverlayMenuLayer(items, undefined, () => this.returnFocusToWindow());
     layer.selectItem(initialSelection);

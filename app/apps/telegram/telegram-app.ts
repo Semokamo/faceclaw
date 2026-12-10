@@ -274,13 +274,16 @@ class TelegramLayer implements Layer {
     const title = getDefaultMediumFont();
     const small = getDefaultSmallFont();
     drawLine(image, title, area.x, area.y, area.width, this.client.chatTitle(this.client.openChat!), NAME_VALUE);
+    // A footer only when there is something to say: the messages get the rest of the window.
     const footer = this.sendError
-      || (this.replyTo ? `Replying to ${this.replyTo.outgoing ? "yourself" : this.replyTo.sender || "message"}: ${this.replyTo.text}` : "Tap: options · Double tap: write");
-    const footerY = area.y + area.height - small.lineHeight;
-    drawLine(image, small, area.x, footerY, area.width, footer.replace(/\s+/g, " "), HINT_VALUE);
+      || (this.replyTo ? `Replying to ${this.replyTo.outgoing ? "yourself" : this.replyTo.sender || "message"}: ${this.replyTo.text}` : "");
+    const bottom = area.y + area.height;
+    const footerY = bottom - small.lineHeight;
+    if (footer) drawLine(image, small, area.x, footerY, area.width, footer.replace(/\s+/g, " "), HINT_VALUE);
     const top = area.y + lineStep(title) + MESSAGE_GAP;
     this.chatWidth = area.width;
-    this.chatView.paint(image, { x: area.x, y: top, width: area.width, height: footerY - MESSAGE_GAP - top }, ctx.stack.isFocused());
+    const messagesBottom = footer ? footerY - MESSAGE_GAP : bottom;
+    this.chatView.paint(image, { x: area.x, y: top, width: area.width, height: messagesBottom - top }, ctx.stack.isFocused());
   }
 
   /** Handwriting for a new message or a reply (voice when there is no band). */

@@ -74,11 +74,13 @@ test('swipes change the saved level by 10, clamp at both ends, and both tap gest
   assert.equal(f.value(), '2');
 });
 
-test('enabling Auto while the picker is open prevents manual changes', async () => {
+test('from Auto, a scroll switches to manual starting in the middle', async () => {
   const f = fixture();
   f.settings.brightnessSetting.set('auto');
-  await f.input('scroll-up'); await f.input('scroll-down');
-  assert.equal(f.value(), 'auto'); assert.equal(f.writes(), 1);
+  await f.input('scroll-up');
+  assert.equal(f.value(), '60');
+  await f.input('scroll-down');
+  assert.equal(f.value(), '50');
 });
 
 test('the thin bar fills upward in proportion to brightness in each viewport', () => {
@@ -126,7 +128,7 @@ test('in a short window (a RayNeo iO\'s) the bar shrinks so the dialog stays ins
   }
 });
 
-test('system menu hides brightness in Auto and opens its picker between Voice input and Debug', async () => {
+test('system menu: screen off, brightness (in Auto too), voice input, close app; brightness opens its picker', async () => {
   const f = fixture('auto');
   const { shell } = load('app/ui/shell/shell.ts', {
     '../../graphics/image': graphics, '../layers': layers, '../menu': menu, '../gestures': gestures,
@@ -136,17 +138,9 @@ test('system menu hides brightness in Auto and opens its picker between Voice in
   });
   shell.registerWindow({ windowId: 'test', appId: 'test', closeable: true, handleInput() {} });
   shell.openSystemMenu('test');
-  let opened = shell.stack.layers.at(-1);
+  const opened = shell.stack.layers.at(-1);
   assert.deepEqual(Array.from(opened.items, (item) => item.label),
-    ['Close app', 'Home', 'Screen off (keep place)', 'Voice input']);
-  shell.stack.clearToBase();
-  f.settings.brightnessSetting.set('40');
-  shell.openSystemMenu('test');
-  opened = shell.stack.layers.at(-1);
-  assert.deepEqual(Array.from(opened.items, (item) => item.label),
-    ['Close app', 'Home', 'Screen off (keep place)', 'Voice input', 'Brightness']);
-  await shell.stack.handleInput(gestures.makeInputEvent({ type: 'scroll-down' }));
-  await shell.stack.handleInput(gestures.makeInputEvent({ type: 'scroll-down' }));
+    ['Screen off (keep place)', 'Brightness', 'Voice input', 'Close app']);
   await shell.stack.handleInput(gestures.makeInputEvent({ type: 'scroll-down' }));
   await shell.stack.handleInput(gestures.makeInputEvent({ type: 'click', source: 'ring' }));
   assert.ok(shell.stack.topMatches((layer) => layer instanceof f.picker.BrightnessPickerLayer));
@@ -155,7 +149,7 @@ test('system menu hides brightness in Auto and opens its picker between Voice in
   assert.equal(shell.focus, 'window');
 });
 
-test('one menu gesture: the app\'s options come first, the gesture toggles the menu, and close-app closes the app', async () => {
+test('one menu gesture: only the five system entries, the gesture toggles the menu, and close-app closes the app', async () => {
   const f = fixture('auto');
   const { shell } = load('app/ui/shell/shell.ts', {
     '../../graphics/image': graphics, '../layers': layers, '../menu': menu, '../gestures': gestures,
@@ -172,16 +166,9 @@ test('one menu gesture: the app\'s options come first, the gesture toggles the m
   assert.equal(shell.toggleMenu(), true);
   const opened = shell.stack.layers.at(-1);
   assert.deepEqual(Array.from(opened.items, (item) => item.label),
-    ['Notes options', 'Close app', 'Home', 'Screen off (keep place)', 'Voice input']);
-  // It opens on the app's options; selecting them hands the window its menu gesture.
-  await shell.stack.handleInput(gestures.makeInputEvent({ type: 'click', source: 'ring' }));
-  assert.ok(shell.stack.isAtBase());
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.ok(received.includes('short-then-long-press'), received.join());
+    ['Screen off (keep place)', 'Brightness', 'Voice input', 'Close app']);
+  void received;
   // The same gesture closes the menu it opened.
-  assert.equal(shell.toggleMenu(), true);
-  assert.ok(!shell.stack.isAtBase());
   assert.equal(shell.toggleMenu(), true);
   assert.ok(shell.stack.isAtBase());
   // Close app does nothing over an open menu, then closes the app.

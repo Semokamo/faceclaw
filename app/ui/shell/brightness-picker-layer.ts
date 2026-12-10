@@ -13,6 +13,8 @@ const BAR_HEIGHT = 100;
 const MIN_BAR_HEIGHT = 24;
 /** Clear space kept above and below the dialog in the window. */
 const MARGIN_Y = 4;
+/** Where a scroll starts when the brightness was Auto. */
+const FROM_AUTO_LEVEL = 50;
 
 /** Manual brightness changes apply immediately so the wearer can judge the level. */
 export class BrightnessPickerLayer implements Layer {
@@ -56,9 +58,8 @@ export class BrightnessPickerLayer implements Layer {
     switch (event.type) {
       case "scroll-up":
       case "scroll-down": {
-        const level = brightnessSettingToLevel(brightnessSetting.get());
-        // Respect Auto if it was enabled on the phone while this dialog was open.
-        if (level === null) return;
+        // From Auto, a scroll switches to manual, starting in the middle.
+        const level = brightnessSettingToLevel(brightnessSetting.get()) ?? FROM_AUTO_LEVEL;
         const next = clamp((level === 2 ? 0 : level) + (event.type === "scroll-up" ? 10 : -10), 2, 100);
         if (next !== level) brightnessSetting.set(String(next) as BrightnessSetting);
         return;

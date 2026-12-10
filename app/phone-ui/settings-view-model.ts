@@ -10,6 +10,7 @@ import {
 } from '../ui/dashboard-settings';
 import { telegramClient } from '../apps/telegram/telegram-app';
 import { type TelegramChatKind } from '../apps/telegram/telegram-client';
+import { hubCardLayout, moveHubCard, resetHubCards, toggleHubCard } from '../apps/home/home-card-layout';
 import { favoriteChatIds, MAX_FAVORITES, toggleFavoriteChat } from '../apps/telegram/telegram-favorites';
 import { formatBatteryLine } from '../g2/glasses-display-state';
 import { getGlassesPresence, onGlassesPresenceChanged } from '../g2/glasses-presence';
@@ -21,6 +22,7 @@ import { openWatchAppInstall, watchAppPrompt, type WatchAppPrompt } from './watc
 const FAVORITE_CHOICES = 30;
 const FAVORITE_KINDS: ReadonlyArray<[TelegramChatKind, string]> = [["chat", "Chats"], ["group", "Groups"], ["channel", "Channels"]];
 const LOAD_MORE_LABEL = "Load more…";
+const RESET_HUB_LABEL = "Reset to default";
 /** Longest wait for a page of chats before showing what is there. */
 const CHAT_PAGE_WAIT_MS = 5000;
 /** Pages loaded at most for one look, so a kind with few chats doesn't load the whole list. */
@@ -141,6 +143,37 @@ export class SettingsViewModel extends Observable {
         await Dialogs.alert({ title, message: `At most ${MAX_FAVORITES}: remove one first.`, okButtonText: "OK" });
       }
       this.notifyPropertyChange("telegramFavoritesLine", this.telegramFavoritesLine);
+    }
+  }
+
+  // ---- hub cards ----
+
+  get hubCardsLine(): string {
+    return hubCardLayout().filter((card) => card.shown).map((card) => card.title).join(", ");
+  }
+
+  /** Pick a card, then show or hide it or move it up or down. */
+  async onHubCardsTap(): Promise<void> {
+    for (;;) {
+      const cards = hubCardLayout();
+      const labels = cards.map((card, index) => `${index + 1}. ${card.title}${card.shown ? "" : " (hidden)"}`);
+      const picked = await Dialogs.action({ title: "Hub cards", message: "Top to bottom. Pick one to change it.", cancelButtonText: "Done", actions: [...labels, RESET_HUB_LABEL] });
+      if (picked === RESET_HUB_LABEL) {
+        resetHubCards();
+      } else {
+        const index = labels.indexOf(picked);
+        if (index < 0) break;
+        const card = cards[index]!;
+        const toggle = card.shown ? "Hide" : "Show";
+        const actions = [toggle, ...(index > 0 ? ["Move up"] : []), ...(index < cards.length - 1 ? ["Move down"] : [])];
+        const action = await Dialogs.action({ title: card.title, cancelButtonText: "Back", actions });
+        if (action === toggle && !toggleHubCard(card.id)) {
+          await Dialogs.alert({ title: "Hub cards", message: "Keep at least one card on the hub.", okButtonText: "OK" });
+        }
+        if (action === "Move up") moveHubCard(card.id, -1);
+        if (action === "Move down") moveHubCard(card.id, 1);
+      }
+      this.notifyPropertyChange("hubCardsLine", this.hubCardsLine);
     }
   }
 

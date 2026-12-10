@@ -15,6 +15,7 @@ import { drawPixelClock, pixelClockPixel, pixelClockSize } from "./pixel-clock";
 import { TelegramCard } from "./telegram-card";
 import { WeatherCard } from "./weather-card";
 import { requestTelegramFavorites } from "../telegram/telegram-favorites";
+import { HUB_CARDS, onHubCardsChanged, shownHubCardIds } from "./home-card-layout";
 import { formatClockDate, formatClockTime } from "../../ui/clock-format";
 
 export { HOME_WINDOW_ID };
@@ -39,15 +40,24 @@ class AppsCard implements GlanceWidget {
 const APPS_ICON_SIZE = 64;
 const APPS_LABEL_GAP = 8;
 
-/** The cards, top to bottom. Keep Apps last. */
-export const HOME_CARDS: readonly HomeCard[] = [
-  { title: "Telegram", appId: "telegram", create: () => new TelegramCard() },
-  { title: "Calendar", appId: "calendar", create: () => new CalendarWidget() },
-  { title: "Health", appId: "health", create: () => new HealthWidget() },
-  { title: "Stocks", appId: "stocks", create: () => new StocksWidget() },
-  { title: "Weather", appId: "weather", create: () => new WeatherCard() },
-  { title: "Apps", appId: "launcher", create: () => new AppsCard() },
-];
+/** What each card shows; which are shown, and their order, come from home-card-layout. */
+const CARD_CONTENT: Record<string, () => GlanceWidget> = {
+  telegram: () => new TelegramCard(),
+  calendar: () => new CalendarWidget(),
+  health: () => new HealthWidget(),
+  stocks: () => new StocksWidget(),
+  weather: () => new WeatherCard(),
+  launcher: () => new AppsCard(),
+};
+
+/** The shown cards, top to bottom (Settings > Hub cards on the phone). */
+export function homeCards(): HomeCard[] {
+  const titles = new Map(HUB_CARDS.map((card) => [card.id, card.title]));
+  const cards = shownHubCardIds()
+    .filter((id) => CARD_CONTENT[id])
+    .map((id) => ({ title: titles.get(id) ?? id, appId: id, create: CARD_CONTENT[id]! }));
+  return cards.length ? cards : [{ title: "Apps", appId: "launcher", create: CARD_CONTENT.launcher! }];
+}
 
 const TITLE_VALUE = 200;
 const DATE_VALUE = 170;
@@ -82,11 +92,21 @@ export class HomeLayer implements Layer {
   private readonly left = new SystemCardWidget({ hideClock: true });
   private card: GlanceWidget | null = null;
   private active = false;
+  private cards: HomeCard[] = homeCards();
 
   constructor(
     private readonly requestRender: () => void,
     private readonly launchApp: (appId: string) => void,
-  ) {}
+  ) {
+    // Chosen on the phone: show the new set at once, on the same card if it is still there.
+    onHubCardsChanged(() => {
+      const current = this.cards[this.index]?.appId;
+      this.cards = homeCards();
+      this.index = Math.max(0, this.cards.findIndex((card) => card.appId === current));
+      if (this.active) this.startCard();
+      this.requestRender();
+    });
+  }
 
   /** Start or stop the live parts (clock, card data) as the screen shows the home screen or not. */
   setActive(active: boolean): void {
@@ -104,12 +124,13 @@ export class HomeLayer implements Layer {
 
   private startCard(): void {
     this.card?.stop();
-    this.card = HOME_CARDS[this.index]!.create();
+    this.index = Math.min(this.index, this.cards.length - 1);
+    this.card = this.cards[this.index]!.create();
     if (this.active) this.card.start(this.requestRender);
   }
 
   get selectedCard(): HomeCard {
-    return HOME_CARDS[this.index]!;
+    return this.cards[Math.min(this.index, this.cards.length - 1)]!;
   }
 
   paint(ctx: LayerContext): GrayImage {
@@ -136,9 +157,9 @@ export class HomeLayer implements Layer {
     image.drawImage(cardImage, cardX, cardTop);
 
     // Where this card sits among the others.
-    const dotsHeight = HOME_CARDS.length * (DOT_SIZE + DOT_GAP) - DOT_GAP;
+    const dotsHeight = this.cards.length * (DOT_SIZE + DOT_GAP) - DOT_GAP;
     let dotY = Math.round((top + bottom - dotsHeight) / 2);
-    for (let i = 0; i < HOME_CARDS.length; i++) {
+    for (let i = 0; i < this.cards.length; i++) {
       image.fillRect(dotsX, dotY, DOT_SIZE, DOT_SIZE, i === this.index ? DOT_SELECTED_VALUE : DOT_VALUE);
       dotY += DOT_SIZE + DOT_GAP;
     }
@@ -207,7 +228,7 @@ export class HomeLayer implements Layer {
   }
 
   private move(delta: -1 | 1): void {
-    const next = Math.max(0, Math.min(HOME_CARDS.length - 1, this.index + delta));
+    const next = Math.max(0, Math.min(this.cards.length - 1, this.index + delta));
     if (next === this.index) return;
     this.index = next;
     this.startCard();
