@@ -107,11 +107,8 @@ function settingsEnv(initialUrl = '', initialModel = 'openai-compatible', glasse
   };
 }
 
-test('the Watch section lists its toggles, with no install row where the phone has none to offer', () => {
-  // Android's watch-app-install answers "unknown", so the row never shows there.
-  const watch = settingsEnv().sections.find(item => item.label === 'Watch');
-  assert.ok(watch.items.length >= 3);
-  assert.equal(watch.items.some(item => item.label === 'Install watch app'), false);
+test('there is no Watch section: the watch remote is not offered', () => {
+  assert.equal(settingsEnv().sections.some(item => item.label === 'Watch'), false);
 });
 
 test('Venice web search row follows the current URL and never appears for other providers', () => {
@@ -179,7 +176,7 @@ test('the Keyboard section, with its pairing row, follows the glasses type while
   const labels = sections.map(section => section.label);
   // Always in the list, between the other input devices and the developer
   // options; whether it shows is asked again on every paint.
-  assert.equal(labels.indexOf('Keyboard'), labels.indexOf('Watch') + 1);
+  assert.ok(labels.indexOf('Keyboard') > labels.indexOf('Phone display'));
   const keyboard = sections.find(section => section.label === 'Keyboard');
   assert.equal(keyboard.items.map(item => item.label).join(), 'Bluetooth keyboard,Keybindings');
   assert.equal(keyboard.hidden(), true);

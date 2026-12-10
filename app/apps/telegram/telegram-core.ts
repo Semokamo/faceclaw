@@ -4,6 +4,33 @@
  */
 
 /** One-line text for a message's content; media is a bracketed label, with its caption. */
+/** Photos are fetched at about the display's width, not larger. */
+const PHOTO_TARGET_WIDTH = 640;
+
+/** The file to show for a photo message: the smallest size at least the display's width (else the largest). */
+export function photoFileId(content: any): number | null {
+  if (content?.["@type"] !== "messagePhoto") return null;
+  const sizes: any[] = Array.isArray(content?.photo?.sizes) ? content.photo.sizes : [];
+  const usable = sizes.filter((size) => typeof size?.photo?.id === "number").sort((a, b) => Number(a.width) - Number(b.width));
+  const pick = usable.find((size) => Number(size.width) >= PHOTO_TARGET_WIDTH) ?? usable[usable.length - 1];
+  return pick ? pick.photo.id : null;
+}
+
+/** The audio file of a voice message, or null. */
+export function voiceFileId(content: any): number | null {
+  if (content?.["@type"] !== "messageVoiceNote") return null;
+  const id = content?.voice_note?.voice?.id;
+  return typeof id === "number" ? id : null;
+}
+
+/** The message a message answers, when it is in the same chat. */
+export function replyToMessageId(raw: any): number | null {
+  const reply = raw?.reply_to;
+  if (reply?.["@type"] !== "messageReplyToMessage") return null;
+  if (reply.chat_id !== undefined && reply.chat_id !== raw?.chat_id) return null;
+  return typeof reply.message_id === "number" && reply.message_id ? reply.message_id : null;
+}
+
 export function messageContentText(content: any): string {
   const type = String(content?.["@type"] ?? "");
   const caption = String(content?.caption?.text ?? "").trim();

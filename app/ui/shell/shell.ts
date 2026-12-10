@@ -961,13 +961,14 @@ class Shell {
     // the Done/Follow-up menu is showing, the normal idle timeout resumes.
     // A foreground window that is playing video holds it off the same way.
     const foreground = this.foregroundWindow();
-    if (this.activeVoiceLayer || this.activeKeyboardLayer || this.assistantSession?.isTurnActive() ||
+    if (this.activeVoiceLayer || this.activeKeyboardLayer || this.activeHandwritingLayer || this.assistantSession?.isTurnActive() ||
         foreground?.isVoiceCapturing?.() || foreground?.keepsScreenOn?.()) {
       this.lastInputAtMs = nowMs;
       return false;
     }
     if (nowMs - this.lastInputAtMs < timeoutMs) return false;
-    this.sleep();
+    // Off, not closed: waking returns to the same app and page.
+    this.sleepKeepingPlace();
     return true;
   }
 
@@ -1067,11 +1068,17 @@ class Shell {
 
   /** Called by a window when the user backs out of its root (double-tap). */
   yieldFocusToSidebar(): void {
-    // With a home screen, backing out of an app's top level goes there
-    // (the home screen's own back turns the screen off).
     if (this.foregroundWindow()?.windowId === HOME_WINDOW_ID) {
       // Home is the first root: back from it turns the screen off.
       this.sleep();
+      return;
+    }
+    // An app's top level backs out to the app list it was opened from; the
+    // app list backs out to the home screen.
+    const foregroundId = this.foregroundWindow()?.windowId;
+    if (foregroundId && foregroundId !== LAUNCHER_WINDOW_ID && this.windows.some((window) => window.windowId === LAUNCHER_WINDOW_ID)) {
+      this.focusWindow(LAUNCHER_WINDOW_ID);
+      this.config.requestShellRender();
       return;
     }
     if (this.goHome()) return;

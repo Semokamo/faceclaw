@@ -57,8 +57,8 @@ import {
   glassesModelName,
   phoneBatteryVisibilitySetting,
   ringBatteryVisibilitySetting,
-  watchBatteryVisibilitySetting,
   displayLayoutSetting,
+  bandHeightSetting,
   elevenLabsApiKeySetting,
   mapboxApiKeySetting,
   googleMapsApiKeySetting,
@@ -93,23 +93,14 @@ import {
   screenTimeoutSetting,
   wakeToLastAppSetting,
   wakeWordActionSetting,
-  watchCanUnlockSetting,
-  watchCrownClockwiseNextSetting,
-  watchMirrorAssistantSetting,
-  watchRemoteEnabledSetting,
-  watchSoundEffectsSetting,
-  watchVibrateOnInputSetting,
   bandBatteryVisibilitySetting,
   neuralBandEnabledSetting,
   neuralBandHapticsSetting,
   neuralBandTwistScrollSetting,
 } from "../dashboard-settings";
-import { watchAppInstall } from "../../native/watch-app-install";
-import { wearBridge } from "../../native/wear-bridge";
 import { neuralBand } from "../../native/neural-band";
 import { neuralBandStatusLine } from "../../g2/neural-band-core";
 import { openSettingsSubMenu, SettingsPanelLayer, type SettingsSection } from "./settings-panel";
-import { watchAppInstallMenuItems } from "./watch-app-install-menu";
 import { uiFontPickerMenuItem } from "../font-picker";
 import { NotificationFilterLayer } from "../notification-filter";
 import { compatibleModelDiscoveryMenuItem } from "../openai-compatible-model-picker";
@@ -147,6 +138,7 @@ function settingsSections(): SettingsSection[] {
         // A band (at one of five heights) / Tall / Full Screen; the
         // dashboard controller moves or reflows windows on change.
         enumSettingMenuItem(displayLayoutSetting),
+        enumSettingMenuItem(bandHeightSetting),
       ],
     },
     {
@@ -231,31 +223,9 @@ function settingsSections(): SettingsSection[] {
         enumSettingMenuItem(previewColorSetting),
         enumSettingMenuItem(previewScalingSetting),
         toggleSettingMenuItem(mirrorTouchSetting),
-        // Watch or Ring: which touchpad the main page shows under the mirror.
+        // Swipes or Ring: which touchpad the main page shows under the mirror.
         enumSettingMenuItem(phoneInputStyleSetting),
       ],
-    },
-    {
-      label: "Watch",
-      // Watch remote (wear/, apple-watch/); the status line above the items says
-      // whether a watch running the companion app is currently reachable.
-      // Re-read on every paint: the install row is only there while an Apple
-      // Watch lacks the app.
-      get items() {
-        return [
-          ...watchAppInstallMenuItems(),
-          toggleSettingMenuItem(watchRemoteEnabledSetting),
-          ...(global.isIOS ? [
-            toggleSettingMenuItem(watchVibrateOnInputSetting),
-            toggleSettingMenuItem(watchSoundEffectsSetting),
-          ] : [
-            toggleSettingMenuItem(watchCrownClockwiseNextSetting),
-          ]),
-          toggleSettingMenuItem(watchCanUnlockSetting),
-          toggleSettingMenuItem(watchMirrorAssistantSetting),
-        ];
-      },
-      renderDetail: renderWatchStatus,
     },
     ...(neuralBand.isSupported() ? [{
       label: "Neural Band",
@@ -325,8 +295,6 @@ function settingsSections(): SettingsSection[] {
   return sections.map(section => {
     if (section.label === "Developer") return { ...section, items: [enumSettingMenuItem(ringConnectionModeSetting),
       toggleSettingMenuItem(showBleBandwidthSetting)] };
-    if (section.label === "Display") return { ...section, items: section.items.filter(item =>
-      item.label !== screenTimeoutSetting.label) };
     return section;
   });
 }
@@ -442,7 +410,6 @@ function batteryIndicatorsMenuItem(): MenuItem {
       openSettingsSubMenu(ctx, "Battery indicators", [
         enumSettingMenuItem(batteryDisplayModeSetting),
         enumSettingMenuItem(phoneBatteryVisibilitySetting),
-        enumSettingMenuItem(watchBatteryVisibilitySetting),
         ...(neuralBand.isSupported() ? [enumSettingMenuItem(bandBatteryVisibilitySetting)] : []),
         // Named as the top bar names this indicator.
         enumSettingMenuItem(glassesBatteryVisibilitySetting, { label: glassesModelName() }),
@@ -664,6 +631,7 @@ function readBundledDoc(fileName: string): string {
   }
 }
 
+
 /**
  * Developer > Ring connection: the setting, except with a RayNeo iO, which
  * always takes the ring directly (effectiveRingConnectionMode): then a fixed,
@@ -680,35 +648,6 @@ function ringConnectionMenuItem(): MenuItem {
       drawRightValueMenuItem(args.image, getDefaultSmallFont(), args.x, args.y, args.width, item.label, glassesTypeSetting.get() === "g1" ? "Direct (Even G1)" : "Direct (RayNeo iO)");
     },
   };
-}
-
-function renderWatchStatus(args: { image: GrayImage; x: number; y: number; width: number }): number {
-  const { image, x, y, width } = args;
-  const font = getDefaultSmallFont();
-  let status: string;
-  if (!wearBridge.isAvailable()) {
-    status = global.isIOS
-      ? "This device can't pair with an Apple Watch."
-      : "Google Play services is unavailable on this phone, so no watch can connect.";
-  } else {
-    const connection = wearBridge.getWatchConnection();
-    if (global.isIOS) {
-      // iOS only says whether the app is installed; it may not be running.
-      if (connection.reachable) status = "The Faceclaw app is installed on your Apple Watch.";
-      // The row under this installs it (watch-app-install-menu.ts).
-      else if (watchAppInstall.getState() === "not-installed") status = "Your Apple Watch doesn't have the Faceclaw app.";
-      else status = "No Apple Watch is paired with this iPhone.";
-    } else {
-      status = connection.reachable
-        ? `Connected to ${connection.watchName || "a watch"}.`
-        : "No watch connected. Install the Faceclaw watch app (wear/ in the source tree) on a Wear OS watch paired with this phone.";
-    }
-  }
-  const lines = wrapText(font, status, width);
-  for (let i = 0; i < lines.length; i++) {
-    image.drawText(font, x, y + i * font.lineHeight, lines[i]!, 170);
-  }
-  return lines.length * font.lineHeight + 10;
 }
 
 function renderNeuralBandStatus(args: { image: GrayImage; x: number; y: number; width: number }): number {

@@ -28,7 +28,8 @@
                     <Label col="0" text="Even R1 ring" class="pairing-title" verticalAlignment="center" />
                     <Switch col="1" checked="{{ hasRing }}" verticalAlignment="center" margin="0" />
                 </GridLayout>
-                <StackLayout class="pairing-row">
+                <!-- The watch remote isn't offered in this build. -->
+                <StackLayout class="pairing-row" visibility="collapse">
                     <GridLayout columns="*,auto" rows="auto">
                         <Label col="0" text="{{ watchLabel }}" class="pairing-title" verticalAlignment="center" />
                         <Switch col="1" checked="{{ hasWatch }}" verticalAlignment="center" margin="0" />

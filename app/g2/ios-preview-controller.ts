@@ -62,7 +62,7 @@ import { onAnySettingChanged,
   previewColorSetting, lockScreenEnabledSetting, getBrightnessPreferences, getStringSettingById,
   nightscoutSiteUrlSetting, nightscoutApiTokenSetting, voiceProviderSetting, elevenLabsApiKeySetting,
   openAiApiKeySetting, sonioxApiKeySetting, whisperServerApiKeySetting, whisperServerLanguageSetting,
-  whisperServerModelSetting, whisperServerUrlSetting, effectiveRingConnectionMode, type RingConnectionMode, saveRecordingSetting, glassesTypeSetting, glassesModelName, shouldPopUpNewNotification } from '../ui/dashboard-settings'
+  whisperServerModelSetting, whisperServerUrlSetting, effectiveRingConnectionMode, type RingConnectionMode, saveRecordingSetting, screenTimeoutSetting, screenTimeoutSettingToMs, glassesTypeSetting, glassesModelName, shouldPopUpNewNotification } from '../ui/dashboard-settings'
 import { transcriptionKey, type VoiceProviderSelection } from '../native/cloud-stt-provider'
 import type { PhoneGesture } from '../phone-ui/phone-gestures'
 import { claimGlassesOnboardingAutoLaunch, ONBOARDING_APP_ID } from '../apps/onboarding/onboarding-progress'
@@ -71,6 +71,8 @@ const SHELL_SURFACE_ID = 'shell'
 // voiceActivity holder for continuous capture (Transcribe), as on Android.
 const CONTINUOUS_CAPTURE_HOLDER = 'continuous-capture'
 const SHELL_SURFACE_Z_ORDER = 1
+/** How often the idle screen timeout is checked. */
+const SCREEN_TIMEOUT_CHECK_MS = 1_000
 const LOCK_SURFACE_Z_ORDER = 1000
 /** The shell render loop waits this long for the glasses to take a frame before moving on. */
 const FRAME_TRANSMIT_BACKPRESSURE_TIMEOUT_MS = 2000
@@ -141,6 +143,8 @@ export class IosPreviewController {
   /** The screen area the mirror's image shows (Preview scaling), or null for the whole panel. */
   private previewCrop: ScreenRect | null = null
   private clockTimer: ReturnType<typeof setInterval> | null = null
+  /** Checks the idle screen timeout (see screenTimeoutSetting). */
+  private screenTimeoutTimer: ReturnType<typeof setInterval> | null = null
   private offSettings: (() => void) | null = null
   private lastBrightness: string | null = null
   private active = false
@@ -230,7 +234,7 @@ export class IosPreviewController {
         get history() { return session.history },
       } : null),
       prepareVoiceCapture: () => this.prepareVoiceCapture(),
-      getScreenTimeoutMs: () => null,
+      getScreenTimeoutMs: () => screenTimeoutSettingToMs(screenTimeoutSetting.get()),
       requestShellRender: () => this.requestShellRender(),
       onWindowsChanged: () => { this.requestShellRender(); this.syncEvenHubPhoneUi(); this.wearRemote?.schedulePublish() },
       openNotificationsWindow: () =>
@@ -446,6 +450,8 @@ export class IosPreviewController {
       for (const observer of this.lockObservers.splice(0)) NSNotificationCenter.defaultCenter.removeObserver(observer)
       UIDevice.currentDevice.batteryMonitoringEnabled = false
       if (this.clockTimer !== null) clearInterval(this.clockTimer)
+      if (this.screenTimeoutTimer !== null) clearInterval(this.screenTimeoutTimer)
+      this.screenTimeoutTimer = null
       if (this.previewTimer !== null) clearTimeout(this.previewTimer)
       this.clockTimer = this.previewTimer = null
       return
@@ -482,6 +488,9 @@ export class IosPreviewController {
       this.requestShellRender()
     })
     this.clockTimer = setInterval(() => this.refreshClock(), 60_000)
+    this.screenTimeoutTimer = setInterval(() => {
+      if (!this.glassesLocked && shell.applyScreenTimeout()) this.requestShellRender()
+    }, SCREEN_TIMEOUT_CHECK_MS)
   }
   private pushBrightness(): void {
     const communicator = this.communicator
@@ -714,6 +723,7 @@ export class IosPreviewController {
     // Input can change the foreground app or the display state, and the shell doesn't announce those.
     this.wearRemote?.schedulePublish()
     if (!acceptInput(event)) return
+    shell.noteUserActivity()
     if (this.glassesLocked) {
       // Preserve the locked display's sleep/wake controls without dispatching
       // gestures to apps, shell menus, voice input or the Glanceboard.

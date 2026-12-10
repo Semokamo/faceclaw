@@ -59,7 +59,7 @@ function fixture() {
     // Only the launcher is open, which counts as no app.
     getForegroundApp: () => null, getBatteryLevels: () => battery,
     setBatteryLevels: levels => Object.assign(battery, levels), underlayDim: () => 1, getFocus: () => 'app', hasOverlay: () => false,
-    describeInputTarget: () => 'test app',
+    describeInputTarget: () => 'test app', noteUserActivity() {}, applyScreenTimeout: () => false,
     paintScene: () => new Uint8Array([0, 0]), paintSurface: () => [{ image: new images.GrayImage(640, 480, 0), x: 0, y: 0 }],
     receiveInput: async input => {
       received.push(input);

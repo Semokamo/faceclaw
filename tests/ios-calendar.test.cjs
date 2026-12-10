@@ -161,6 +161,7 @@ function screenFixture() {
   const common = {
     'graphics/image': { GrayImage: Image }, 'graphics/ui-fonts': { getDefaultSmallFont: () => font, getDefaultMediumFont: () => font },
     'graphics/textwrap': { truncateText: (_font, text) => text, wrapText: (_font, text) => [text] },
+    'graphics/icons': { renderIcon: () => null },
     'native/calendar': f.api, 'native/calendar-permissions': f.permissions, 'ui/metrics': { lineStep: () => 14 },
     'ui/dashboard-settings': { timeFormatSetting: { get: () => '24h' } }, 'ui/gestures': { GESTURE_CLICK: 'Tap' },
     'util/numeric-util': { clamp: (n, min, max) => Math.max(min, Math.min(max, n)) }, 'util/date-util': dateUtil,
@@ -223,8 +224,8 @@ test('Calendar and Glanceboard list an event carried over from an earlier day un
   assert.deepEqual(app.slice(app.indexOf('Today  Wed 18 Nov')), ['Today  Wed 18 Nov', 'All day  Office', 'Mon 16 – Wed 18 Nov',
     'Until 02:00  Late shift', 'Tue 17 – Wed 18 Nov', 'Tomorrow  Thu 19 Nov', '09:00  Meeting']);
   const image = new f.Image(); widget.paint(image);
-  assert.deepEqual(image.text, ['Office', 'All day, Mon 16 – Wed 18 Nov', 'Until 02:00', 'Late shift',
-    'Tomorrow  Thu 19 Nov', '09:00', 'Meeting']);
+  // One block per event: title, then its time ("Now - " while it is on, "Tmr" for tomorrow).
+  assert.deepEqual(image.text, ['Office', 'Mon 16 – Wed 18 Nov', 'Late shift', 'Now - 02:00', 'Meeting', 'Tmr 09:00 - 10:00']);
 });
 
 test('Calendar window subscribes, refreshes periodically, and cleans up on close', async () => {

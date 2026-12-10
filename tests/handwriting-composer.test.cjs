@@ -53,3 +53,49 @@ test('words end on space: corrected, convertible to Persian, and undoable', () =
   c.addSymbol(composer.HandwritingSymbol.ZERO, '0', null);
   assert.ok(c.text.endsWith('0'), 'a 0 on its own stays a digit');
 });
+
+test('erasing into a Persian word turns it back into its letters until it is finished again', () => {
+  const c = new composer.HandwritingComposer(lists, true, true);
+  const write = (word) => { for (const ch of word) c.addSymbol(ch.charCodeAt(0) - 97, ch, null); };
+  write('salam');
+  c.space();
+  assert.equal(c.text, 'سلام ');
+  c.backspace();
+  assert.equal(c.text, 'سلام', 'the space goes first');
+  c.backspace();
+  assert.equal(c.text, 'sala', 'then the word is letters again, minus the last');
+  write('m');
+  c.space();
+  assert.equal(c.text, 'سلام ');
+});
+
+test('the caret moves without erasing; letters go in at the caret', () => {
+  const c = new composer.HandwritingComposer(lists, false, false);
+  const write = (word) => { for (const ch of word) c.addSymbol(ch.charCodeAt(0) - 97, ch, null); };
+  write('hllo');
+  c.space();
+  write('there');
+  assert.equal(c.text, 'hllo there');
+  for (let i = 0; i < 9; i++) c.moveCaret(-1);
+  assert.equal(c.text, 'hllo there', 'moving never erases');
+  assert.equal(c.caret.index, 1);
+  write('e');
+  assert.equal(c.text, 'hello there');
+  for (let i = 0; i < 20; i++) c.moveCaret(1);
+  assert.equal(c.caret.atEnd, true);
+  c.backspace();
+  assert.equal(c.text, 'hello ther');
+});
+
+test('moving into a Persian word shows its letters; leaving converts it again', () => {
+  const c = new composer.HandwritingComposer(lists, true, true);
+  const write = (word) => { for (const ch of word) c.addSymbol(ch.charCodeAt(0) - 97, ch, null); };
+  write('salam');
+  c.space();
+  c.moveCaret(-1);
+  c.moveCaret(-1);
+  assert.equal(c.text, 'salam ');
+  c.moveCaret(1);
+  c.moveCaret(1);
+  assert.equal(c.text, 'سلام ');
+});

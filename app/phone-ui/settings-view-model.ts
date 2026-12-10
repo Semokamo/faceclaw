@@ -8,15 +8,20 @@ import {
   type BrightnessSetting,
   type PhoneInputStyle,
 } from '../ui/dashboard-settings';
+import { telegramClient } from '../apps/telegram/telegram-app';
+import { favoriteChatIds, MAX_FAVORITES, toggleFavoriteChat } from '../apps/telegram/telegram-favorites';
 import { formatBatteryLine } from '../g2/glasses-display-state';
 import { getGlassesPresence, onGlassesPresenceChanged } from '../g2/glasses-presence';
 import { shell } from '../ui/shell/shell';
 import { watchAppInstall } from '../native/watch-app-install';
 import { openWatchAppInstall, watchAppPrompt, type WatchAppPrompt } from './watch-app-prompt';
 
+/** Recent chats offered when choosing Telegram favourites. */
+const FAVORITE_CHOICES = 30;
+
 /** What each input style's touchpad does, under the Phone input style row. */
 const INPUT_STYLE_HINTS: Record<PhoneInputStyle, string> = {
-  watch: "Like the watch remote: swipes navigate, tap selects, double-tap or two fingers goes back, a hold opens the menu.",
+  watch: "Swipes navigate, tap selects, double-tap or two fingers goes back, a hold opens the menu.",
   ring: "Like the R1's touch strip: vertical swipes scroll; tap, double-tap and hold are click, double-click and long-press.",
 };
 
@@ -56,6 +61,42 @@ export class SettingsViewModel extends Observable {
   /** The page's `unloaded`. */
   detach(): void {
     for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe();
+  }
+
+  // ---- Telegram favourites ----
+
+  get telegramFavoritesLine(): string {
+    const client = telegramClient();
+    const names = favoriteChatIds().map((id) => client.ensureChat(id)?.title ?? "…");
+    return names.length ? names.join(", ") : "None. They show on the home screen's Telegram card.";
+  }
+
+  /**
+   * Pick favourites from the recent chats: each pick adds or removes one
+   * (★ marks the chosen), and the list comes back until Done.
+   */
+  async onTelegramFavoritesTap(): Promise<void> {
+    const client = telegramClient();
+    if (client.state !== "ready") {
+      await Dialogs.alert({ title: "Telegram", message: "Sign in to Telegram on the glasses first.", okButtonText: "OK" });
+      return;
+    }
+    if (client.chatList().length < FAVORITE_CHOICES) client.loadMoreChats();
+    for (;;) {
+      const favorites = new Set(favoriteChatIds());
+      const chats = [
+        ...favoriteChatIds().map((id) => client.ensureChat(id)).filter((chat) => chat !== undefined),
+        ...client.chatList().filter((chat) => !favorites.has(chat.id)).slice(0, FAVORITE_CHOICES),
+      ];
+      const labels = chats.map((chat) => `${favorites.has(chat!.id) ? "★ " : ""}${chat!.title || "(no title)"}`);
+      const picked = await Dialogs.action({ title: "Telegram favourites", message: `Up to ${MAX_FAVORITES}. Pick one to add or remove it.`, cancelButtonText: "Done", actions: labels });
+      const index = labels.indexOf(picked);
+      if (index < 0) break;
+      if (!toggleFavoriteChat(chats[index]!.id)) {
+        await Dialogs.alert({ title: "Telegram favourites", message: `At most ${MAX_FAVORITES}: remove one first.`, okButtonText: "OK" });
+      }
+      this.notifyPropertyChange("telegramFavoritesLine", this.telegramFavoritesLine);
+    }
   }
 
   onBackTap(): void {

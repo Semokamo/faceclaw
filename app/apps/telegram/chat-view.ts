@@ -20,18 +20,27 @@ export const MAX_BUBBLE_LINES = 6;
 const NAME_GAP = 2;
 /** Older messages start loading when the selection is this close to the oldest loaded. */
 const MESSAGE_PRELOAD = 5;
-const THEIR_FILL = 18;
-const MY_FILL = 55;
-const BORDER_VALUE = 90;
+/**
+ * Bubbles are outlined, not filled: on the glasses a fill only lowers the
+ * text's contrast. Mine have the brighter outline.
+ */
+const THEIR_BORDER = 80;
+const MY_BORDER = 150;
 const SELECTED_BORDER = 255;
 const TEXT_VALUE = 235;
-const NAME_VALUE = 170;
-const TIME_VALUE = 110;
+const NAME_VALUE = 190;
+const TIME_VALUE = 160;
 const HINT_VALUE = 110;
+/** A reply's quote: the bar beside it, its gap, and its text. */
+const QUOTE_BAR_WIDTH = 2;
+const QUOTE_GAP = 6;
+const QUOTE_VALUE = 150;
 
 type Bubble = {
   message: TelegramMessage;
   name: string;
+  /** The quoted message's first line, for a reply ("" when not a reply). */
+  quote: string;
   lines: string[];
   truncated: boolean;
   time: string;
@@ -152,17 +161,20 @@ export class ChatView {
     // Names only where there are several people (groups); not on my own messages.
     const chat = this.client.chat(message.chatId);
     const name = !message.outgoing && chat?.kind === "group" ? truncateText(small, message.sender, inner) : "";
+    const quote = message.replyToId ? truncateText(small, quoteText(this.client.messageById(message.replyToId)), inner - QUOTE_BAR_WIDTH - QUOTE_GAP) : "";
     const time = message.date ? formatClockTime(new Date(message.date * 1000)) : "";
     const contentWidth = Math.max(
       ...lines.map((line) => body.measureText(line)),
       name ? small.measureText(name) : 0,
+      quote ? small.measureText(quote) + QUOTE_BAR_WIDTH + QUOTE_GAP : 0,
       time ? small.measureText(time) : 0,
     );
     const height = 2 * BUBBLE_PAD_Y
       + (name ? small.lineHeight + NAME_GAP : 0)
+      + (quote ? small.lineHeight + NAME_GAP : 0)
       + lines.length * lineStep(body)
       + (time ? small.lineHeight + NAME_GAP : 0);
-    return { message, name, lines, truncated, time, width: Math.ceil(contentWidth) + 2 * BUBBLE_PAD_X, height };
+    return { message, name, quote, lines, truncated, time, width: Math.ceil(contentWidth) + 2 * BUBBLE_PAD_X, height };
   }
 
   private drawBubble(image: GrayImage, bubble: Bubble, area: ChatArea, top: number, selected: boolean): void {
@@ -170,14 +182,19 @@ export class ChatView {
     const small = getDefaultSmallFont();
     const mine = bubble.message.outgoing;
     const x = mine ? area.x + area.width - bubble.width : area.x;
-    image.fillRoundedRect(x, top, bubble.width, bubble.height, mine ? MY_FILL : THEIR_FILL, BUBBLE_RADIUS);
-    image.drawRoundedRect(x, top, bubble.width, bubble.height, selected ? SELECTED_BORDER : BORDER_VALUE, BUBBLE_RADIUS);
+    image.fillRoundedRect(x, top, bubble.width, bubble.height, 0, BUBBLE_RADIUS);
+    image.drawRoundedRect(x, top, bubble.width, bubble.height, selected ? SELECTED_BORDER : mine ? MY_BORDER : THEIR_BORDER, BUBBLE_RADIUS);
     if (selected) image.drawRoundedRect(x + 1, top + 1, bubble.width - 2, bubble.height - 2, SELECTED_BORDER, BUBBLE_RADIUS - 1);
     const innerX = x + BUBBLE_PAD_X;
     const innerWidth = bubble.width - 2 * BUBBLE_PAD_X;
     let y = top + BUBBLE_PAD_Y;
     if (bubble.name) {
       image.drawText(small, innerX, y, bubble.name, NAME_VALUE);
+      y += small.lineHeight + NAME_GAP;
+    }
+    if (bubble.quote) {
+      image.fillRect(innerX, y, QUOTE_BAR_WIDTH, small.lineHeight, QUOTE_VALUE);
+      image.drawText(small, innerX + QUOTE_BAR_WIDTH + QUOTE_GAP, y, bubble.quote, QUOTE_VALUE);
       y += small.lineHeight + NAME_GAP;
     }
     for (const line of bubble.lines) {
@@ -195,4 +212,11 @@ export class ChatView {
 function drawAligned(image: GrayImage, font: UiFont, x: number, y: number, width: number, text: string, value: number): void {
   const lineX = containsRtl(text) && isRtlParagraph(text) ? x + Math.max(0, width - font.measureText(text)) : x;
   image.drawText(font, lineX, y, text, value);
+}
+
+/** What a reply quotes: who wrote it and its start. */
+function quoteText(message: TelegramMessage | null): string {
+  if (!message) return "…";
+  const text = message.text.replace(/\s+/g, " ");
+  return message.outgoing ? text : message.sender ? `${message.sender}: ${text}` : text;
 }

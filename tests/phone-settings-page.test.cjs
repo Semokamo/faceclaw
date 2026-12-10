@@ -27,6 +27,8 @@ function fixture() {
     '@nativescript/core': { Observable, Dialogs: { action: async () => picked }, Frame: { topmost: () => ({ goBack: () => back.push(true) }) } },
     '../ui/dashboard-settings': settings,
     '../ui/shell/shell': { shell: { getBatteryLevels: () => levels, onBatteryLevelsChanged: subscribe(batteryListeners) } },
+    '../apps/telegram/telegram-app': { telegramClient: () => ({ state: 'needs-phone', ensureChat: () => undefined, chatList: () => [], loadMoreChats() {} }) },
+    '../apps/telegram/telegram-favorites': { favoriteChatIds: () => [], MAX_FAVORITES: 8, toggleFavoriteChat: () => true },
     '../native/watch-app-install': { watchAppInstall: { getState: () => watch.state, getSource: () => watch.source,
       onStateChanged: subscribe(watchListeners), openSource: async () => { watch.opened++; return true; } } },
   });
@@ -172,10 +174,11 @@ test('the settings page binds every row the view model serves and is registered 
   const fs = require('node:fs'), path = require('node:path');
   const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   const xml = read('app/phone-ui/settings-page.xml');
+  // The Apple Watch row is gone: the watch remote isn't offered.
+  assert.equal(xml.includes('watchAppRowVisibility'), false);
   for (const binding of ['displayModeLabel', 'onDisplayModeTap', 'brightnessAuto', 'onBrightnessAutoChange', 'brightnessPercent',
     'onBrightnessChange', 'brightnessSliderEnabled', 'watchStyleClass', 'ringStyleClass', 'onWatchStyleTap', 'onRingStyleTap',
-    'phoneInputStyleHint', 'watchAppRowVisibility', 'watchAppInstalledVisibility', 'watchAppInstallVisibility', 'onWatchAppInstallTap',
-    'watchAppHint', 'watchAppHintVisibility', 'batteryLine', 'batteryLineVisibility', 'onBackTap']) {
+    'phoneInputStyleHint', 'telegramFavoritesLine', 'onTelegramFavoritesTap', 'batteryLine', 'batteryLineVisibility', 'onBackTap']) {
     assert.ok(xml.includes(`{{ ${binding} }}`), `settings-page.xml binds ${binding}`);
   }
   // iOS skips webpack's automatic page discovery, and loads app.ios.css instead of app.css.
@@ -199,7 +202,7 @@ test('Phone input style is a stored setting, Watch by default, also offered in t
   const setting = sandbox.exports.phoneInputStyleSetting;
   assert.equal(setting.label, 'Phone input style');
   assert.equal(setting.get(), 'watch');
-  assert.deepEqual([...setting.values].map(value => setting.displayValue(value)), ['Watch', 'Ring']);
+  assert.deepEqual([...setting.values].map(value => setting.displayValue(value)), ['Swipes', 'Ring']);
   setting.set('ring');
   assert.equal(store.get('phone.inputStyle'), 'ring');
   assert.equal(setting.get(), 'ring');

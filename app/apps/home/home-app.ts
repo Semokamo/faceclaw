@@ -10,9 +10,11 @@ import { type GlanceWidget } from "../glanceboard/widget";
 import { CalendarWidget } from "../glanceboard/widgets/calendar-widget";
 import { HealthWidget } from "../glanceboard/widgets/health-widget";
 import { StocksWidget } from "../glanceboard/widgets/stocks-widget";
-import { SystemCardWidget, systemBatteriesBlock } from "../glanceboard/widgets/system-card";
+import { SystemCardWidget, systemBatteriesBlock, systemWeatherBlock } from "../glanceboard/widgets/system-card";
 import { drawPixelClock, pixelClockPixel, pixelClockSize } from "./pixel-clock";
+import { TelegramCard } from "./telegram-card";
 import { WeatherCard } from "./weather-card";
+import { requestTelegramFavorites } from "../telegram/telegram-favorites";
 import { formatClockDate, formatClockTime } from "../../ui/clock-format";
 
 export { HOME_WINDOW_ID };
@@ -39,6 +41,7 @@ const APPS_LABEL_GAP = 8;
 
 /** The cards, top to bottom. Keep Apps last. */
 export const HOME_CARDS: readonly HomeCard[] = [
+  { title: "Telegram", appId: "telegram", create: () => new TelegramCard() },
   { title: "Calendar", appId: "calendar", create: () => new CalendarWidget() },
   { title: "Health", appId: "health", create: () => new HealthWidget() },
   { title: "Stocks", appId: "stocks", create: () => new StocksWidget() },
@@ -51,7 +54,10 @@ const DATE_VALUE = 170;
 /** Space around the pixel clock and the date. */
 const CLOCK_MARGIN = 8;
 /** Clock pixels are this many times as tall as they are wide. */
-const CLOCK_TALLNESS = 1.6;
+const CLOCK_TALLNESS = 1.25;
+/** The clock's widest row, for sizing, and the gap between its rows. */
+const WIDEST_ROW = "88";
+const CLOCK_ROW_GAP = 10;
 const DIVIDER_VALUE = 40;
 const DOT_VALUE = 90;
 const DOT_SELECTED_VALUE = 230;
@@ -140,8 +146,9 @@ export class HomeLayer implements Layer {
   }
 
   /**
-   * The left half: batteries along the top, then the tall pixel clock with
-   * the date under it, centred in the space below.
+   * The left half: batteries along the top, then the time as two rows of
+   * large pixel digits (hours over minutes), the date, and the weather,
+   * centred together in the space below.
    */
   private paintLeft(image: GrayImage, x: number, y: number, width: number, height: number): void {
     let top = y + CLOCK_MARGIN;
@@ -152,18 +159,28 @@ export class HomeLayer implements Layer {
     }
     const now = new Date();
     const [time = "", suffix = ""] = formatClockTime(now).split(" ");
+    const [hours = "", minutes = ""] = time.split(":");
+    const rows = [hours.padStart(2, "0"), minutes];
     const font = glanceFont.medium();
     const date = suffix ? `${suffix}  ${formatClockDate(now)}` : formatClockDate(now);
-    const room = y + height - top - font.lineHeight - CLOCK_MARGIN;
-    const pixel = pixelClockPixel(time, width - 2 * CLOCK_MARGIN, room, CLOCK_TALLNESS);
-    const clock = pixel ? pixelClockSize(time, pixel) : { width: 0, height: 0 };
-    const block = clock.height + (pixel ? CLOCK_MARGIN : 0) + font.lineHeight;
-    let cursor = top + Math.max(0, Math.round((y + height - top - block) / 2));
+    const weather = systemWeatherBlock();
+    const below = font.lineHeight + (weather ? CLOCK_MARGIN + weather.height : 0);
+    const room = y + height - top - below - 2 * CLOCK_MARGIN;
+    // Both rows at one size: the size "88" fits in half the room.
+    const pixel = pixelClockPixel(WIDEST_ROW, width - 2 * CLOCK_MARGIN, (room - CLOCK_ROW_GAP) / 2, CLOCK_TALLNESS);
+    const rowSize = pixel ? pixelClockSize(WIDEST_ROW, pixel) : { width: 0, height: 0 };
+    const clockHeight = pixel ? 2 * rowSize.height + CLOCK_ROW_GAP + CLOCK_MARGIN : 0;
+    let cursor = top + Math.max(0, Math.round((y + height - top - clockHeight - below) / 2));
     if (pixel) {
-      drawPixelClock(image, time, x + Math.round((width - clock.width) / 2), cursor, pixel);
-      cursor += clock.height + CLOCK_MARGIN;
+      for (const row of rows) {
+        const size = pixelClockSize(row, pixel);
+        drawPixelClock(image, row, x + Math.round((width - size.width) / 2), cursor, pixel);
+        cursor += rowSize.height + CLOCK_ROW_GAP;
+      }
+      cursor += CLOCK_MARGIN - CLOCK_ROW_GAP;
     }
     image.drawText(font, x + Math.round((width - font.measureText(date)) / 2), cursor, date, DATE_VALUE);
+    if (weather) weather.draw(image, x + Math.round((width - weather.width) / 2), cursor + font.lineHeight + CLOCK_MARGIN);
   }
 
   handleInput(event: InputEvent, ctx: LayerContext): void {
@@ -203,6 +220,7 @@ export class HomeLayer implements Layer {
       this.requestRender();
       return;
     }
+    if (card.appId === "telegram") requestTelegramFavorites();
     this.launchApp(card.appId);
   }
 

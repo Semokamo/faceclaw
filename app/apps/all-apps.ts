@@ -12,6 +12,7 @@ import nightscoutApp from "./nightscout";
 import healthApp from "./health";
 import transcribeApp from "./transcribe";
 import translateApp from "./translate";
+import { captionsApp, liveTranslateApp } from "./captions";
 import teleprompterApp from "./teleprompter";
 import microphonesApp from "./microphones";
 import notificationsApp from "./notifications";
@@ -52,7 +53,6 @@ export const HIDDEN_APP_IDS: ReadonlySet<string> = new Set([
   "compass",
   "roam",
   "developer",
-  "evenhub",
   "calculator",
 ]);
 
@@ -75,6 +75,8 @@ const APPS_IN_ORDER: readonly AppDefinition[] = [
   healthApp,
   transcribeApp,
   translateApp,
+  captionsApp,
+  liveTranslateApp,
   teleprompterApp,
   microphonesApp,
   notificationsApp,

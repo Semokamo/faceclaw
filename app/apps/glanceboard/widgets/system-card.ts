@@ -418,6 +418,11 @@ const RECORDING_BLOCK: SideBlock = {
   draw: (image, left, top) => image.drawImage(RECORDING_ICON, left, top),
 };
 
+/** The current weather (condition icon and temperature) in the medium font, for the home screen; null without a fresh reading. */
+export function systemWeatherBlock(): SideBlock | null {
+  return weatherBlock(glanceFont.medium(), Date.now());
+}
+
 /** The current weather's condition icon and temperature, or null without a fresh reading. */
 function weatherBlock(font: UiFont, nowMs: number): SideBlock | null {
   const reading = weatherReading(weatherBridge.snapshot(), nowMs);

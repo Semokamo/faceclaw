@@ -3,6 +3,7 @@ import type { CloudSttTranscriptEvent } from './cloud-stt'
 import type { ReconnectingSttClient } from './reconnecting-stt'
 import { createCloudSttClient, usesCloudStt, type VoiceProviderSelection } from './cloud-stt-provider'
 import { createSpeechAnalyzerClient, speechAnalyzerSupported } from './speech-analyzer-stt.ios'
+import { createLiveSpeechClient, needsLiveSpeech } from './live-speech-stt.ios'
 import { MicRecorder } from './mic-recorder.ios'
 import { pcmLevel } from '../util/audio-level'
 
@@ -184,7 +185,11 @@ export class IosVoiceControlBridge {
     let cloud = createCloudSttClient(voice, options, continuous)
     this.recognition = cloud ? 'cloud' : 'on-device'
     // Continuous capture outlasts FaceclawSpeech's recognizer; SpeechAnalyzer takes the PCM instead.
-    if (!cloud && this.continuous && speechAnalyzerSupported()) {
+    // A language SpeechAnalyzer doesn't know (Persian...) uses SFSpeechRecognizer, online if need be.
+    if (!cloud && this.continuous && needsLiveSpeech(voice.language ?? '')) {
+      cloud = createLiveSpeechClient(options, continuous)
+      this.recognition = 'iPhone speech'
+    } else if (!cloud && this.continuous && speechAnalyzerSupported()) {
       cloud = createSpeechAnalyzerClient(options, continuous)
       this.recognition = 'on-device (SpeechAnalyzer)'
     }

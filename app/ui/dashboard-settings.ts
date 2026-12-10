@@ -41,7 +41,7 @@ export type BatteryIndicatorVisibility = "always" | "low" | "never";
 export type TimeFormat = "24h" | "12h";
 export type TemperatureUnit = "fahrenheit" | "celsius";
 export type DistanceUnit = "miles" | "kilometers";
-export type ScreenTimeoutSetting = "15s" | "30s" | "1m" | "3m" | "never";
+export type ScreenTimeoutSetting = "5s" | "10s" | "15s" | "30s" | "1m" | "3m" | "never";
 /** Whether new phone notifications pop up on the glasses, and for how long without interaction. */
 export type NewNotificationDisplay = "off" | "until-dismissed" | "5s" | "15s" | "1m";
 // Auto runs Faceclaw's light curve. Numeric values use the calibrated firmware
@@ -515,8 +515,21 @@ export const displayLayoutSetting = new ConfigSettingEnumWithLegacy<DisplayLayou
   formatValue: displayLayoutLabel,
   isDisabled: (value) => value === "fullscreen" && !fullScreenAvailable(),
   description:
-    "Band: the stock 288px-tall window, at the height in your field of view you choose. Tall: full-height windows. Full Screen: full-height windows across the display's whole width; it needs the app switcher at the bottom or as a popup, and turns depth off, since windows reach the display's edges. Navigate and Terminal can override this. Open apps reopen in the new size.",
+    "Band: a window band (see Band height), at the height in your field of view you choose. Tall: full-height windows. Full Screen: full-height windows across the display's whole width; it needs the app switcher at the bottom or as a popup, and turns depth off, since windows reach the display's edges. Navigate and Terminal can override this. Open apps reopen in the new size.",
 }, legacyDisplayLayout);
+
+export type BandHeight = "standard" | "taller";
+
+/** How tall Band windows are: the stock 288px, or a little taller (see geometry.ts). */
+export const bandHeightSetting = new ConfigSettingEnum<BandHeight>({
+  id: "band-height",
+  label: "Band height",
+  storageKey: "display.bandHeight",
+  defaultValue: "taller",
+  values: ["standard", "taller"],
+  formatValue: (value) => (value === "taller" ? "Taller" : "Standard"),
+  description: "Height of Band windows: Standard is the glasses' own 288px band; Taller adds a little (still short of Tall). Open apps reopen in the new size.",
+});
 
 const UI_DEPTH_VALUES = ["-62", "-48", "-32", "-16", "0", "16", "32", "48", "62"] as const;
 export type UiDepth = (typeof UI_DEPTH_VALUES)[number];
@@ -692,9 +705,9 @@ export const screenTimeoutSetting = new ConfigSettingEnum<ScreenTimeoutSetting>(
   label: "Screen timeout",
   storageKey: "display.screenTimeout",
   defaultValue: "30s",
-  values: ["15s", "30s", "1m", "3m", "never"],
+  values: ["5s", "10s", "15s", "30s", "1m", "3m", "never"],
   formatValue: screenTimeoutLabel,
-  description: "How long the display stays on after the last input before turning itself off. \"Never\" keeps it on until turned off manually.",
+  description: "How long the display stays on after the last input before turning off. The app stays open: waking returns to it. \"Never\" keeps it on until turned off manually.",
 });
 
 export const newNotificationDisplaySetting = new ConfigSettingEnum<NewNotificationDisplay>({
@@ -797,9 +810,9 @@ export const phoneInputStyleSetting = new ConfigSettingEnum<PhoneInputStyle>({
   storageKey: "phone.inputStyle",
   defaultValue: "watch",
   values: ["watch", "ring"],
-  formatValue: (value) => (value === "ring" ? "Ring" : "Watch"),
+  formatValue: (value) => (value === "ring" ? "Ring" : "Swipes"),
   description:
-    "Which device the touchpad on the phone's main screen imitates. Watch: swipes navigate, tap selects, double-tap or two fingers goes back, a hold opens the menu. " +
+    "How the touchpad on the phone's main screen works. Swipes: swipes navigate, tap selects, double-tap or two fingers goes back, a hold opens the menu. " +
     "Ring: vertical swipes scroll; tap, double-tap and hold are the ring's click, double-click and long-press.",
 });
 
@@ -1705,6 +1718,10 @@ export const navigateDestinationAddressDraftSetting = new ConfigSettingString({
 
 export function screenTimeoutSettingToMs(value: ScreenTimeoutSetting): number | null {
   switch (value) {
+    case "5s":
+      return 5_000;
+    case "10s":
+      return 10_000;
     case "15s":
       return 15_000;
     case "30s":

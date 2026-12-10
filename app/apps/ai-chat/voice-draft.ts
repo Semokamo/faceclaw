@@ -37,7 +37,7 @@ export class VoiceDraft {
       if (generation !== this.generation) return;
       if (!ready) { this.cancel("Microphone unavailable"); return; }
       this.phase = "listening";
-      this.status = "Listening... release to send";
+      this.status = "Listening...";
       this.ownsVoiceActivity = true;
       voiceActivity.setActive(true, "voice-draft");
       this.unsubscribe.push(voiceControlBridge.onTranscript((event) => {

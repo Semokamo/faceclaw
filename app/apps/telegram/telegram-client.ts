@@ -4,7 +4,7 @@
  * (the native TDLib, timers, folders, credentials) is injected, so this runs
  * unchanged under the node tests with a fake TDLib.
  */
-import { compareChatOrder, messageContentText, normalizeLoginCode, normalizePhoneNumber, userDisplayName } from "./telegram-core";
+import { compareChatOrder, messageContentText, photoFileId, replyToMessageId, voiceFileId, normalizeLoginCode, normalizePhoneNumber, userDisplayName } from "./telegram-core";
 
 /** The native TDLib JSON client (FaceclawTelegram on iOS). */
 export interface TdJson {
@@ -62,6 +62,10 @@ export type TelegramMessage = {
   outgoing: boolean;
   text: string;
   date: number;
+  /** The message this one answers, in the same chat. */
+  replyToId: number | null;
+  photoFileId: number | null;
+  voiceFileId: number | null;
 };
 
 /** How often TDLib's queue is drained, and the most responses taken per drain. */
@@ -75,6 +79,8 @@ export const CHAT_PAGE_SIZE = 20;
 export const MESSAGE_PAGE_SIZE = 15;
 /** Messages kept in memory for the open chat; older ones are dropped and reloaded if scrolled back to. */
 export const MAX_KEPT_MESSAGES = 300;
+/** TDLib download priority (1-32) for a file the wearer asked to see or hear. */
+const DOWNLOAD_PRIORITY = 32;
 /** getChatHistory may first answer with only what is cached; it is asked again this often to fill a page. */
 const HISTORY_TRIES = 2;
 
@@ -104,6 +110,11 @@ export class TelegramClient {
   private errorText = "";
   private openChatId: number | null = null;
   private openMessages: TelegramMessage[] = [];
+  /** Messages quoted by replies that aren't loaded, and the ones already asked for (open chat only). */
+  private quoted = new Map<number, TelegramMessage>();
+  private quoteRequests = new Set<number>();
+  /** Chats asked for by id (see ensureChat). */
+  private chatRequests = new Set<number>();
   /** Sorted chat lists by kind ("all" for every chat), rebuilt after a change. */
   private listCache = new Map<string, TelegramChat[]>();
   /** Inside poll(): changes are announced once when it ends, not per update. */
@@ -230,6 +241,11 @@ export class TelegramClient {
     return list;
   }
 
+  /** A page of chats is on its way. */
+  get chatsLoadingNow(): boolean {
+    return this.chatsLoading;
+  }
+
   /** Whether every chat in the main list has been loaded. */
   get chatsComplete(): boolean {
     return this.allChatsLoaded;
@@ -270,6 +286,8 @@ export class TelegramClient {
     if (this.openChatId !== null && this.openChatId !== chatId) this.closeOpenChat();
     this.openChatId = chatId;
     this.openMessages = [];
+    this.quoted.clear();
+    this.quoteRequests.clear();
     this.historyComplete = false;
     this.historyLoading = false;
     this.changed();
@@ -318,9 +336,46 @@ export class TelegramClient {
     this.changed();
   }
 
+  /**
+   * A message of the open chat by id, for reply quotes: from what is loaded,
+   * else fetched once (the view repaints when it arrives).
+   */
+  messageById(messageId: number): TelegramMessage | null {
+    const loaded = this.openMessages.find((message) => message.id === messageId) ?? this.quoted.get(messageId);
+    if (loaded) return loaded;
+    const chatId = this.openChatId;
+    if (chatId === null || this.quoteRequests.has(messageId)) return null;
+    this.quoteRequests.add(messageId);
+    this.request({ "@type": "getMessage", chat_id: chatId, message_id: messageId })
+      .then((raw) => {
+        if (this.openChatId !== chatId) return;
+        this.quoted.set(messageId, this.toMessage(raw));
+        this.changed();
+      })
+      .catch(() => {});
+    return null;
+  }
+
+  /** Download a file (a photo, a voice message) and give its path on the phone. */
+  async downloadFile(fileId: number): Promise<string> {
+    const file = await this.request({ "@type": "downloadFile", file_id: fileId, priority: DOWNLOAD_PRIORITY, offset: 0, limit: 0, synchronous: true });
+    const path = file?.local?.path;
+    if (!file?.local?.is_downloading_completed || typeof path !== "string" || !path) throw new Error("Download failed");
+    return path;
+  }
+
   /** A chat by id. */
   chat(chatId: number): TelegramChat | undefined {
     return this.chats.get(chatId);
+  }
+
+  /** A chat by id, asking Telegram for it once if it isn't loaded (it arrives as an update). */
+  ensureChat(chatId: number): TelegramChat | undefined {
+    const chat = this.chats.get(chatId);
+    if (chat || this.authState !== "ready" || this.chatRequests.has(chatId)) return chat;
+    this.chatRequests.add(chatId);
+    this.request({ "@type": "getChat", chat_id: chatId }).catch(() => {});
+    return undefined;
   }
 
   /** Send text to the open chat, as a reply to `replyToId` when given. */
@@ -382,6 +437,8 @@ export class TelegramClient {
           this.applyLastMessage(chat, message.last_message);
           for (const position of message.positions ?? []) this.applyPosition(chat, position);
         });
+        // The open chat also gets its newest message this way, in case its updateNewMessage was missed.
+        if (message.chat_id === this.openChatId && message.last_message) this.handleNewMessage(message.last_message);
         return;
       case "updateChatReadInbox":
         this.patchChat(message.chat_id, (chat) => { chat.unread = Number(message.unread_count ?? 0); });
@@ -496,6 +553,9 @@ export class TelegramClient {
   private handleNewMessage(raw: any): void {
     if (!raw || raw.chat_id !== this.openChatId) return;
     if (this.openMessages.some((message) => message.id === raw.id)) return;
+    // Only newer than what is loaded (an older one comes with its page).
+    const newest = this.openMessages[this.openMessages.length - 1];
+    if (newest && raw.id < newest.id) return;
     this.openMessages = [...this.openMessages, this.toMessage(raw)].slice(-MAX_KEPT_MESSAGES);
     if (!raw.is_outgoing) this.markRead();
     this.changed();
@@ -532,6 +592,9 @@ export class TelegramClient {
       outgoing: Boolean(raw?.is_outgoing),
       text: messageContentText(raw?.content),
       date: Number(raw?.date ?? 0),
+      replyToId: replyToMessageId(raw),
+      photoFileId: photoFileId(raw?.content),
+      voiceFileId: voiceFileId(raw?.content),
     };
   }
 
@@ -549,6 +612,11 @@ export class TelegramClient {
   private setState(state: TelegramAuthState): void {
     if (state !== "error" && state !== this.authState) this.errorText = "";
     this.authState = state;
+    this.changed();
+  }
+
+  /** Announce a change made outside the client (a download finished), so views repaint. */
+  touch(): void {
     this.changed();
   }
 

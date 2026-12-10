@@ -1,6 +1,7 @@
 import { screenHeight, screenWidth } from "../../graphics/screen-size";
 import {
   appSwitcherPositionSetting,
+  bandHeightSetting,
   type AppSwitcherPosition,
   displayLayoutSetting,
   type DisplayLayout,
@@ -400,25 +401,38 @@ export function screenCenterInViewportX(): number {
 export const SHELL_OPAQUE_BLACK = 1;
 
 /**
- * Windows come in three heights. "min" covers the same 288px band the stock
- * firmware uses, leaving most of the field of view clear; "medium" is one
- * header (and footer) taller, so the content area between them is a full
- * 288px (the EvenHub app surface height); "max" uses the whole 480px screen
+ * Windows come in three heights. "min" is a band a little taller than the
+ * stock firmware's 288px, leaving much of the field of view clear; "medium"
+ * holds a full 288px content area (the EvenHub app surface height) between
+ * its header and footer; "max" uses the whole 480px screen
  * (terminal views), less a bottom switcher's rows. All include the header the
  * shell draws at the window's top edge (windowHeaderHeight) and any footer
  * at its bottom (windowFooterHeight).
  */
 export type WindowHeightMode = "min" | "medium" | "max";
 
-/** Total height (header + content) of a min-height window on a screen with room for it: the G2's stock band. */
-export const MIN_WINDOW_HEIGHT = 288;
+/**
+ * Total height (header + content) of a min-height ("Band") window on a
+ * screen with room for it, with "Band height" at Taller: more than the stock
+ * firmware's 288px band (STOCK_BAND_HEIGHT), short of the full 480px "Tall".
+ */
+export const TALLER_BAND_HEIGHT = 336;
+/** The stock firmware's band, which is also the EvenHub app surface's height. */
+export const STOCK_BAND_HEIGHT = 288;
+export const MIN_WINDOW_HEIGHT = STOCK_BAND_HEIGHT;
+
+/** The Band window's height (see bandHeightSetting): Taller, or the stock band. */
+function bandHeight(): number {
+  // `?.`: hosts without the setting (layout tests) get the stock band.
+  return bandHeightSetting?.get() === "taller" ? TALLER_BAND_HEIGHT : STOCK_BAND_HEIGHT;
+}
 
 /**
  * Total height of a min-height window here: the stock 288px band, or the
  * whole window area on a screen too short for it (the RayNeo iO's 220 rows).
  */
 export function minWindowHeight(appId?: string): number {
-  return Math.min(MIN_WINDOW_HEIGHT, windowAreaHeight(appId));
+  return Math.min(bandHeight(), windowAreaHeight(appId));
 }
 
 /**
@@ -435,7 +449,8 @@ export function windowBandHeight(mode: WindowHeightMode, appId?: string): number
     case "max":
       return windowAreaHeight(appId);
     case "medium":
-      return Math.min(windowAreaHeight(appId), minWindowHeight(appId) + windowHeaderHeight(appId) + windowFooterHeight(appId));
+      // The content area between header and footer is a full EvenHub surface.
+      return Math.min(windowAreaHeight(appId), Math.max(minWindowHeight(appId), STOCK_BAND_HEIGHT + windowHeaderHeight(appId) + windowFooterHeight(appId)));
     default:
       return minWindowHeight(appId);
   }

@@ -97,7 +97,7 @@ class AiChatLayer implements Layer {
     image.fillRect(left, footerTop, width, 1, 65);
     const state = this.draft.active ? this.draft.status : record.session?.status || this.draft.status;
     if (state) image.drawText(font, left, footerTop + 5, truncateText(font, state, width), 160);
-    const pending = wrapText(font, this.draft.text || (this.draft.active ? "Listening..." : "Hold to speak; release to send"), width);
+    const pending = wrapText(font, this.draft.text || (this.draft.active ? "Listening... tap to send" : "Tap to speak, tap again to send"), width);
     pending.slice(-2).forEach((text, i) => image.drawText(font, left, footerTop + step * (i + 1) + 5, text, 220));
     footer.forEach((text, i) => image.drawText(font, left + width - font.measureText(text), footerY + i * step, text, 120));
     return image;
@@ -110,6 +110,15 @@ class AiChatLayer implements Layer {
         const next = (this.firstLine ?? this.maxFirstLine) + 3;
         this.firstLine = next >= this.maxFirstLine ? null : next; return;
       }
+      case "click":
+        // Tap to talk (the Neural Band has no hold-and-release): a tap starts
+        // listening, the next one sends.
+        if (this.draft.active) { this.draft.release(); return; }
+        if (!this.conversations.current().session?.isTurnActive()) {
+          if (!shell.isAssistantAvailable()) { shell.showAlert(shell.assistantSetupHint()); return; }
+          void this.draft.start();
+        }
+        return;
       case "long-press":
         if (!this.conversations.current().session?.isTurnActive()) {
           if (!shell.isAssistantAvailable()) { shell.showAlert(shell.assistantSetupHint()); return; }

@@ -2,6 +2,7 @@ import { knownFolders } from "@nativescript/core";
 import { GrayImage, type UiFont } from "../../graphics/image";
 import { containsRtl, isRtlParagraph } from "../../graphics/rtl-text";
 import { truncateText, wrapText } from "../../graphics/textwrap";
+import { renderIcon, type IconName } from "../../graphics/icons";
 import { getDefaultLargeFont, getDefaultMediumFont, getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { isIndexDoubleTap } from "../../ui/band-gesture";
 import { EditTextSettingLayer, onAnySettingChanged, textSettingMenuItem, type ConfigSettingString } from "../../ui/dashboard-settings";
@@ -14,7 +15,11 @@ import { createInProcessWindow, type InProcessAppOptions, type InProcessWindow }
 import { shell } from "../../ui/shell/shell";
 import { WINDOW_MENU_LAYOUT } from "../../ui/window-menu";
 import { FACECLAW_VERSION } from "../../version";
+import { loadIconImage } from "../../native/icon-image";
+import { playAudioFile, readFileBytes, writeCacheFile, type AudioPlayback } from "../../native/audio-file-player";
 import { ChatView } from "./chat-view";
+import { favoriteChatIds, onFavoritesChanged, takeTelegramFavoritesRequest } from "./telegram-favorites";
+import { oggOpusToCaf } from "./ogg-opus";
 import { TelegramClient, type TelegramAuthState, type TelegramChat, type TelegramChatKind, type TelegramMessage } from "./telegram-client";
 import { nativeTdJson } from "./telegram-native";
 import {
@@ -32,9 +37,19 @@ export const TELEGRAM_SURFACE_ID = "window:telegram";
 const TEXT_VALUE = 230;
 const NAME_VALUE = 170;
 const HINT_VALUE = 110;
-/** A chat row: title line and last-message line, and the gap between rows. */
-const CHAT_ROW_LINES = 2;
+/** Space inside a chat row, and the gap between rows. */
+const CHAT_ROW_PAD = 4;
 const CHAT_ROW_GAP = 4;
+/** Pages of chats that load by themselves when a list opens; more after a tap on "Load more". */
+const AUTO_CHAT_PAGES = 2;
+/** The last row of a list that can grow: a tap loads another page. */
+const LOAD_MORE_ID = -1;
+const LOAD_MORE_ROW = { id: LOAD_MORE_ID, kind: "chat", title: "Load more chats", order: "0", lastText: "", lastSender: "", lastDate: 0, unread: 0 } as const;
+/** The first page's cards: corner radius, border, the icon, and the space inside. */
+const CARD_RADIUS = 10;
+const CARD_BORDER = 120;
+const KIND_ICON_SIZE = 32;
+const KIND_CARD_PAD = 16;
 /** Space between the unread count and the chat title. */
 const UNREAD_GAP = 8;
 /** Chats left below the selection when the next page starts loading. */
@@ -89,41 +104,54 @@ const SIGN_IN_TEXT: Partial<Record<TelegramAuthState, string>> = {
 };
 
 /** The first page: which list to open. */
-const KIND_ROWS: ReadonlyArray<{ kind: TelegramChatKind; label: string }> = [
-  { kind: "chat", label: "Chats" },
-  { kind: "group", label: "Groups" },
-  { kind: "channel", label: "Channels" },
+const KIND_ROWS: ReadonlyArray<{ kind: TelegramChatKind; label: string; icon: IconName }> = [
+  { kind: "chat", label: "Chats", icon: "message-circle" },
+  { kind: "group", label: "Groups", icon: "users" },
+  { kind: "channel", label: "Channels", icon: "megaphone" },
 ];
 
 class TelegramLayer implements Layer {
-  private view: "kinds" | "chats" | "chat" = "kinds";
+  private view: "kinds" | "chats" | "favorites" | "chat" = "kinds";
+  /** The list a chat was opened from, which back returns to. */
+  private listView: "chats" | "favorites" = "chats";
   private kind: TelegramChatKind = "chat";
-  private readonly kinds = new Menu<{ kind: TelegramChatKind; label: string }>({
+  /** Height of the page's content area at the last paint: the kinds cards share it. */
+  private pageHeight = 0;
+  private readonly kinds = new Menu<{ kind: TelegramChatKind; label: string; icon: IconName }>({
     items: KIND_ROWS,
     wrap: false,
     rowGap: CHAT_ROW_GAP,
-    highlight: { radius: 6 },
-    getHeight: () => lineStep(getDefaultMediumFont()) + KIND_ROW_PAD * 2 + CHAT_ROW_GAP,
-    draw: ({ image, item, x, y, width }) => this.drawKindRow(image, item.kind, item.label, x, y, width),
+    highlight: { radius: CARD_RADIUS },
+    getHeight: () => Math.max(lineStep(getDefaultLargeFont()) + 2 * KIND_ROW_PAD, Math.floor(this.pageHeight / KIND_ROWS.length)),
+    draw: ({ image, item, x, y, width, height }) => this.drawKindCard(image, item.label, item.icon, x, y, width, height),
     onSelect: (row) => {
       this.kind = row.kind;
       this.view = "chats";
+      this.autoPages = 0;
       this.list.setItems(this.client.chatList(row.kind) as TelegramChat[], 0);
     },
   });
+  /** Pages of chats loaded by themselves since this list opened (see AUTO_CHAT_PAGES). */
+  private autoPages = 0;
   private readonly chatView: ChatView;
   /** The message the next text answers (chosen with Reply). */
   private replyTo: TelegramMessage | null = null;
   /** The chat area's width at the last paint, for the options menu. */
   private chatWidth = 0;
   private sendError = "";
+  private voice: AudioPlayback | null = null;
   private readonly list = new Menu<TelegramChat>({
     wrap: false,
     rowGap: CHAT_ROW_GAP,
     highlight: { radius: 6 },
-    getHeight: () => CHAT_ROW_LINES * lineStep(getDefaultMediumFont()) + CHAT_ROW_GAP,
+    getHeight: () => lineStep(getDefaultLargeFont()) + lineStep(getDefaultMediumFont()) + 2 * CHAT_ROW_PAD + CHAT_ROW_GAP,
     draw: ({ image, item, x, y, width }) => this.drawChatRow(image, item, x, y, width),
-    onSelect: (chat) => this.openChat(chat),
+    onSelect: (chat) => {
+      if (chat.id === LOAD_MORE_ID) {
+        this.autoPages = 0;
+        this.client.loadMoreChats();
+      } else this.openChat(chat);
+    },
   });
 
   constructor(private readonly client: TelegramClient) {
@@ -148,6 +176,12 @@ class TelegramLayer implements Layer {
     const font = getDefaultMediumFont();
     const area = { x: padding.left, y: padding.top, width: width - padding.left - padding.right, height: height - padding.top - padding.bottom };
     const state = this.client.state;
+    // Opened from the home screen's Telegram card: start on the favourites.
+    if (takeTelegramFavoritesRequest()) {
+      if (this.view === "chat") this.client.closeOpenChat();
+      this.view = "favorites";
+      this.list.setItems([], 0);
+    }
     if (state !== "ready") {
       this.view = "kinds";
       let y = area.y;
@@ -165,41 +199,75 @@ class TelegramLayer implements Layer {
       return image;
     }
     const box = { x: area.x, y: 0, width: area.width, height, padTop: padding.top, padBottom: padding.bottom };
+    this.pageHeight = area.height - (KIND_ROWS.length - 1) * CHAT_ROW_GAP;
     if (this.view === "kinds") {
       this.kinds.paint(image, box, ctx.stack.isFocused());
       return image;
     }
-    this.view = "chats";
-    const chats = this.client.chatList(this.kind);
-    // Load the next page of chats once the selection nears the end of what's loaded.
-    if (chats.length - (this.list.selectedIndex ?? 0) <= CHAT_PRELOAD_ROWS) this.client.loadMoreChats();
-    if (!chats.length) {
-      image.drawText(font, area.x, area.y, this.client.chatsComplete ? "Nothing here" : "Loading chats...", HINT_VALUE);
+    if (this.view === "favorites") {
+      const favorites = favoriteChatIds()
+        .map((id) => this.client.ensureChat(id))
+        .filter((chat): chat is TelegramChat => chat !== undefined);
+      if (!favorites.length) {
+        const text = favoriteChatIds().length ? "Loading..." : "No favourites yet: choose them on the phone, Settings > Telegram favourites.";
+        let y = area.y;
+        for (const line of wrapText(getDefaultLargeFont(), text, area.width)) {
+          image.drawText(getDefaultLargeFont(), area.x, y, line, HINT_VALUE);
+          y += lineStep(getDefaultLargeFont());
+        }
+        return image;
+      }
+      this.list.setItems(favorites, this.list.selectedIndex ?? 0);
+      this.list.paint(image, box, ctx.stack.isFocused());
       return image;
     }
-    this.list.setItems(chats as TelegramChat[], this.list.selectedIndex ?? 0);
+    this.view = "chats";
+    const chats = this.client.chatList(this.kind);
+    // Pages load by themselves only near the end and only a few times (all
+    // kinds share one list, so a rare kind could otherwise pull in every
+    // chat); after that the last row asks first.
+    const nearEnd = chats.length - (this.list.selectedIndex ?? 0) <= CHAT_PRELOAD_ROWS;
+    if (nearEnd && !this.client.chatsComplete && this.autoPages < AUTO_CHAT_PAGES && !this.client.chatsLoadingNow) {
+      this.autoPages++;
+      this.client.loadMoreChats();
+    }
+    const canAsk = !this.client.chatsComplete && this.autoPages >= AUTO_CHAT_PAGES;
+    if (!chats.length && !canAsk) {
+      image.drawText(getDefaultLargeFont(), area.x, area.y, this.client.chatsComplete ? "Nothing here" : "Loading...", HINT_VALUE);
+      return image;
+    }
+    const rows = canAsk ? [...chats, LOAD_MORE_ROW] : chats;
+    this.list.setItems(rows as TelegramChat[], this.list.selectedIndex ?? 0);
     this.list.paint(image, box, ctx.stack.isFocused());
     return image;
   }
 
-  private drawKindRow(image: GrayImage, kind: TelegramChatKind, label: string, x: number, y: number, width: number): void {
-    const font = getDefaultMediumFont();
-    const unread = this.client.chatList(kind).reduce((sum, chat) => sum + chat.unread, 0);
-    image.drawText(font, x, y + KIND_ROW_PAD, label, TEXT_VALUE);
-    if (unread > 0) {
-      const count = String(unread);
-      image.drawText(font, x + width - font.measureText(count), y + KIND_ROW_PAD, count, NAME_VALUE);
-    }
+  /** A big card on the first page: icon and name. */
+  private drawKindCard(image: GrayImage, label: string, icon: IconName, x: number, y: number, width: number, height: number): void {
+    const font = getDefaultLargeFont();
+    image.drawRoundedRect(x, y, width, height - CHAT_ROW_GAP, CARD_BORDER, CARD_RADIUS);
+    const middle = y + Math.round((height - CHAT_ROW_GAP) / 2);
+    const glyph = renderIcon(icon, KIND_ICON_SIZE);
+    const left = x + KIND_CARD_PAD;
+    if (glyph) image.drawImage(glyph, left, middle - Math.round(KIND_ICON_SIZE / 2));
+    image.drawText(font, left + KIND_ICON_SIZE + KIND_CARD_PAD, middle - Math.round(font.lineHeight / 2), label, TEXT_VALUE);
   }
 
+  /** A chat: its name (large) with the unread count, and its last message. */
   private drawChatRow(image: GrayImage, chat: TelegramChat, x: number, y: number, width: number): void {
-    const font = getDefaultMediumFont();
+    const large = getDefaultLargeFont();
+    const medium = getDefaultMediumFont();
+    const top = y + CHAT_ROW_PAD;
+    if (chat.id === LOAD_MORE_ID) {
+      image.drawText(large, x + CHAT_ROW_PAD, top, chat.title, HINT_VALUE);
+      return;
+    }
     const unread = chat.unread > 0 ? String(chat.unread) : "";
-    const unreadWidth = unread ? font.measureText(unread) + UNREAD_GAP : 0;
-    drawLine(image, font, x, y, width - unreadWidth, chat.title || "(no title)", TEXT_VALUE);
-    if (unread) image.drawText(font, x + width - font.measureText(unread), y, unread, TEXT_VALUE);
-    const preview = chat.lastSender && chat.lastSender !== chat.title ? `${chat.lastSender}: ${chat.lastText}` : chat.lastText;
-    drawLine(image, font, x, y + lineStep(font), width, preview.replace(/\s+/g, " "), HINT_VALUE);
+    const unreadWidth = unread ? large.measureText(unread) + UNREAD_GAP : 0;
+    drawLine(image, large, x + CHAT_ROW_PAD, top, width - 2 * CHAT_ROW_PAD - unreadWidth, chat.title || "(no title)", TEXT_VALUE);
+    if (unread) image.drawText(large, x + width - CHAT_ROW_PAD - large.measureText(unread), top, unread, TEXT_VALUE);
+    const preview = chat.lastSender && chat.lastSender !== chat.title && chat.kind === "group" ? `${chat.lastSender}: ${chat.lastText}` : chat.lastText;
+    drawLine(image, medium, x + CHAT_ROW_PAD, top + lineStep(large), width - 2 * CHAT_ROW_PAD, preview.replace(/\s+/g, " "), HINT_VALUE);
   }
 
   private paintChat(image: GrayImage, ctx: LayerContext, area: { x: number; y: number; width: number; height: number }): void {
@@ -224,13 +292,42 @@ class TelegramLayer implements Layer {
     }, 0);
   }
 
+  /** Play a voice message on the phone (headphones when connected), or stop the one playing. */
+  private toggleVoice(fileId: number): void {
+    if (this.voice?.playing) {
+      this.voice.stop();
+      this.voice = null;
+      return;
+    }
+    this.sendError = "Loading voice message...";
+    this.client.downloadFile(fileId)
+      .then((path) => {
+        const bytes = readFileBytes(path);
+        const caf = bytes ? oggOpusToCaf(bytes) : null;
+        const playable = caf ? writeCacheFile(`voice-${fileId}.caf`, caf) : path;
+        this.voice = playable ? playAudioFile(playable, () => { this.voice = null; this.client.touch(); }) : null;
+        this.sendError = this.voice ? "" : "Can't play this voice message";
+      })
+      .catch((error) => { this.sendError = `Voice message: ${String((error as Error)?.message ?? error)}`; })
+      .finally(() => this.client.touch());
+  }
+
   private openMessageOptions(ctx: LayerContext): void {
     const message = this.chatView.selected();
     if (!message) return;
-    const items: MenuItem[] = [
+    const items: MenuItem[] = [];
+    if (message.photoFileId !== null) {
+      const fileId = message.photoFileId;
+      items.push({ label: "View photo", onSelect: (menu) => { menu.stack.pop(); menu.stack.push(new PhotoLayer(this.client, fileId)); } });
+    }
+    if (message.voiceFileId !== null) {
+      const fileId = message.voiceFileId;
+      items.push({ label: this.voice?.playing ? "Stop playing" : "Play voice message", onSelect: (menu) => { menu.stack.pop(); this.toggleVoice(fileId); } });
+    }
+    items.push(
       { label: "Reply", onSelect: (menu) => { menu.stack.pop(); this.write(message); } },
       { label: "Reply by voice", onSelect: (menu) => { menu.stack.pop(); this.write(message, true); } },
-    ];
+    );
     if (this.chatView.selectedIsTruncated(this.chatWidth)) {
       items.push({ label: "Read full message", onSelect: (menu) => { menu.stack.pop(); menu.stack.push(new FullMessageLayer(message)); } });
     }
@@ -247,9 +344,13 @@ class TelegramLayer implements Layer {
       }
       if (this.view === "chat") {
         this.replyTo = null;
-        this.view = "chats";
+        this.view = this.listView;
         this.client.closeOpenChat();
         ctx.actions.requestRender();
+      } else if (this.view === "favorites") {
+        // The favourites were opened from the home screen: back goes there.
+        this.view = "kinds";
+        if (!shell.goHome()) shell.yieldFocusToSidebar();
       } else if (this.view === "chats" && this.client.state === "ready") {
         this.view = "kinds";
         ctx.actions.requestRender();
@@ -274,6 +375,7 @@ class TelegramLayer implements Layer {
   }
 
   private openChat(chat: TelegramChat): void {
+    this.listView = this.view === "favorites" ? "favorites" : "chats";
     this.view = "chat";
     this.replyTo = null;
     this.chatView.reset();
@@ -307,6 +409,44 @@ class TelegramLayer implements Layer {
         return;
       default:
         return;
+    }
+  }
+}
+
+/** A photo from a message, fitted to the display; back closes it. */
+class PhotoLayer implements Layer {
+  private image: GrayImage | null = null;
+  private status = "Loading photo...";
+  private requested = false;
+
+  constructor(private readonly client: TelegramClient, private readonly fileId: number) {}
+
+  paint(ctx: LayerContext): GrayImage {
+    const { width, height } = ctx.stack.getBaseSize();
+    if (!this.requested) {
+      this.requested = true;
+      this.client.downloadFile(this.fileId)
+        .then((path) => {
+          this.image = loadIconImage(path, width, height);
+          if (!this.image) this.status = "Can't show this photo";
+        })
+        .catch((error) => { this.status = String((error as Error)?.message ?? error); })
+        .finally(() => ctx.actions.requestRender());
+    }
+    const frame = new GrayImage(width, height, 0);
+    if (this.image) {
+      frame.drawImage(this.image, Math.round((width - this.image.width) / 2), Math.round((height - this.image.height) / 2));
+    } else {
+      const font = getDefaultLargeFont();
+      frame.drawText(font, Math.round((width - font.measureText(this.status)) / 2), Math.round((height - font.lineHeight) / 2), this.status, HINT_VALUE);
+    }
+    return frame;
+  }
+
+  handleInput(event: InputEvent, ctx: LayerContext): void {
+    if (event.type === "double-click" || event.type === "click") {
+      ctx.stack.pop();
+      ctx.actions.requestRender();
     }
   }
 }
@@ -388,7 +528,13 @@ export function createTelegramAppWindow(options: InProcessAppOptions): InProcess
       options.onClosed();
     },
   });
-  const unsubscribe = client.onChange(app.requestRender);
+  // A new message, read state or chat order repaints the window.
+  const offChange = client.onChange(() => app.requestRender());
+  const offFavorites = onFavoritesChanged(() => app.requestRender());
+  const unsubscribe = (): void => {
+    offChange();
+    offFavorites();
+  };
   client.start();
   return app;
 }

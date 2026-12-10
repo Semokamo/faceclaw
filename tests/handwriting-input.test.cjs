@@ -79,7 +79,8 @@ function fixture({ startProblem = null, defaultTargetIndex = 1, saved = { farsi:
   };
   const status = () => { painted.length = 0; layer.paint({}, () => ({})); return painted[0]; };
   const writeLetters = (word) => { for (const ch of word) listener.symbol(ch.charCodeAt(0) - 97, ch, null); };
-  return { layer, log, sent, input, status, savedPreferences, writeLetters,
+  const writeSymbol = (index, symbol) => listener.symbol(index, symbol, null);
+  return { layer, log, sent, input, status, savedPreferences, writeLetters, writeSymbol,
     write: (text) => listener.text(text), phase: (p, m) => listener.phase(p, m) };
 }
 
@@ -143,20 +144,22 @@ test('tap switches English and Finglish, index double tap switches autocorrect; 
   assert.equal(h.status().title, 'Handwriting', 'index double tap is not back');
 });
 
-test('written letters become words: Finglish turns into Persian, swipe up undoes it', () => {
+test('written letters become words: Finglish turns into Persian, swipe up undoes it; swipes move the caret', () => {
   const h = fixture({ saved: { farsi: true, autocorrect: true } });
   h.writeLetters('salam');
   assert.equal(h.status().text, 'salam');
-  h.input('swipe-right');
+  h.writeSymbol(96, '▁');
   assert.equal(h.status().text, 'سلام ');
   assert.match(h.status().hint, /salam/);
   h.input('swipe-up');
   assert.equal(h.status().text, 'salam ');
   h.input('swipe-left');
   h.input('swipe-left');
-  assert.equal(h.status().text, 'sala');
+  assert.equal(h.status().text, 'sala|m ', 'swipes move the caret, they do not erase');
+  h.writeSymbol(94, '⌫');
+  assert.equal(h.status().text, 'sal|m ');
   h.input('swipe-down');
-  assert.ok(h.status().text.endsWith('\n'));
+  assert.ok(h.status().text.includes('\n'));
 });
 
 test('a source that cannot start says why', () => {

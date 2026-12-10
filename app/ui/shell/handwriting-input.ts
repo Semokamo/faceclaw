@@ -60,6 +60,8 @@ export type HandwritingInputLayerOptions = {
   preferences?: HandwritingPreferences;
 };
 
+/** Drawn where the next letter goes, while that is inside the text. */
+const CARET_MARK = "|";
 /** How long a toggle's confirmation replaces the status line. */
 const FLASH_MS = 1_800;
 const NO_WORD_LISTS: WordLists = { english: () => null, persian: () => null };
@@ -68,7 +70,7 @@ const NO_WORD_LISTS: WordLists = { english: () => null, persian: () => null };
  * The voice dialog's handwritten twin. The band writes with the index finger
  * and swipes with the thumb, so while writing:
  *
- *   swipe left    erase        swipe right   space
+ *   swipe left/right   move where the next letter goes (draw ← to erase)
  *   swipe down    new line     swipe up      undo the last autocorrect
  *   index tap     English / فارسی (Finglish: Persian written in Latin letters)
  *   index double  autocorrect on / off
@@ -157,7 +159,15 @@ export class HandwritingInputLayer implements Layer {
 
   /** What the writer has chosen, for the status line. */
   private modeLine(): string {
-    return `${this.composer.farsi ? "فارسی (Finglish)" : "English"} · Autocorrect ${this.composer.autocorrect ? "on" : "off"}`;
+    return `${this.composer.farsi ? "فارسی" : "English"} · Autocorrect ${this.composer.autocorrect ? "on" : "off"}`;
+  }
+
+  /** The text, with a caret mark where the next letter goes when that isn't the end. */
+  private textWithCaret(): string {
+    if (!this.usingSymbols) return this.text;
+    const { index, atEnd } = this.composer.caret;
+    const text = this.text;
+    return atEnd ? text : `${text.slice(0, index)}${CARET_MARK}${text.slice(index)}`;
   }
 
   private hint(): string {
@@ -180,7 +190,7 @@ export class HandwritingInputLayer implements Layer {
       title: "Handwriting",
       status,
       statusValue: flash ? 255 : this.phase === "stopped" ? 200 : undefined,
-      text: this.text || (this.phase === "ready" ? "(write letters in the air or on a surface)" : ""),
+      text: this.textWithCaret() || (this.phase === "ready" ? "(write letters in the air or on a surface)" : ""),
       menu: null,
       hint: this.hint(),
     });
@@ -192,11 +202,14 @@ export class HandwritingInputLayer implements Layer {
     if (this.mode === "send") return this.handleSendInput(event);
     switch (event.type) {
       case "swipe-left":
-        this.edit(() => this.composer.backspace(), () => dropLastCharacter(this.rawText));
+      case "swipe-right": {
+        const direction = event.type === "swipe-left" ? -1 : 1;
+        // Move where the next letter goes; erasing is drawn (the band's backspace stroke).
+        if (this.usingSymbols) this.composer.moveCaret(direction);
+        else if (direction < 0) this.rawText = dropLastCharacter(this.rawText);
+        this.afterEdit();
         return;
-      case "swipe-right":
-        this.edit(() => this.composer.space(), () => (this.rawText && !this.rawText.endsWith(" ") ? `${this.rawText} ` : this.rawText));
-        return;
+      }
       case "swipe-down":
         this.edit(() => this.composer.newLine(), () => `${this.rawText}\n`);
         return;
@@ -206,7 +219,7 @@ export class HandwritingInputLayer implements Layer {
       case "click":
         this.composer.farsi = !this.composer.farsi;
         this.savePreferences();
-        this.showFlash(this.composer.farsi ? "فارسی: write Persian in Latin letters" : "English");
+        this.showFlash(this.composer.farsi ? "فارسی · Finglish: salam → سلام" : "English");
         return;
       case "double-click":
         if (isIndexDoubleTap(event)) {

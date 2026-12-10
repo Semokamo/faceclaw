@@ -1,23 +1,31 @@
-import { type GrayImage, type UiFont } from "../../../graphics/image";
+import { type GrayImage } from "../../../graphics/image";
+import { renderIcon, type IconName } from "../../../graphics/icons";
 import { truncateText } from "../../../graphics/textwrap";
 import { hasCalendarPermission } from "../../../native/calendar-permissions";
 import { getCalendarReadState, onCalendarChanged, readUpcomingEvents, type CalendarEvent } from "../../../native/calendar";
 import { lineStep } from "../../../ui/metrics";
-import { dayHeaderLabel, eventTimeLabel, formatEventTime } from "../../calendar/calendar";
-import { endTimeLabel, listingDayMs, spanLabel, spansDays } from "../../calendar/event-days";
+import { formatEventTime } from "../../calendar/calendar";
+import { endTimeLabel, spanLabel, spansDays } from "../../calendar/event-days";
 import { glanceFont } from "../glance-font";
 import { type GlanceWidget } from "../widget";
 
 const PAD = 8;
+/** Between an icon and its text, rows of one event, and events. */
+const ICON_GAP = 8;
+const ROW_GAP = 2;
+const BLOCK_GAP = 10;
+const TITLE_VALUE = 235;
+const DETAIL_VALUE = 190;
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 /** A row fits while its glyph line clears this margin above the bottom edge. */
 const BOTTOM_MARGIN = 2;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 
 /**
- * What is next on the calendar: the current or next event large, with how
- * far off it is (or when it ends), then the following events grouped under
- * day headers, as many as fit. Reads the same cached provider query as the
+ * What is next on the calendar, one block per event: its title, place and
+ * time, each behind an icon, as many as fit.
+ * Reads the same cached provider query as the
  * Calendar app; a minute tick keeps the countdown honest and lets the
  * 30-second cache refresh on its own.
  */
@@ -42,7 +50,6 @@ export class CalendarWidget implements GlanceWidget {
     const small = glanceFont.small();
     const medium = glanceFont.medium();
     const step = lineStep(small);
-    const textWidth = image.width - 2 * PAD;
 
     if (!hasCalendarPermission()) {
       image.drawText(small, PAD, PAD, "Calendar", 150);
@@ -62,89 +69,41 @@ export class CalendarWidget implements GlanceWidget {
       return;
     }
 
-    // Headline: the current or next event, with its day when it is not today.
-    const next = events[0]!;
+    // Each event as a block: title, place (when there is one) and time, each
+    // behind its icon, as many blocks as fit.
+    const iconSize = medium.lineHeight;
+    const rowStep = lineStep(medium) + ROW_GAP;
+    const labelX = PAD + iconSize + ICON_GAP;
+    const labelWidth = image.width - labelX - PAD;
     let y = PAD;
-    const headline = truncateText(medium, next.title || "(untitled)", textWidth);
-    image.drawText(medium, PAD, y, headline, 230);
-    y += medium.lineHeight + 2;
-    image.drawText(small, PAD, y, truncateText(small, headlineDetail(next, nowMs), textWidth), 170);
-    y += step + 6;
-
-    // The rest, grouped by day. A day header only where the day changes from
-    // the previous listed event (the headline's day included). An event still
-    // going since an earlier day counts as today's, as in the Calendar app.
-    let previousDayKey = dayKeyOf(listingDayMs(next, nowMs));
-    for (let index = 1; index < events.length; index++) {
-      const event = events[index]!;
-      const listedMs = listingDayMs(event, nowMs);
-      const dayKey = dayKeyOf(listedMs);
-      const needsHeader = dayKey !== previousDayKey;
-      // The header and its row are placed a step apart; the row only needs
-      // its line height to fit above the bottom margin.
-      if (y + (needsHeader ? step : 0) + small.lineHeight > image.height - BOTTOM_MARGIN) break;
-      if (needsHeader) {
-        image.drawText(small, PAD, y, truncateText(small, dayHeaderLabel(listedMs), textWidth), 120);
-        y += step;
-        previousDayKey = dayKey;
+    for (const event of events) {
+      const rows: Array<{ icon: IconName; text: string; value: number }> = [
+        { icon: "calendar", text: event.title || "(untitled)", value: TITLE_VALUE },
+      ];
+      if (event.location.trim()) rows.push({ icon: "map-pin", text: event.location.replace(/\s+/g, " "), value: DETAIL_VALUE });
+      rows.push({ icon: "clock", text: blockTime(event, nowMs), value: DETAIL_VALUE });
+      // The title must fit with at least one more row, else stop.
+      if (y + 2 * rowStep > image.height - BOTTOM_MARGIN + ROW_GAP) break;
+      for (const row of rows) {
+        if (y + medium.lineHeight > image.height - BOTTOM_MARGIN) break;
+        const glyph = renderIcon(row.icon, iconSize);
+        if (glyph) image.drawImage(glyph, PAD, y);
+        image.drawText(medium, labelX, y, truncateText(medium, row.text, labelWidth), row.value);
+        y += rowStep;
       }
-      drawEventLine(image, small, PAD, y, textWidth, event, nowMs, 190);
-      y += step;
+      y += BLOCK_GAP;
     }
   }
 }
 
-/**
- * "Now, ends 14:30", "In 25 min", "Tomorrow 09:00", "All day"... for the
- * headline. An event covering several days names its span or the day it ends,
- * so one that began days ago doesn't read as that day's.
- */
-function headlineDetail(event: CalendarEvent, nowMs: number): string {
+/** "10:00 - 10:30", "Now - 10:30", "Tmr 14:00 - 14:30", "Mon 9:00 - 10:00", "All day". */
+function blockTime(event: CalendarEvent, nowMs: number): string {
   const dayDelta = dayDeltaFromToday(event.startMs);
-  const multiDay = spansDays(event);
-  const when = event.allDay
-    ? (multiDay ? spanLabel(event) : "All day")
-    : `${formatEventTime(event.startMs)} - ${endTimeLabel(event, event.startMs, formatEventTime)}`;
-  if (event.startMs <= nowMs) {
-    if (event.allDay) return multiDay ? `All day, ${spanLabel(event)}` : "All day today";
-    return `Now, ends ${endTimeLabel(event, nowMs, formatEventTime)}`;
-  }
-  const untilMs = event.startMs - nowMs;
-  if (dayDelta === 0 && untilMs < 12 * HOUR_MS) {
-    return `In ${formatDuration(untilMs)}, ${when}`;
-  }
-  const day = dayDelta === 0 ? "Today" : dayDelta === 1 ? "Tomorrow" : dayHeaderLabel(event.startMs);
-  return `${day}, ${when}`;
-}
-
-function drawEventLine(
-  image: GrayImage,
-  font: UiFont,
-  x: number,
-  y: number,
-  width: number,
-  event: CalendarEvent,
-  nowMs: number,
-  value: number,
-): void {
-  const time = eventTimeLabel(event, nowMs);
-  const timeWidth = font.measureText(time);
-  image.drawText(font, x, y, time, value - 50);
-  const titleX = x + timeWidth + 8;
-  image.drawText(font, titleX, y, truncateText(font, event.title || "(untitled)", Math.max(0, x + width - titleX)), value);
-}
-
-function formatDuration(ms: number): string {
-  const minutes = Math.max(1, Math.round(ms / MINUTE_MS));
-  if (minutes < 60) return `${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return rest ? `${hours} h ${rest} min` : `${hours} h`;
-}
-
-function dayKeyOf(timestampMs: number): string {
-  const date = new Date(timestampMs);
-  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+  const day = dayDelta <= 0 ? "" : dayDelta === 1 ? "Tmr " : `${WEEKDAYS[new Date(event.startMs).getDay()]} `;
+  if (event.allDay) return spansDays(event) ? spanLabel(event) : `${day}All day`.trim();
+  const end = endTimeLabel(event, Math.max(nowMs, event.startMs), formatEventTime);
+  if (event.startMs <= nowMs) return `Now - ${end}`;
+  return `${day}${formatEventTime(event.startMs)} - ${end}`;
 }
 
 function dayDeltaFromToday(timestampMs: number): number {
