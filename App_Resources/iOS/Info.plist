@@ -49,6 +49,11 @@
   <dict>
     <key>NSAllowsLocalNetworking</key>
     <true/>
+    <!-- Servers the user types in (AI server, Whisper server, terminals) are often plain
+         http on a Tailscale or LAN address, which local networking doesn't cover (100.x).
+         https sites keep full certificate validation. -->
+    <key>NSAllowsArbitraryLoads</key>
+    <true/>
     <!-- iOS 17+ needs an explicit exception for the configured g2mirror IP.
          This permits its ws:// endpoint; TLS certificate validation stays on. -->
     <key>NSExceptionDomains</key>

@@ -63,8 +63,12 @@ export function aiServerLine(): string {
   return `${url.replace(/^https?:\/\//, '')}${uses.length ? ` · ${uses.join(' · ')}` : ' · not in use'}`;
 }
 
-/** The model ids the server lists (GET /models); empty when it can't be read. */
+/** Why the last model list came back empty ("" when it was read). */
+let listError = "";
+
+/** The model ids the server lists (GET /models); empty when it can't be read (see listError). */
 async function listModels(): Promise<string[]> {
+  listError = "";
   const url = serverUrl();
   if (!url) return [];
   const key = serverKey();
@@ -75,11 +79,15 @@ async function listModels(): Promise<string[]> {
       headers: key ? { Authorization: `Bearer ${key}` } : {},
       signal: controller.signal,
     });
-    if (!response.ok) return [];
+    if (!response.ok) {
+      listError = `The server answered ${response.status}.`;
+      return [];
+    }
     const body = await response.json();
     const data: unknown[] = Array.isArray(body?.data) ? body.data : Array.isArray(body?.models) ? body.models : [];
     return data.map((model: any) => String(model?.id ?? model?.name ?? '')).filter(Boolean).sort((a, b) => a.localeCompare(b));
-  } catch {
+  } catch (error) {
+    listError = controller.signal.aborted ? "The server didn't answer." : `Couldn't reach the server: ${String((error as Error)?.message ?? error)}`;
     return [];
   } finally {
     clearTimeout(timer);
@@ -90,7 +98,9 @@ async function listModels(): Promise<string[]> {
 async function pickModel(title: string, current: string, allowDefault: boolean): Promise<string | null> {
   const models = await listModels();
   const actions = [...models, ...(allowDefault ? [NO_MODEL] : []), TYPE_MODEL];
-  const message = models.length ? `Now: ${current || NO_MODEL}` : `The server didn't list its models. Now: ${current || NO_MODEL}`;
+  const message = models.length
+    ? `Now: ${current || NO_MODEL}`
+    : `${listError || "The server listed no models."} Now: ${current || NO_MODEL}`;
   const picked = await Dialogs.action({ title, message, cancelButtonText: 'Back', actions });
   if (picked === NO_MODEL) return '';
   if (picked === TYPE_MODEL) {
