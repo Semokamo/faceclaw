@@ -27,6 +27,7 @@ use crate::identity::{EnrollmentIdentity, trust_digest};
 use crate::handwriting::{Decoder, PAUSE, SYMBOLS, Written, scores, symbol};
 use crate::ota::{OtaItemProgress, OtaJob, OtaPlan, OtaStatus};
 use crate::proto::{ProtoFields, field_bytes, field_int};
+use crate::settings_read::{SETTINGS_CHANNEL, SettingsReader};
 
 const STREAM_FIELDS: [u32; 3] = [3, 6, 8];
 /// The request id of [`BandSession::request_active`], apart from the counted ones.
@@ -267,6 +268,26 @@ pub struct BandSession {
     ota_quiet: bool,
     /// Debug: the band's own handwriting ([`BandSession::set_band_handwriting`]), and what it sent.
     band_handwriting: Option<BandHandwriting>,
+    /// Gyro and orientation wanted ([`BandSession::set_motion`]); off, the band streams gestures only.
+    motion: bool,
+    /// The read-only settings pass ([`BandSession::read_settings`]).
+    settings: SettingsReader,
+    /// The settings channel's service was opened (its first request carries `SERVICE_OPEN`).
+    settings_opened: bool,
+    /// What the band sent, by kind, for the power log ([`BandSession::traffic`]).
+    traffic: Traffic,
+}
+
+/// Frames and payload bytes the band sent since the link opened, by kind.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Traffic {
+    pub gesture: (usize, usize),
+    pub gyro: (usize, usize),
+    pub orientation: (usize, usize),
+    pub inference: (usize, usize),
+    pub emg: (usize, usize),
+    pub reply: (usize, usize),
+    pub other: (usize, usize),
 }
 
 /// What the band's handwriting mode has sent so far.
@@ -361,6 +382,10 @@ impl BandSession {
             ota_items: Vec::new(),
             ota_quiet: false,
             band_handwriting: None,
+            motion: true,
+            settings: SettingsReader::default(),
+            settings_opened: false,
+            traffic: Traffic::default(),
         }
     }
 
@@ -426,6 +451,57 @@ impl BandSession {
     pub fn authenticated_packets(&self) -> usize {
         self.authenticated_packets
     }
+    /// What the band sent so far, by kind.
+    pub fn traffic(&self) -> Traffic {
+        self.traffic
+    }
+
+    /// Whether gyro and orientation are subscribed now.
+    pub fn motion_streaming(&self) -> bool {
+        !self.motion_off()
+    }
+
+    fn motion_off(&self) -> bool {
+        self.ota_quiet || !self.motion
+    }
+
+    /// Gyro and orientation on or off; gestures stay. Nothing on the band uses them by itself:
+    /// they feed only a host's pinch dial or air mouse, and on cost the radio ~190 samples a
+    /// second. The bytes to write (none before the subscription, which then follows this).
+    pub fn set_motion(&mut self, on: bool) -> Result<Vec<u8>> {
+        if self.motion == on {
+            return Ok(Vec::new());
+        }
+        self.motion = on;
+        if !self.streams_enabled || self.stopping || self.raw_request.is_some() {
+            return Ok(Vec::new());
+        }
+        self.stream_request(3, Some(true))
+    }
+
+    /// Start a read-only pass over the band's power settings ([`SettingsReader`]); its requests
+    /// go out with [`Self::flush_settings`] and its findings come from [`Self::take_settings_lines`].
+    pub fn read_settings(&mut self) {
+        self.settings.start();
+    }
+
+    /// The settings pass's next request, if one is due.
+    pub fn flush_settings(&mut self, time: f64) -> Result<Vec<u8>> {
+        if !self.streams_enabled || self.stopping || !self.settings.running() {
+            return Ok(Vec::new());
+        }
+        let Some(body) = self.settings.next(time) else {
+            return Ok(Vec::new());
+        };
+        let words: &[u32] = if std::mem::replace(&mut self.settings_opened, true) { &[] } else { &SERVICE_OPEN };
+        let frame = encode_frame(SETTINGS_CHANNEL, words, &body)?;
+        self.encrypt(&frame)
+    }
+
+    pub fn take_settings_lines(&mut self) -> Vec<String> {
+        self.settings.take_lines()
+    }
+
     pub fn motion_messages(&self) -> usize {
         self.motion_messages
     }
@@ -1483,7 +1559,7 @@ impl BandSession {
             selected.insert(0, 2);
         }
         selected.extend(&self.probe);
-        let quiet = self.ota_quiet;
+        let quiet = self.motion_off();
         let inference = self.band_handwriting.as_ref().map(|h| h.on);
         let control: Vec<u8> = match enabled {
             Some(on) => selected
@@ -1529,6 +1605,17 @@ impl BandSession {
         let Some(&kind) = self.channel_types.get(&frame.channel) else {
             return Ok(Vec::new());
         };
+        let counter = match kind {
+            GESTURE => &mut self.traffic.gesture,
+            GYRO => &mut self.traffic.gyro,
+            ORIENTATION => &mut self.traffic.orientation,
+            RAW_INFERENCE => &mut self.traffic.inference,
+            RAW_EMG => &mut self.traffic.emg,
+            RPC_RESPONSE => &mut self.traffic.reply,
+            _ => &mut self.traffic.other,
+        };
+        counter.0 += 1;
+        counter.1 += frame.payload.len();
         if self.ceremony.is_some() && self.setup_stage == SetupStage::Ceremony && !self.stopping {
             return self.receive_ceremony(frame, outgoing);
         }
@@ -1576,6 +1663,10 @@ impl BandSession {
             return Ok(Vec::new());
         }
         if kind == SERVICE_REJECTED && !self.stopping {
+            if frame.channel & 0xff == SETTINGS_CHANNEL & 0xff && self.settings.running() {
+                self.settings.reject();
+                return Ok(Vec::new());
+            }
             if route(frame.channel) == 3 && self.setup_stage == SetupStage::DeviceInfo {
                 return Err(perr("The band rejected gesture setup. Try reconnecting."));
             }
@@ -1629,6 +1720,9 @@ impl BandSession {
                     handwriting.pending.append(&mut handwriting.decoder.finished);
                 }
             }
+            return Ok(Vec::new());
+        }
+        if self.setup_stage == SetupStage::Input && self.settings.receive(frame.channel, &frame.payload) {
             return Ok(Vec::new());
         }
         if ![RPC_RESPONSE, RAW_EMG, GESTURE, GYRO, ORIENTATION].contains(&kind) {
@@ -1775,7 +1869,7 @@ impl BandSession {
                         self.probe_flags = Some(shown);
                     }
                 }
-                let wanted: &[u32] = if self.ota_quiet { &STREAM_FIELDS[..1] } else { &STREAM_FIELDS };
+                let wanted: &[u32] = if self.motion_off() { &STREAM_FIELDS[..1] } else { &STREAM_FIELDS };
                 self.streams_enabled = all_set(&flags, wanted, 1)?;
                 if !self.streams_enabled {
                     return Err(perr("The band input subscription stopped"));

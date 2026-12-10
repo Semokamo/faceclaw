@@ -21,15 +21,25 @@ use band_core::gestures::{GestureRouter, Recognized, Swipe, Tap};
 use band_core::handwriting::symbol;
 use band_core::identity::EnrollmentIdentity;
 use band_core::proto::field_int;
-use band_core::session::BandSession;
+use band_core::session::{BandSession, Traffic};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
 const STARTUP_TIMEOUT: f64 = 30.0;
-const BATTERY_EVERY: f64 = 5.0;
+/// Battery query period: each query wakes the band's radio. A minute is plenty for a level
+/// that moves a percent in minutes (Rokid Lumen asks as often); in standby, five.
+const BATTERY_EVERY: f64 = 60.0;
+const BATTERY_EVERY_STANDBY: f64 = 300.0;
+/// Quiet before a stream-state query (a keep-alive). With gyro and orientation streaming,
+/// two seconds of silence is unusual; gestures alone are sparse, so it waits longer then
+/// (Lumen: 30 s), and the stall limit grows to outlast two unanswered queries.
 const QUIET_QUERY: f64 = 2.0;
+const QUIET_QUERY_GESTURES_ONLY: f64 = 30.0;
 const STALL_LIVE: f64 = 8.0;
+const STALL_LIVE_GESTURES_ONLY: f64 = 75.0;
+/// How often the power log reports what the band sent.
+const POWER_LOG_EVERY: f64 = 60.0;
 const STALL_BEFORE_INPUT: f64 = 50.0;
 const STOP_WAIT: f64 = 3.0;
 /// `ConfigReq.deviceState` (field 6): 1 standby, 2 active.
@@ -57,6 +67,15 @@ pub struct Link {
     /// `STANDBY_QUIET` of none means the band woke itself (its middle double tap).
     standby_last_data: f64,
     ended: Option<String>,
+    /// Bytes written to and read from the band since the link opened, for the power log.
+    bytes_out: usize,
+    bytes_in: usize,
+    /// The power log's last report: when, and the counts then (bytes in, out, traffic).
+    power_logged: (f64, usize, usize, Traffic),
+    /// Battery readings while not charging: the first, for a discharge rate (level, time).
+    battery_start: Option<(u64, f64)>,
+    battery_latest: Option<(u64, f64)>,
+    settings_read: bool,
 }
 
 #[derive(Default)]
@@ -134,7 +153,25 @@ impl Link {
             next_battery: now,
             stopping: None,
             ended: None,
+            bytes_out: 0,
+            bytes_in: 0,
+            power_logged: (now, 0, 0, Traffic::default()),
+            battery_start: None,
+            battery_latest: None,
+            settings_read: false,
         })
+        .map(|mut link: Self| {
+            // Nothing here reads gyro or orientation (no dial, no air mouse on iOS): gestures and
+            // the handwriting model only. In standby they come back on, so the band's silent
+            // wake shows up as their samples resuming (see `set_standby`).
+            let _ = link.session.set_motion(false);
+            link
+        })
+    }
+
+    fn done(&mut self, step: Step) -> String {
+        self.bytes_out += step.out.len();
+        step.json()
     }
 
     fn finish(&mut self, step: &mut Step, why: String) {
@@ -159,6 +196,11 @@ impl Link {
     fn report(&mut self, step: &mut Step, event: Event, now: f64) {
         match event {
             Event::Connected => {
+                if !self.settings_read {
+                    // Once a link: what the band's own power settings are (read only).
+                    self.settings_read = true;
+                    self.session.read_settings();
+                }
                 self.live = true;
                 self.deadline = f64::INFINITY;
                 self.last_input = Some(now);
@@ -171,6 +213,9 @@ impl Link {
                     self.standby_last_data = now;
                     if quiet >= STANDBY_QUIET {
                         self.standby = false;
+                        if let Ok(bytes) = self.session.set_motion(false) {
+                            step.out.extend(bytes);
+                        }
                         step.events.push(json!({"t": "band-woke", "quiet": quiet}));
                     }
                 }
@@ -181,10 +226,22 @@ impl Link {
                     step.events.push(json!({"t": "gesture", "name": gesture_name(gesture)}));
                 }
             }
-            Event::BatteryStatus(status) => step.events.push(match status {
-                Some(status) => json!({"t": "battery", "level": status.level, "charging": status.charging}),
-                None => json!({"t": "battery", "level": null, "charging": null}),
-            }),
+            Event::BatteryStatus(status) => {
+                if let Some(status) = &status {
+                    let level = u64::from(status.level);
+                    if status.charging != Some(false) {
+                        self.battery_start = None;
+                        self.battery_latest = None;
+                    } else {
+                        self.battery_start.get_or_insert((level, now));
+                        self.battery_latest = Some((level, now));
+                    }
+                }
+                step.events.push(match status {
+                    Some(status) => json!({"t": "battery", "level": status.level, "charging": status.charging}),
+                    None => json!({"t": "battery", "level": null, "charging": null}),
+                });
+            }
             _ => {}
         }
     }
@@ -195,21 +252,22 @@ impl Link {
             Ok(bytes) => step.out = bytes,
             Err(error) => self.fail(&mut step, error),
         }
-        step.json()
+        self.done(step)
     }
 
     pub fn feed(&mut self, bytes: &[u8], now: f64) -> String {
         let mut step = Step::default();
         if self.ended.is_some() {
             step.end = self.ended.clone();
-            return step.json();
+            return self.done(step);
         }
         self.last_read = now;
+        self.bytes_in += bytes.len();
         let result = match self.session.feed(bytes, now) {
             Ok(result) => result,
             Err(error) => {
                 self.fail(&mut step, error);
-                return step.json();
+                return self.done(step);
             }
         };
         step.out = result.outgoing;
@@ -236,58 +294,118 @@ impl Link {
             let why = why.clone();
             self.finish(&mut step, why);
         }
-        step.json()
+        self.done(step)
     }
 
     pub fn tick(&mut self, now: f64) -> String {
         let mut step = Step::default();
         if self.ended.is_some() {
             step.end = self.ended.clone();
-            return step.json();
+            return self.done(step);
         }
         if let Some((until, why)) = &self.stopping {
             if now >= *until {
                 let why = why.clone();
                 self.finish(&mut step, why);
             }
-            return step.json();
+            return self.done(step);
         }
         if now >= self.deadline {
             self.finish(&mut step, "the band took too long to respond".into());
-            return step.json();
+            return self.done(step);
         }
         for event in self.session.tick(now) {
             self.report(&mut step, event, now);
         }
         if self.session.streams_enabled() && now >= self.next_battery {
-            self.next_battery = now + BATTERY_EVERY;
+            self.next_battery = now + if self.standby { BATTERY_EVERY_STANDBY } else { BATTERY_EVERY };
             match self.session.query_battery_status(now) {
                 Ok(bytes) => step.out.extend(bytes),
                 Err(error) => {
                     self.fail(&mut step, error);
-                    return step.json();
+                    return self.done(step);
                 }
             }
         }
+        match self.session.flush_settings(now) {
+            Ok(bytes) => step.out.extend(bytes),
+            Err(error) => {
+                self.fail(&mut step, error);
+                return self.done(step);
+            }
+        }
+        for line in self.session.take_settings_lines() {
+            step.events.push(json!({"t": "log", "message": line}));
+        }
+        let motion = self.session.motion_streaming();
+        let quiet = if motion { QUIET_QUERY } else { QUIET_QUERY_GESTURES_ONLY };
+        // In standby the band is left alone: a query would wake its radio for nothing.
         if self.session.streams_enabled()
-            && now - self.last_read >= QUIET_QUERY
-            && now - self.last_query >= QUIET_QUERY
+            && !self.standby
+            && now - self.last_read >= quiet
+            && now - self.last_query >= quiet
         {
             self.last_query = now;
             match self.session.query_stream_state() {
                 Ok(bytes) => step.out.extend(bytes),
                 Err(error) => {
                     self.fail(&mut step, error);
-                    return step.json();
+                    return self.done(step);
                 }
             }
         }
         let silent = now - self.last_input.unwrap_or(self.start);
-        let limit = if self.live { STALL_LIVE } else { STALL_BEFORE_INPUT };
+        let limit = match (self.live, motion) {
+            (false, _) => STALL_BEFORE_INPUT,
+            (true, true) => STALL_LIVE,
+            (true, false) => STALL_LIVE_GESTURES_ONLY,
+        };
         if silent > limit && !self.standby {
             self.begin_stop(&mut step, now, "the band stopped responding");
         }
-        step.json()
+        if self.live && now - self.power_logged.0 >= POWER_LOG_EVERY {
+            step.events.push(self.power_report(now));
+        }
+        self.done(step)
+    }
+
+    /// What the band sent per second since the last report, what is subscribed, the device
+    /// state asked for, and the battery's discharge while not charging.
+    fn power_report(&mut self, now: f64) -> Value {
+        let (since, bytes_in, bytes_out, before) = self.power_logged;
+        let traffic = self.session.traffic();
+        let seconds = (now - since).max(1.0);
+        let rate = |now: (usize, usize), then: (usize, usize)| {
+            json!({
+                "frames": ((now.0 - then.0) as f64 / seconds * 10.0).round() / 10.0,
+                "bytes": ((now.1 - then.1) as f64 / seconds).round(),
+            })
+        };
+        let drain = match (self.battery_start, self.battery_latest) {
+            (Some((first, at)), Some((latest, latest_at))) if latest_at - at >= POWER_LOG_EVERY => {
+                Some(((first as f64 - latest as f64) / ((latest_at - at) / 3600.0) * 10.0).round() / 10.0)
+            }
+            _ => None,
+        };
+        self.power_logged = (now, self.bytes_in, self.bytes_out, traffic);
+        json!({
+            "t": "power",
+            "seconds": seconds.round(),
+            "inPerSecond": ((self.bytes_in - bytes_in) as f64 / seconds).round(),
+            "outPerSecond": ((self.bytes_out - bytes_out) as f64 / seconds).round(),
+            "gesture": rate(traffic.gesture, before.gesture),
+            "gyro": rate(traffic.gyro, before.gyro),
+            "orientation": rate(traffic.orientation, before.orientation),
+            "inference": rate(traffic.inference, before.inference),
+            "emg": rate(traffic.emg, before.emg),
+            "replies": rate(traffic.reply, before.reply),
+            "other": rate(traffic.other, before.other),
+            "motion": self.session.motion_streaming(),
+            "writing": self.session.band_writing(),
+            "standby": self.standby,
+            "battery": self.battery_latest.map(|(level, _)| level),
+            "drainPerHour": drain,
+        })
     }
 
     pub fn set_writing(&mut self, on: bool) -> String {
@@ -299,7 +417,7 @@ impl Link {
             }
             Err(error) => step.events.push(json!({"t": "error", "message": describe(&error)})),
         }
-        step.json()
+        self.done(step)
     }
 
     /// Opt-in power saving: the band's own standby (`ConfigReq.deviceState` 1) or active (2),
@@ -313,6 +431,13 @@ impl Link {
         match self.session.write_config(&config) {
             Ok(bytes) => {
                 step.out = bytes;
+                // Motion on in standby only: if the band pauses it there, its samples resuming
+                // are how its silent wake (middle double tap) shows. The power log tells whether
+                // it does (gyro frames per second while "standby" is true).
+                match self.session.set_motion(on) {
+                    Ok(motion) => step.out.extend(motion),
+                    Err(error) => step.events.push(json!({"t": "error", "message": describe(&error)})),
+                }
                 self.standby = on;
                 self.standby_last_data = now;
                 // Silence measured from now on: waking shouldn't look like a stall.
@@ -321,7 +446,7 @@ impl Link {
             }
             Err(error) => step.events.push(json!({"t": "error", "message": describe(&error)})),
         }
-        step.json()
+        self.done(step)
     }
 
     pub fn stop(&mut self, now: f64) -> String {
@@ -329,7 +454,7 @@ impl Link {
         if self.ended.is_none() && self.stopping.is_none() {
             self.begin_stop(&mut step, now, "disconnected");
         }
-        step.json()
+        self.done(step)
     }
 }
 

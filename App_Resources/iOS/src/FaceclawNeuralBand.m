@@ -13,7 +13,10 @@ static NSString *const kKeychainService = @"com.faceclaw.neuralband";
 static NSString *const kKeychainAccount = @"band";
 static NSString *const kKnownPeripheral = @"faceclaw.neuralband.peripheral";
 static NSString *const kRestoreIdentifier = @"faceclaw.neuralband.central";
-static const NSTimeInterval kTickInterval = 0.05;
+// The link's tick keeps only deadlines of a second or more (queries, stalls, the settings
+// pass): gestures are handled as they arrive. 20 wakeups a second for the whole connection
+// cost the phone for nothing (Rokid Lumen idles at 250 ms too).
+static const NSTimeInterval kTickInterval = 0.25;
 static const NSTimeInterval kReconnectDelay = 3.0;
 static const NSTimeInterval kStopGrace = 1.5;
 static const NSUInteger kReadChunk = 4096;

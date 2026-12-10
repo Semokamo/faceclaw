@@ -283,6 +283,16 @@ class NeuralBandBridge {
         this.log(`woke from standby after ${Math.round(Number(event.quiet) || 0)} s quiet`);
         for (const listener of Array.from(this.wakeListeners)) listener();
         return;
+      case "log":
+        // The band's own power settings, read once a link (read only).
+        if (typeof event.message === "string") this.log(event.message);
+        return;
+      case "standby":
+        this.log(event.on === true ? "standby asked (gestures off, wake gesture only)" : "active asked");
+        return;
+      case "power":
+        this.log(powerLine(event));
+        return;
       case "gesture":
         if (typeof event.name === "string") for (const gesture of gestureEvents(event.name)) this.emit(gesture);
         return;
@@ -319,3 +329,22 @@ class NeuralBandBridge {
 }
 
 export const neuralBand = new NeuralBandBridge();
+
+/** One line of the band link's power report (native `power` event, every minute). */
+export function powerLine(event: Record<string, unknown>): string {
+  const rate = (name: string): string => {
+    const value = event[name] as { frames?: unknown; bytes?: unknown } | undefined;
+    const frames = typeof value?.frames === "number" ? value.frames : 0;
+    const bytes = typeof value?.bytes === "number" ? value.bytes : 0;
+    return frames > 0 ? ` ${name} ${frames}/s (${bytes} B/s)` : "";
+  };
+  const streams = ["gesture", "gyro", "orientation", "inference", "emg", "replies", "other"].map(rate).join("");
+  const state = [
+    event.standby === true ? "standby" : "active",
+    event.motion === true ? "motion on" : "gestures only",
+    event.writing === true ? "handwriting" : "",
+  ].filter(Boolean).join(", ");
+  const battery = typeof event.battery === "number" ? ` battery ${event.battery}%` : "";
+  const drain = typeof event.drainPerHour === "number" ? `, ${event.drainPerHour}%/h` : "";
+  return `power ${event.seconds} s: in ${event.inPerSecond} B/s, out ${event.outPerSecond} B/s;${streams || " nothing"}; ${state};${battery}${drain}`;
+}

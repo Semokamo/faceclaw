@@ -18,6 +18,7 @@ pub mod ota;
 pub mod proto;
 pub mod responder;
 pub mod session;
+pub mod settings_read;
 pub mod sim;
 
 pub use error::{BandError, Result};
