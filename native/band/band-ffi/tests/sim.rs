@@ -84,6 +84,8 @@ fn an_owner_key_connects_streams_gestures_and_battery() {
     let data = band.gesture(6, 1, 0).unwrap();
     let woke = parse(unsafe { band_link_feed(link, data.as_ptr(), data.len(), 30.55) });
     assert!(woke["events"].as_array().unwrap().iter().any(|e| e["t"] == "band-woke"), "{woke}");
+    // Awake again, the motion streams go back off: the band hears that first.
+    pump(link, &mut band, out(&woke), 30.55);
     let active = parse(unsafe { band_link_set_standby(link, false, 30.6) });
     assert!(!out(&active).is_empty());
     pump(link, &mut band, out(&active), 30.6);
