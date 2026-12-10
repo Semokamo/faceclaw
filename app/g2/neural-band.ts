@@ -199,6 +199,11 @@ export class NeuralBandRemote implements HandwritingSource {
     // single tap briefly, and drop it if the double tap follows.
     if (gesture === "tap") {
       this.flushPendingTap();
+      // The tap is held below to rule out a double tap; announce its touch-down now, as the
+      // ring does, so games that act on it (Flappy's flap, Pinball's flipper) don't wait.
+      // Apps that don't take touch-downs ignore it, and the click that follows doesn't act twice
+      // (PressTracker).
+      if (finger !== NEURAL_BAND_MIDDLE_FINGER && this.takesInput()) this.inject("ring-press");
       const timer = setTimeout(() => {
         if (this.pendingTap?.timer !== timer) return;
         this.pendingTap = null;

@@ -11,6 +11,9 @@ import {
 import { telegramClient } from '../apps/telegram/telegram-app';
 import { type TelegramChatKind } from '../apps/telegram/telegram-client';
 import { hubCardLayout, moveHubCard, resetHubCards, toggleHubCard } from '../apps/home/home-card-layout';
+import { ALL_APPS } from '../apps/all-apps';
+import { launcherEntries } from '../apps/launcher';
+import { FOLDER_NAME_MAX_LENGTH, getFolderAssignments, getFolders, resolveFolderName, setAppFolder } from '../apps/launcher/launcher-folders';
 import { favoriteChatIds, MAX_FAVORITES, toggleFavoriteChat } from '../apps/telegram/telegram-favorites';
 import { formatBatteryLine } from '../g2/glasses-display-state';
 import { getGlassesPresence, onGlassesPresenceChanged } from '../g2/glasses-presence';
@@ -59,6 +62,10 @@ const INPUT_STYLE_HINTS: Record<PhoneInputStyle, string> = {
  * glasses-presence module (which both platforms' controllers feed) and the
  * watch-app-install module, so it needs no host.
  */
+/** The app folders editor's choices besides the existing folders. */
+const NEW_FOLDER_LABEL = "New folder…";
+const NO_FOLDER_LABEL = "No folder";
+
 export class SettingsViewModel extends Observable {
   private readonly unsubscribers: Array<() => void> = [];
   private _batteryLine = "";
@@ -174,6 +181,41 @@ export class SettingsViewModel extends Observable {
         if (action === "Move down") moveHubCard(card.id, 1);
       }
       this.notifyPropertyChange("hubCardsLine", this.hubCardsLine);
+    }
+  }
+
+  // ---- app folders ----
+
+  get appFoldersLine(): string {
+    const folders = getFolders();
+    if (folders.size === 0) return "No folders";
+    return Array.from(folders, ([name, apps]) => `${name} (${apps.length})`).join(", ");
+  }
+
+  /** Pick an app, then the folder it goes in: an existing one, a new one, or none. */
+  async onAppFoldersTap(): Promise<void> {
+    for (;;) {
+      const apps = launcherEntries(ALL_APPS);
+      const assignments = getFolderAssignments();
+      const labels = apps.map((app) => (assignments[app.appId] ? `${app.label} · ${assignments[app.appId]}` : app.label));
+      const picked = await Dialogs.action({ title: "App folders", message: "Pick an app to move it.", cancelButtonText: "Done", actions: labels });
+      const index = labels.indexOf(picked);
+      if (index < 0) break;
+      const app = apps[index]!;
+      const current = assignments[app.appId];
+      const folders = Array.from(getFolders().keys()).filter((name) => name !== current);
+      const actions = [...folders, NEW_FOLDER_LABEL, ...(current ? [NO_FOLDER_LABEL] : [])];
+      const choice = await Dialogs.action({ title: app.label, message: current ? `In ${current}` : "Not in a folder", cancelButtonText: "Back", actions });
+      if (choice === NEW_FOLDER_LABEL) {
+        const answer = await Dialogs.prompt({ title: "New folder", message: `A folder for ${app.label}`, okButtonText: "Move", cancelButtonText: "Cancel", defaultText: "" });
+        const name = answer.result ? resolveFolderName(answer.text.slice(0, FOLDER_NAME_MAX_LENGTH)) : "";
+        if (name) setAppFolder(app.appId, name);
+      } else if (choice === NO_FOLDER_LABEL) {
+        setAppFolder(app.appId, null);
+      } else if (folders.includes(choice)) {
+        setAppFolder(app.appId, choice);
+      }
+      this.notifyPropertyChange("appFoldersLine", this.appFoldersLine);
     }
   }
 
