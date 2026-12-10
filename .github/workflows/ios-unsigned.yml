@@ -137,6 +137,14 @@ jobs:
           app=$(ls -d build/Build/Products/Release-iphoneos/*.app | head -1)
           mkdir -p Payload
           cp -R "$app" Payload/
+          # An ad-hoc signature carries App_Resources/iOS/Faceclaw.entitlements (HealthKit,
+          # for Apple Health steps) into the IPA; the sideloading tool re-signs with the
+          # user's own certificate and keeps them. Nested code is signed first.
+          bundle=$(ls -d Payload/*.app | head -1)
+          find "$bundle" -depth \( -name "*.framework" -o -name "*.dylib" -o -name "*.appex" \) -print0 |
+            xargs -0 -I{} codesign --force --sign - --timestamp=none "{}"
+          codesign --force --sign - --timestamp=none --entitlements App_Resources/iOS/Faceclaw.entitlements "$bundle"
+          codesign -d --entitlements :- "$bundle"
           zip -qry Faceclaw.ipa Payload
 
       - uses: actions/upload-artifact@v4

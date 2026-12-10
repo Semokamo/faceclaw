@@ -18,6 +18,7 @@
  * interpretation rather than spec).
  */
 
+import { onAppleStepsChanged, withAppleSteps } from "../../health/apple-steps";
 import { getDefaultLargeFont, getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { GrayImage } from "../../graphics/image";
 import { type InputEvent } from "../../ui/gestures";
@@ -60,6 +61,7 @@ class HealthLayer implements Layer {
   /** Index into GLANCE_PAGES. 0 is the overview. */
   private pageIndex = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private offAppleSteps: (() => void) | null = null;
   private removed = false;
 
   constructor(private readonly requestRender: () => void) {}
@@ -77,6 +79,7 @@ class HealthLayer implements Layer {
     seedFixturesIfNeeded();
     this.reload();
     this.timer = setInterval(() => this.reload(), REFRESH_INTERVAL_MS);
+    this.offAppleSteps = onAppleStepsChanged(() => this.reload());
   }
 
   stop(): void {
@@ -84,6 +87,8 @@ class HealthLayer implements Layer {
     this.removed = true;
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
+    this.offAppleSteps?.();
+    this.offAppleSteps = null;
   }
 
   onRemoved(): void {
@@ -99,7 +104,8 @@ class HealthLayer implements Layer {
     try {
       const store = healthStore();
       const today = startOfLocalDay(Date.now());
-      const samples = store.samplesInRange(today, today + DAY_MS);
+      // Steps from Apple Health where the phone has them (health/apple-steps.ts).
+      const samples = withAppleSteps(store.samplesInRange(today, today + DAY_MS), today);
       const sessions = store.sleepSessions();
       this.summary = dailySummary(samples, sessions, today);
       // One pass per metric over a day's samples - a few hundred rows, and the

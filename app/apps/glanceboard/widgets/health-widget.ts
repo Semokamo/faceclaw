@@ -5,6 +5,7 @@ import { drawHealthCard, type HealthCardData } from "../../../health/health-card
 import { syncLiveRecords } from "../../../health/health-live";
 import { isFixtureData } from "../../../health/health-seed";
 import { healthStore } from "../../../health/health-store-files";
+import { onAppleStepsChanged, withAppleSteps } from "../../../health/apple-steps";
 import { startOfLocalDay } from "../../../health/health-types";
 import { type GlanceWidget } from "../widget";
 
@@ -12,6 +13,7 @@ import { type GlanceWidget } from "../widget";
 export class HealthWidget implements GlanceWidget {
   private data: HealthCardData = { kind: "empty" };
   private timer: ReturnType<typeof setInterval> | null = null;
+  private offAppleSteps: (() => void) | null = null;
 
   start(requestRender: () => void): void {
     this.stop();
@@ -21,11 +23,14 @@ export class HealthWidget implements GlanceWidget {
     };
     refresh();
     this.timer = setInterval(refresh, 60_000);
+    this.offAppleSteps = onAppleStepsChanged(refresh);
   }
 
   stop(): void {
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
+    this.offAppleSteps?.();
+    this.offAppleSteps = null;
   }
 
   private refresh(): void {
@@ -37,7 +42,8 @@ export class HealthWidget implements GlanceWidget {
       }
       const today = startOfLocalDay(Date.now());
       const store = healthStore();
-      const samples = store.samplesInRange(today, nextBucketStart(today, "day"));
+      // Steps from Apple Health where the phone has them (health/apple-steps.ts).
+      const samples = withAppleSteps(store.samplesInRange(today, nextBucketStart(today, "day")), today);
       const summary = dailySummary(samples, store.sleepSessions(), today);
       this.data = samples.length || summary.sleep
         ? { kind: "live", summary,
