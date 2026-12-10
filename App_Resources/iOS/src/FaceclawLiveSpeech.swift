@@ -141,6 +141,7 @@ public class FaceclawLiveSpeech: NSObject {
 func faceclawSpeechHints() -> [String] {
     guard let json = UserDefaults.standard.string(forKey: "speech.hints"),
           let data = json.data(using: .utf8),
-          let names = try? JSONSerialization.jsonObject(with: data) as? [String] else { return [] }
+          let parsed = try? JSONSerialization.jsonObject(with: data),
+          let names = parsed as? [String] else { return [] }
     return Array(names.prefix(100))
 }
