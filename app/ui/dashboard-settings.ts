@@ -1142,7 +1142,7 @@ export const assistantSkipConfirmationSetting = new ConfigSettingBoolean({
   id: "assistant-skip-confirmation",
   label: "Send to assistant without confirming",
   storageKey: "assistant.skipConfirmationAfterWakeword",
-  defaultValue: false,
+  defaultValue: true,
   description: "After a wakeword utterance, send the transcript straight to the assistant instead of stopping at the Send/Type confirmation menu.",
 });
 

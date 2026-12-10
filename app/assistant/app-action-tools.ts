@@ -1,6 +1,7 @@
 import { mediaControllerBridge } from "../native/media-controller";
 import { showTelegramChat, telegramClient } from "../apps/telegram/telegram-app";
 import { type TelegramChat } from "../apps/telegram/telegram-client";
+import { shell } from "../ui/shell/shell";
 import { toolRegistry, type ToolRegistry, type ToolResult } from "./tool-registry";
 
 /**
@@ -13,6 +14,8 @@ let registered = false;
 
 /** Time for a search on Telegram's servers plus the send or open. */
 const TELEGRAM_TIMEOUT_MS = 20_000;
+/** A send waits for the wearer to confirm it on the lenses (which gives up after a minute). */
+const SEND_TIMEOUT_MS = 90_000;
 
 export function registerAppActionTools(launchApp: (appId: string) => Promise<void>, registry: ToolRegistry = toolRegistry): void {
   if (registered) return;
@@ -58,6 +61,7 @@ export function registerAppActionTools(launchApp: (appId: string) => Promise<voi
       const chat = await resolveChat(String(args?.chat ?? ""));
       if (!chat) return err("No Telegram chat matches that name.");
       showTelegramChat(chat.id);
+      shell.wake("window");
       await launchApp("telegram");
       return ok(`Opened ${chat.title}.`);
     },
@@ -68,7 +72,7 @@ export function registerAppActionTools(launchApp: (appId: string) => Promise<voi
     spec: {
       name: "telegram.send_message",
       description:
-        "Send a Telegram text message to a chat or person, as the user. Only when the user explicitly asked to send this message to this recipient; send their words, not a paraphrase. If the name could mean more than one chat, ask first (telegram.find_chats).",
+        "Send a Telegram text message to a chat or person, as the user, when they ask (\"send this to Zohreh on Telegram\", \"tell Ali I'm late\"). Send their words, not a paraphrase. The user sees the exact message and recipient on the lenses and confirms with a tap before it goes; the result says whether it was sent or cancelled. If several chats match the name, the tool lists them: ask the user which one, then call again with its id.",
       inputSchema: {
         type: "object",
         properties: {
@@ -79,13 +83,18 @@ export function registerAppActionTools(launchApp: (appId: string) => Promise<voi
         additionalProperties: false,
       },
       availability: "always",
-      timeoutMs: TELEGRAM_TIMEOUT_MS,
+      timeoutMs: SEND_TIMEOUT_MS,
     },
     handler: async (args) => {
       const text = String(args?.text ?? "").trim();
       if (!text) return err("telegram.send_message needs the text to send.");
-      const chat = await resolveChat(String(args?.chat ?? ""));
-      if (!chat) return err("No Telegram chat matches that name.");
+      const found = await findRecipient(String(args?.chat ?? ""));
+      if (found.length === 0) return err("No Telegram chat matches that name.");
+      if (found.length > 1) {
+        return err(`More than one chat matches; ask the user which one:\n${found.map(describeChat).join("\n")}`);
+      }
+      const chat = found[0]!;
+      if (!(await shell.confirm(`Send to ${chat.title}?`, text))) return ok("The user cancelled; nothing was sent.");
       await telegramClient().sendTextTo(chat.id, text);
       return ok(`Sent to ${chat.title}: ${text}`);
     },
@@ -118,6 +127,20 @@ export function registerAppActionTools(launchApp: (appId: string) => Promise<voi
       },
     });
   }
+}
+
+/**
+ * The chats a recipient could mean: one for an id or an exact name (or a single match),
+ * else every match, for the assistant to ask which.
+ */
+async function findRecipient(name: string): Promise<TelegramChat[]> {
+  const client = telegramClient();
+  const id = Number(name);
+  const byId = Number.isFinite(id) && id !== 0 ? client.chat(id) : undefined;
+  if (byId) return [byId];
+  const chats = await client.findChats(name);
+  const exact = chats.filter((chat) => chat.title.toLowerCase() === name.trim().toLowerCase());
+  return exact.length === 1 ? exact : chats;
 }
 
 /** A chat named (or numbered) as the model gave it: an exact id, else the best name match. */

@@ -395,6 +395,67 @@ class ShellOverlayMenuLayer extends MenuLayer {
   }
 }
 
+/** How long a confirm question waits for an answer before it counts as "no". */
+const CONFIRM_TIMEOUT_MS = 60_000;
+const CONFIRM_H = 200;
+const CONFIRM_HINT = "Tap: yes · Double-tap: no";
+
+/**
+ * A yes/no question on the shell surface, for an action the assistant is about to
+ * take for the user (sending a message): tap answers yes, double-tap no; unanswered
+ * for a minute, it closes as no.
+ */
+class ShellConfirmLayer implements Layer {
+  private timer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(
+    private readonly title: string,
+    private readonly text: string,
+    private readonly onAnswer: (yes: boolean) => void,
+  ) {
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.onAnswer(false);
+    }, CONFIRM_TIMEOUT_MS);
+  }
+
+  paint(_ctx: LayerContext, paintBelow: () => GrayImage): GrayImage {
+    const image = paintBelow();
+    const font = getDefaultSmallFont();
+    const y = minWindowTop() + ALERT_Y / 2;
+    image.fillRect(ALERT_X, y, alertW(), CONFIRM_H, 1);
+    image.drawRect(ALERT_X, y, alertW(), CONFIRM_H, 90);
+    image.drawText(font, ALERT_X + 16, y + 12, this.title, 200);
+    image.drawTextWrapped({
+      font,
+      x: ALERT_X + 16,
+      y: y + 18 + font.lineHeight + 4,
+      width: alertW() - 32,
+      text: this.text,
+      value: 235,
+    });
+    image.drawText(font, ALERT_X + 16, y + CONFIRM_H - 12 - font.lineHeight, CONFIRM_HINT, 110);
+    return image;
+  }
+
+  handleInput(event: InputEvent, _ctx: LayerContext): void {
+    if (event.type === "click") this.answer(true);
+    else if (event.type === "double-click") this.answer(false);
+  }
+
+  onRemoved(): void {
+    // Closed any other way (the system menu, a close): no.
+    this.answer(false);
+  }
+
+  private answer(yes: boolean): void {
+    if (this.timer === null) return;
+    clearTimeout(this.timer);
+    this.timer = null;
+    this.onAnswer(yes);
+  }
+}
+
 /** How long a show_alert popup stays before auto-dismissing. */
 const ALERT_DISMISS_MS = 6000;
 const ALERT_X = 40;
@@ -2139,6 +2200,27 @@ class Shell {
     this.noteUserActivity();
     this.config.requestShellRender();
     return closed;
+  }
+
+  /**
+   * Ask the wearer a yes/no question on the lenses (waking them if off): the assistant
+   * confirms a message and its recipient before sending. Resolves false on a
+   * double-tap, a minute without an answer, or the question being closed.
+   */
+  confirm(title: string, text: string): Promise<boolean> {
+    if (!this.screenOn) this.wake("sidebar");
+    return new Promise((resolve) => {
+      let settled = false;
+      const layer = new ShellConfirmLayer(title, text, (yes) => {
+        if (settled) return;
+        settled = true;
+        this.stack.popIfTop((top) => top === layer);
+        this.config.requestShellRender();
+        resolve(yes);
+      });
+      this.stack.push(layer);
+      this.config.requestShellRender();
+    });
   }
 
   /** Show a brief text popup on the lenses (assistant show_alert / notices). */
