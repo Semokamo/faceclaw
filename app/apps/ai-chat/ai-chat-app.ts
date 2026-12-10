@@ -5,7 +5,7 @@ import { ASSISTANT_MODEL_CHOICES, assistantModelLabel, resolveAssistantModel } f
 import type { AssistantTranscriptEntry } from "../../assistant/session";
 import type { AssistantConversations, ReasoningLevel } from "../../assistant/conversations";
 import { anthropicApiKeySetting, assistantBackendSetting, assistantOpenAiCompatibleKeySetting, assistantOpenAiCompatibleModelSetting, assistantOpenAiCompatibleUrlSetting, openAiApiKeySetting } from "../../ui/dashboard-settings";
-import { GESTURE_CLICK, GESTURE_DOUBLE_CLICK, GESTURE_LONG_PRESS, gestureHints, type InputEvent } from "../../ui/gestures";
+import { type InputEvent } from "../../ui/gestures";
 import type { Layer, LayerContext } from "../../ui/layers";
 import type { MenuItem } from "../../ui/menu";
 import { WindowMenuLayer } from "../../ui/window-menu";
@@ -16,6 +16,26 @@ import { VoiceDraft } from "./voice-draft";
 /** The transcript's scrollbar, hugging the window's right padding, and the gap the text keeps from it. */
 const SCROLLBAR_WIDTH = 2;
 const SCROLLBAR_GAP = 11;
+const LINE_GAP = 3;
+const HEADER_GAP = 10;
+/** Space above the activity line, with its faint rule in the middle. */
+const ACTIVITY_GAP = 10;
+/** Lines of what is being heard shown while listening (the latest). */
+const DRAFT_LINES = 2;
+/** My messages sit this far in from the assistant's. */
+const USER_INDENT = 16;
+const MIN_THUMB = 8;
+const TITLE_VALUE = 170;
+const MODEL_VALUE = 100;
+const USER_VALUE = 150;
+const REPLY_VALUE = 240;
+const EMPTY_VALUE = 90;
+const STATE_VALUE = 150;
+const HEARD_VALUE = 220;
+const RULE_VALUE = 65;
+const SCROLLBAR_VALUE = 110;
+/** How often a held redraw checks whether the dialog over the chat has closed. */
+const OVERLAY_RECHECK_MS = 300;
 
 class AiChatLayer implements Layer {
   readonly acceptsDirectional = true;
@@ -33,8 +53,28 @@ class AiChatLayer implements Layer {
       () => this.requestRender(), (text) => this.send(text));
   }
   start(render: () => void): () => void {
-    this.requestRender = render;
-    return this.conversations.onChanged(() => render());
+    // While a shell dialog (the assistant's reply, voice input) is over the chat, hold the
+    // chat's redraws: the reply streams into this same conversation, and each chat frame
+    // landed over the dialog's bottom rows on the lenses. One redraw once it closes.
+    let held: ReturnType<typeof setInterval> | null = null;
+    this.requestRender = () => {
+      if (!shell.hasOverlay()) {
+        render();
+        return;
+      }
+      held ??= setInterval(() => {
+        if (shell.hasOverlay()) return;
+        clearInterval(held!);
+        held = null;
+        render();
+      }, OVERLAY_RECHECK_MS);
+    };
+    const unsubscribe = this.conversations.onChanged(() => this.requestRender());
+    return () => {
+      unsubscribe();
+      if (held !== null) clearInterval(held);
+      held = null;
+    };
   }
   send(text: string): void {
     this.firstLine = null;
@@ -45,61 +85,63 @@ class AiChatLayer implements Layer {
     const { padding } = size;
     const image = new GrayImage(size.width, size.height);
     const font = getDefaultSmallFont();
-    const step = font.lineHeight + 3;
-    // The title, and the footer under the transcript, stay put inside the
-    // padding suggested for the window's edges; the transcript scrolls
-    // between them. Text runs from the left padding to the gutter kept for
-    // the scrollbar.
+    const step = font.lineHeight + LINE_GAP;
+    // Header: the conversation on the left, the model faint on the right. Then the
+    // conversation, and only while something is happening (listening, thinking, a tool
+    // running) a line under it saying so with what is being heard. Text runs from the left
+    // padding to the gutter kept for the scrollbar.
     const left = padding.left;
     const scrollbarX = size.width - padding.right - SCROLLBAR_WIDTH;
     const width = Math.max(0, scrollbarX - SCROLLBAR_GAP - left);
     const record = this.conversations.current();
     if (this.selectedId !== record.id) { this.selectedId = record.id; this.firstLine = null; }
     const transcript = record.session?.transcript ?? record.history?.transcript ?? [];
-    const title = this.conversations.title();
-    image.drawText(font, left, padding.top, truncateText(font, title, width), 180);
-    const label = assistantBackendSetting.get() === "external" ? "External agent" :
-      `${assistantModelLabel(record.model)} · ${record.reasoning === "default" ? "default reasoning" : record.reasoning}`;
-    const footer = wrapText(font, `${label}   ${gestureHints([
-      [GESTURE_CLICK, "menu"], [GESTURE_DOUBLE_CLICK, "back"], [GESTURE_LONG_PRESS, "hold to talk"],
-    ])}`, width);
-    const footerY = size.height - padding.bottom - font.lineHeight - step * (footer.length - 1);
-    const footerTop = footerY - step * 3 - 12;
-    const historyTop = padding.top + step + 10;
-    const visible = Math.max(1, Math.floor((footerTop - historyTop - 8) / step));
-    const lines: { text: string; color: number }[] = [];
+    const model = assistantBackendSetting.get() === "external" ? "External agent" : assistantModelLabel(record.model);
+    const modelWidth = Math.min(Math.ceil(font.measureText(model)), Math.floor(width / 2));
+    image.drawText(font, left + width - modelWidth, padding.top, truncateText(font, model, modelWidth), MODEL_VALUE);
+    image.drawText(font, left, padding.top, truncateText(font, this.conversations.title(), width - modelWidth - HEADER_GAP), TITLE_VALUE);
+
+    const state = this.draft.active ? this.draft.status : record.session?.status || this.draft.status;
+    const heard = this.draft.active && this.draft.text ? wrapText(font, this.draft.text, width).slice(-DRAFT_LINES) : [];
+    const activityRows = (state ? 1 : 0) + heard.length;
+    const bottom = size.height - padding.bottom;
+    const activityTop = bottom - activityRows * step;
+    const historyTop = padding.top + step + HEADER_GAP;
+    const historyBottom = activityRows ? activityTop - ACTIVITY_GAP : bottom;
+    const visible = Math.max(1, Math.floor((historyBottom - historyTop + LINE_GAP) / step));
+
+    const lines: { text: string; color: number; x: number }[] = [];
     for (const entry of transcript) {
       if (!entry.text) continue;
+      const user = entry.role === "user";
       let wrapped = this.wrappedEntries.get(entry);
       if (!wrapped || wrapped.font !== font || wrapped.width !== width || wrapped.text !== entry.text) {
-        wrapped = { font, width, text: entry.text,
-          lines: wrapText(font, `${entry.role === "user" ? "You" : "AI"}: ${entry.text}`, width - 8) };
+        wrapped = { font, width, text: entry.text, lines: wrapText(font, entry.text, user ? width - USER_INDENT : width) };
         this.wrappedEntries.set(entry, wrapped);
       }
-      for (const text of wrapped.lines) {
-        lines.push({ text, color: entry.role === "user" ? 175 : 245 });
-      }
-      lines.push({ text: "", color: 0 });
+      // Mine indented and faint, the assistant's in full: no "You:" / "AI:" labels.
+      for (const text of wrapped.lines) lines.push({ text, color: user ? USER_VALUE : REPLY_VALUE, x: user ? left + USER_INDENT : left });
+      lines.push({ text: "", color: 0, x: left });
     }
-    if (!lines.length) lines.push({ text: "Hold to talk to your assistant.", color: 175 },
-      { text: "Voice and chat share this conversation.", color: 150 });
+    if (lines.length) lines.pop();
+    else lines.push({ text: "Ask anything", color: EMPTY_VALUE, x: left });
     this.maxFirstLine = Math.max(0, lines.length - visible);
     const first = this.firstLine === null ? this.maxFirstLine : Math.min(this.firstLine, this.maxFirstLine);
     for (let row = 0; row < visible; row++) {
       const line = lines[first + row];
-      if (line) image.drawText(font, left, historyTop + row * step, line.text, line.color);
+      if (line?.text) image.drawText(font, line.x, historyTop + row * step, line.text, line.color);
     }
     if (this.maxFirstLine > 0) {
-      const track = visible * step;
-      const thumb = Math.max(8, Math.floor(track * visible / lines.length));
-      image.fillRect(scrollbarX, historyTop + Math.floor((track - thumb) * first / this.maxFirstLine), SCROLLBAR_WIDTH, thumb, 110);
+      const track = visible * step - LINE_GAP;
+      const thumb = Math.max(MIN_THUMB, Math.floor(track * visible / lines.length));
+      image.fillRect(scrollbarX, historyTop + Math.floor((track - thumb) * first / this.maxFirstLine), SCROLLBAR_WIDTH, thumb, SCROLLBAR_VALUE);
     }
-    image.fillRect(left, footerTop, width, 1, 65);
-    const state = this.draft.active ? this.draft.status : record.session?.status || this.draft.status;
-    if (state) image.drawText(font, left, footerTop + 5, truncateText(font, state, width), 160);
-    const pending = wrapText(font, this.draft.text || (this.draft.active ? "Listening... tap to send" : "Tap to speak, tap again to send"), width);
-    pending.slice(-2).forEach((text, i) => image.drawText(font, left, footerTop + step * (i + 1) + 5, text, 220));
-    footer.forEach((text, i) => image.drawText(font, left + width - font.measureText(text), footerY + i * step, text, 120));
+    if (activityRows) {
+      image.fillRect(left, activityTop - ACTIVITY_GAP / 2, width, 1, RULE_VALUE);
+      let y = activityTop;
+      if (state) { image.drawText(font, left, y, truncateText(font, state, width), STATE_VALUE); y += step; }
+      for (const text of heard) { image.drawText(font, left, y, text, HEARD_VALUE); y += step; }
+    }
     return image;
   }
   handleInput(event: InputEvent): void {
@@ -136,6 +178,11 @@ class AiChatLayer implements Layer {
     const external = assistantBackendSetting.get() === "external";
     const submenu = (ctx: LayerContext, title: string, items: MenuItem[]) => ctx.stack.push(new WindowMenuLayer(title, items, true));
     return [
+      { label: "Handwrite", disabled: () => busy(), onSelect: (ctx) => {
+        ctx.stack.clearToBase();
+        // Once the menu's gesture has finished routing; the text arrives as receiveTextInput.
+        setTimeout(() => { if (!shell.startHandwritingInput()) shell.showAlert("Connect the Neural Band to handwrite."); }, 0);
+      } },
       ...(external ? [{ label: "Sessions and model managed by bridge", disabled: true, onSelect: () => {} }] : []),
       { label: "New session", disabled: () => external || busy(), onSelect: (ctx) => {
         if (this.conversations.create()) ctx.stack.clearToBase();

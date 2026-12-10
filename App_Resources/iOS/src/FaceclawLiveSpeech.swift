@@ -93,6 +93,7 @@ public class FaceclawLiveSpeech: NSObject {
         request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
         request.taskHint = .dictation
         if #available(iOS 16.0, *) { request.addsPunctuation = true }
+        request.contextualStrings = faceclawSpeechHints()
         self.request = request
         task = recognizer.recognitionTask(with: request) { [weak self] result, error in
             let text = result?.bestTranscription.formattedString
@@ -131,4 +132,15 @@ public class FaceclawLiveSpeech: NSObject {
               let json = String(data: data, encoding: .utf8) else { return }
         eventHandler?(json)
     }
+}
+
+/**
+ * Names to expect (Telegram chat names), saved by app/native/speech-hints.ts as JSON under
+ * "speech.hints" (at most 100). Keep in sync with that file.
+ */
+func faceclawSpeechHints() -> [String] {
+    guard let json = UserDefaults.standard.string(forKey: "speech.hints"),
+          let data = json.data(using: .utf8),
+          let names = try? JSONSerialization.jsonObject(with: data) as? [String] else { return [] }
+    return Array(names.prefix(100))
 }

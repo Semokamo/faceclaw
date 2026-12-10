@@ -179,8 +179,6 @@ export function createCanvasAppWindow(options: InProcessAppOptions): InProcessWi
     iconLetter: "Ca",
     icon: "image",
     closeable: true,
-    heightMode: "max",
-    immersive: true,
     actions: options.actions,
     // Held pinches draw: they mustn't open the system menu.
     claimsLongPress: () => true,

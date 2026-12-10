@@ -396,7 +396,7 @@ function chatLayerEnv() {
     '../../ui/shell/in-process-window': { createInProcessWindow(options) {
       windowOptions = options; return { requestRender() {} };
     } },
-    '../../ui/shell/shell': { shell: { getAssistantConversations: () => env.store } },
+    '../../ui/shell/shell': { shell: { getAssistantConversations: () => env.store, hasOverlay: () => false } },
     './voice-draft': { VoiceDraft: class { active = false; text = ''; status = ''; cancel() {} } },
   });
   createAiChatWindow({ actions: {}, setSurfaceVisible() {}, onClosed() {} });
@@ -469,11 +469,12 @@ test('chat keeps inside the padding of the edges a border runs along, and uses t
     const where = JSON.stringify(viewport);
     const ink = inkBounds(env.paint(width, height, viewport));
     assert.ok(env.layer.maxFirstLine > 0, where);
-    // The footer's rule starts right at the left padding and the scrollbar hugs the right.
+    // Text starts right at the left padding and the scrollbar hugs the right.
     assert.equal(ink.left, padding.left, where);
     assert.equal(ink.right, width - padding.right - 1, where);
-    // The title's line starts at the top padding and the footer's last line ends at the bottom.
+    // The title's line starts at the top padding, and the conversation runs down to within
+    // a line of the bottom (no footer under it when nothing is happening).
     assert.ok(ink.top >= padding.top && ink.top < padding.top + 12, where);
-    assert.ok(ink.bottom < height - padding.bottom && ink.bottom >= height - padding.bottom - 12, where);
+    assert.ok(ink.bottom < height - padding.bottom && ink.bottom >= height - padding.bottom - 24, where);
   }
 });

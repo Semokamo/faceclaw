@@ -1,4 +1,5 @@
 import { voiceControlBridge } from "../../native/voice-control";
+import { setSpeechHints } from "../../native/speech-hints";
 import { knownFolders } from "@nativescript/core";
 import { GrayImage, type UiFont } from "../../graphics/image";
 import { containsRtl, isRtlParagraph } from "../../graphics/rtl-text";
@@ -63,6 +64,8 @@ const KIND_ROW_PAD = 6;
 const MESSAGE_GAP = 4;
 
 let sharedClient: TelegramClient | null = null;
+/** How long the chat list may keep changing before its names are handed to speech. */
+const SPEECH_HINTS_SETTLE_MS = 10_000;
 
 /** The one Telegram session; it keeps running after the window closes so chats stay current. */
 export function telegramClient(): TelegramClient {
@@ -89,6 +92,15 @@ export function telegramClient(): TelegramClient {
     consume(telegramCodeEntry, (value) => client.submitCode(value));
     consume(telegramPasswordEntry, (value) => client.submitPassword(value));
     if (client.state === "needs-keys") client.start();
+  });
+  // Chat names become speech hints, so names are heard right; the list settles in bursts.
+  let hintsTimer: ReturnType<typeof setTimeout> | null = null;
+  client.onChange(() => {
+    if (hintsTimer !== null) return;
+    hintsTimer = setTimeout(() => {
+      hintsTimer = null;
+      setSpeechHints(client.chatList().map((chat) => chat.title));
+    }, SPEECH_HINTS_SETTLE_MS);
   });
   sharedClient = client;
   return client;

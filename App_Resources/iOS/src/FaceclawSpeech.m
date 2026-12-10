@@ -6,6 +6,20 @@
 #import <AVFoundation/AVFoundation.h>
 #import <math.h>
 
+/**
+ * Names to expect (Telegram chat names), saved by app/native/speech-hints.ts as JSON under
+ * "speech.hints" (at most 100). Keep in sync with that file.
+ */
+static NSArray<NSString *> *FaceclawSpeechHints(void) {
+    NSString *json = [NSUserDefaults.standardUserDefaults stringForKey:@"speech.hints"];
+    NSData *data = [json dataUsingEncoding:NSUTF8StringEncoding];
+    id names = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    if (![names isKindOfClass:NSArray.class]) return @[];
+    NSMutableArray<NSString *> *hints = [NSMutableArray array];
+    for (id name in names) if ([name isKindOfClass:NSString.class] && hints.count < 100) [hints addObject:name];
+    return hints;
+}
+
 @interface FaceclawSpeech ()
 @property(nonatomic, strong) SFSpeechRecognizer *recognizer;
 @property(nonatomic, strong) SFSpeechAudioBufferRecognitionRequest *request;
@@ -111,6 +125,7 @@ static NSData *resampleToPcm(AVAudioConverter *converter, AVAudioPCMBuffer *inpu
     self.request.shouldReportPartialResults = YES;
     self.request.taskHint = SFSpeechRecognitionTaskHintDictation;
     if (@available(iOS 16.0, *)) self.request.addsPunctuation = YES;
+    self.request.contextualStrings = FaceclawSpeechHints();
     self.transcript = [FaceclawSpeechTranscript new];
     self.task = [self.recognizer recognitionTaskWithRequest:self.request resultHandler:^(SFSpeechRecognitionResult *result, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{

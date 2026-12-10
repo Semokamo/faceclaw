@@ -5,6 +5,7 @@
  * unchanged under the node tests with a fake TDLib.
  */
 import { compareChatOrder, messageContentText, photoFileId, replyToMessageId, voiceFileId, normalizeLoginCode, normalizePhoneNumber, userDisplayName } from "./telegram-core";
+import { nameCloseness } from "./name-match";
 
 /** The native TDLib JSON client (FaceclawTelegram on iOS). */
 /** How many chats findChats offers at most. */
@@ -409,6 +410,14 @@ export class TelegramClient {
         const id = Number(chat?.id);
         if (id && !ids.includes(id)) ids.push(id);
       }
+    }
+    if (ids.length < limit) {
+      // Telegram's search wants the name spelled right; speech often gets it nearly right.
+      const close = [...this.chats.values()]
+        .map((chat) => ({ chat, closeness: nameCloseness(wanted, chat.title) }))
+        .filter(({ chat, closeness }) => closeness > 0 && !ids.includes(chat.id))
+        .sort((a, b) => b.closeness - a.closeness);
+      for (const { chat } of close) if (ids.length < limit) ids.push(chat.id);
     }
     const chats: TelegramChat[] = [];
     for (const id of ids.slice(0, limit)) {

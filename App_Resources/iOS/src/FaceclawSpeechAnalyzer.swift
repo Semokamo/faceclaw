@@ -147,6 +147,13 @@ private final class AnalyzerEngine {
             self.input = input
             results = Task { [weak self] in await self?.collect(transcriber) }
             try await analyzer.prepareToAnalyze(in: format)
+            // Names to expect (Telegram chat names); a failure here only loses the hints.
+            let hints = faceclawSpeechHints()
+            if !hints.isEmpty {
+                let context = AnalysisContext()
+                context.contextualStrings[.general] = hints
+                try? await analyzer.setContext(context)
+            }
             try await analyzer.start(inputSequence: stream)
             if closed { return }
             ready = true
