@@ -30,6 +30,8 @@ import {
   telegramPhoneEntry,
 } from "./telegram-settings";
 
+/** How soon after a tap opened the message options a double tap still counts as one. */
+const LATE_DOUBLE_TAP_MS = 1200;
 export const TELEGRAM_WINDOW_ID = "telegram";
 export const TELEGRAM_SURFACE_ID = "window:telegram";
 
@@ -334,7 +336,7 @@ class TelegramLayer implements Layer {
     if (this.chatView.selectedIsTruncated(this.chatWidth)) {
       items.push({ label: "Read full message", onSelect: (menu) => { menu.stack.pop(); menu.stack.push(new FullMessageLayer(message)); } });
     }
-    ctx.stack.push(new MenuLayer(null, items, WINDOW_MENU_LAYOUT));
+    ctx.stack.push(new MessageOptionsLayer(items, () => this.write(null)));
   }
 
   async handleInput(event: InputEvent, ctx: LayerContext): Promise<void> {
@@ -540,4 +542,26 @@ export function createTelegramAppWindow(options: InProcessAppOptions): InProcess
   };
   client.start();
   return app;
+}
+
+/**
+ * A message's options. The band reports a double tap as a tap, then the double
+ * tap; when the second comes late the tap has already opened these options, so
+ * an index double tap soon after they open means "write", as it would in the chat.
+ */
+class MessageOptionsLayer extends MenuLayer {
+  private readonly openedAt = Date.now();
+
+  constructor(items: MenuItem[], private readonly onWrite: () => void) {
+    super(null, items, WINDOW_MENU_LAYOUT);
+  }
+
+  override async handleInput(event: InputEvent, ctx: LayerContext): Promise<void> {
+    if (isIndexDoubleTap(event) && Date.now() - this.openedAt < LATE_DOUBLE_TAP_MS) {
+      ctx.stack.pop();
+      this.onWrite();
+      return;
+    }
+    await super.handleInput(event, ctx);
+  }
 }

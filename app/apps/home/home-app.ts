@@ -14,6 +14,7 @@ import { SystemCardWidget, systemBatteriesBlock, systemWeatherBlock } from "../g
 import { drawPixelClock, pixelClockPixel, pixelClockSize } from "./pixel-clock";
 import { TelegramCard } from "./telegram-card";
 import { WeatherCard } from "./weather-card";
+import { MusicCard } from "./music-card";
 import { requestTelegramFavorites } from "../telegram/telegram-favorites";
 import { HUB_CARDS, onHubCardsChanged, shownHubCardIds } from "./home-card-layout";
 import { formatClockDate, formatClockTime } from "../../ui/clock-format";
@@ -47,6 +48,7 @@ const CARD_CONTENT: Record<string, () => GlanceWidget> = {
   health: () => new HealthWidget(),
   stocks: () => new StocksWidget(),
   weather: () => new WeatherCard(),
+  music: () => new MusicCard(),
   launcher: () => new AppsCard(),
 };
 
@@ -228,7 +230,8 @@ export class HomeLayer implements Layer {
   }
 
   private move(delta: -1 | 1): void {
-    const next = Math.max(0, Math.min(this.cards.length - 1, this.index + delta));
+    // The cards go round: past the last is the first again, and back.
+    const next = (this.index + delta + this.cards.length) % this.cards.length;
     if (next === this.index) return;
     this.index = next;
     this.startCard();

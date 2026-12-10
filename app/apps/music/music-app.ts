@@ -12,6 +12,7 @@ import { spotifyService } from "../../native/spotify";
 import { MediaBrowseLayer } from "./media-browse";
 import { MusicSettingsLayer } from "./music-settings";
 import { spotifyMenuItem } from "./spotify-menu";
+import { LyricsLayer } from "./lyrics-layer";
 import { Layer, type LayerContext, type PaintBelow } from "../../ui/layers";
 import { createInProcessWindow, YieldAtRootLayer, type InProcessAppOptions, type InProcessWindow } from "../../ui/shell/in-process-window";
 import type { Viewport } from "../../ui/viewport";
@@ -554,6 +555,14 @@ export function createMusicAppWindow(options: InProcessAppOptions): InProcessWin
     menuItems: () => {
       const spotify = spotifyService();
       return [
+        {
+          // Only the words, following the song (lyrics-layer.ts); back leaves it.
+          label: "Lyrics only",
+          onSelect: (ctx: LayerContext) => {
+            ctx.stack.pop();
+            ctx.stack.push(new LyricsLayer(() => app.requestRender()));
+          },
+        },
         ...(global.isIOS ? [] : [{
           label: "Music settings",
           onSelect: (ctx: LayerContext) => {

@@ -491,6 +491,8 @@ class Shell {
   private screenOn = true;
   /** Set by "Screen off (keep place)": the next wake returns to where the screen went off. */
   private keepPlaceOnWake = false;
+  /** Windows opened from the hub's cards: their back returns to the hub. */
+  private readonly openedFromHome = new Set<string>();
   /** When the screen last went off (Date.now()), for wakeResumingRecent. */
   private sleptAtMs = 0;
   private lastInputAtMs = Date.now();
@@ -958,6 +960,10 @@ class Shell {
 
   /** Foreground and focus a window by id (e.g. a wake path opening content in it). */
   focusWindow(windowId: string): void {
+    // Opened while the hub was in front (from one of its cards): back returns there.
+    const from = this.screenOn ? this.foregroundWindow()?.windowId : undefined;
+    if (from === HOME_WINDOW_ID && windowId !== HOME_WINDOW_ID && windowId !== LAUNCHER_WINDOW_ID) this.openedFromHome.add(windowId);
+    else if (from !== windowId && windowId !== HOME_WINDOW_ID) this.openedFromHome.delete(windowId);
     const index = this.windows.findIndex((w) => w.windowId === windowId);
     if (index < 0) return;
     const target = this.windows[index];
@@ -1090,12 +1096,23 @@ class Shell {
   }
 
   /** Called by a window when the user backs out of its root (double-tap). */
+  /** Focus the app switcher (the open apps), from the system menu. */
+  openAppSwitcher(): void {
+    this.focus = "sidebar";
+    this.syncInputFocus();
+    this.foregroundWindow()?.requestRender();
+    this.config.requestShellRender();
+  }
+
   yieldFocusToSidebar(): void {
     if (this.foregroundWindow()?.windowId === HOME_WINDOW_ID) {
       // Home is the first root: back from it turns the screen off.
       this.sleep();
       return;
     }
+    // An app opened from a hub card backs out to the hub.
+    const foregroundWindowId = this.foregroundWindow()?.windowId;
+    if (foregroundWindowId && this.openedFromHome.delete(foregroundWindowId) && this.goHome()) return;
     // An app's top level backs out to the app list it was opened from; the
     // app list backs out to the home screen.
     const foregroundId = this.foregroundWindow()?.windowId;
@@ -1192,7 +1209,9 @@ class Shell {
       }
 
       this.lastInputAtMs = Date.now();
-      const wokeScreen = !this.screenOn && this.wake("sidebar");
+      // Wake onto the app in front (the home screen at least), not the app switcher:
+      // the wakeword is for the assistant.
+      const wokeScreen = !this.screenOn && this.wake(this.foregroundWindow() ? "window" : "sidebar");
       if (action === "voice-input" && !this.activeVoiceLayer && !this.activeKeyboardLayer) {
         if (this.assistantLayer) {
           // The assistant overlay is up; a wakeword continues that conversation.
@@ -2178,9 +2197,30 @@ class Shell {
     if (!this.screenOn || this.activeVoiceLayer || !this.stack.isAtBase()) return;
     const foreground = this.foregroundWindow();
     if (!foreground) return;
-    // Only these five, in this order (the user's choice); Close app is last, so
-    // a reflexive tap on the first entry never closes the window.
+    // App switcher, the app's options, then these five in this order (the user's choice);
+    // Close app is last, so a reflexive tap never closes the window.
+    // The app's own menu first, when it has one: the band's one menu gesture
+    // then reaches every menu, with no tap-then-hold needed.
+    const appMenu = Boolean(foreground.hasAppMenu?.()) && !foreground.holdToTalk;
     const items: MenuItem[] = [
+      {
+        // The open apps (the switcher), first in every system menu.
+        label: "App switcher",
+        onSelect: (ctx: LayerContext) => {
+          ctx.stack.pop();
+          this.openAppSwitcher();
+        },
+      },
+      ...(appMenu ? [{
+        label: `${foreground.title || "App"} options`,
+        onSelect: (ctx: LayerContext) => {
+          // Keep focus on the window, then hand it the app-menu gesture.
+          layer.keepWindowFocus = true;
+          ctx.stack.pop();
+          // After this click has finished routing, so the gesture meets a settled stack.
+          setTimeout(() => void this.receiveInput(makeInputEvent({ type: "short-then-long-press", source: "watch" })), 0);
+        },
+      }] : []),
       {
         label: "Screen off (keep place)",
         onSelect: (ctx) => {
@@ -2226,7 +2266,8 @@ class Shell {
         },
       }] : []),
     ];
-    const initialSelection = 0;
+    // On the app's options when there are some, else on Screen off: past App switcher.
+    const initialSelection = 1;
     // Closing the menu (back) returns to the app it was opened over.
     const layer = new ShellOverlayMenuLayer(items, undefined, () => this.returnFocusToWindow());
     layer.selectItem(initialSelection);

@@ -16,6 +16,7 @@ export const HUB_CARDS: ReadonlyArray<{ id: string; title: string }> = [
   { id: "health", title: "Health" },
   { id: "stocks", title: "Stocks" },
   { id: "weather", title: "Weather" },
+  { id: "music", title: "Music" },
   { id: "launcher", title: "Apps" },
 ];
 

@@ -2,6 +2,16 @@ import { encodePresentation } from "./presentation-wire"
 import { GrayImage, type PlacedImage } from './image'
 import type { Plane } from './plane'
 
+/** The largest image the glasses take, and its header. */
+const MAX_SURFACE_BYTES = 65536
+const SURFACE_HEADER_BYTES = 5
+const MAX_SURFACE_BANDS = 4
+/**
+ * A band of a split surface uses its key plus this per band. Keep in sync with
+ * SHELL_KEY_LIMIT in ui/layers.ts, below which every shell key is allocated.
+ */
+const SHELL_KEY_BAND_STRIDE = 16384
+
 /**
  * Crop one independently owned, opaque shell surface; never split it into
  * tiles. A fractional rect (TTF-measured layout) widens to the whole pixels it
@@ -32,13 +42,20 @@ export function encodeShellScene(planes: readonly Plane[], screenDepth = 0): Uin
     }
     if (right < left) continue
     const w = right - left + 1, h = bottom - top + 1
-    if (5 + Math.ceil(w / 2) * h > 65536) throw new Error(`Shell surface ${plane.shellKey} exceeds 64 KiB (${w}×${h})`)
-    const cropped = shellCrop(image, left, top, w, h, plane.shellKey!)
     const selections = plane.image.draws
       .filter((d): d is PlacedImage => d.kind === "image" && !!d.presentation)
       .map(d => encodePresentation({ ...d, x: d.x + plane.x, y: d.y + plane.y,
         presentation: { ...d.presentation!, depth: d.presentation!.depth + (plane.depth ?? 0) } }))
-    layers.push({ depth: plane.depth ?? 0, selections, image: cropped.image, x: plane.x + left, y: plane.y + top, key: plane.shellKey!, dim: Math.round((plane.dimUnderneath ?? 1) * 256) })
+    // One glasses image holds at most 64 KiB: a taller surface (a big dialog in
+    // the taller window) goes as horizontal bands, each under its own key.
+    const bandRows = Math.max(1, Math.floor((MAX_SURFACE_BYTES - SURFACE_HEADER_BYTES) / Math.ceil(w / 2)))
+    for (let band = 0, bandTop = 0; bandTop < h; band++, bandTop += bandRows) {
+      if (band >= MAX_SURFACE_BANDS) throw new Error(`Shell surface ${plane.shellKey} is too large (${w}×${h})`)
+      const rows = Math.min(bandRows, h - bandTop)
+      const cropped = shellCrop(image, left, top + bandTop, w, rows, plane.shellKey!)
+      layers.push({ depth: plane.depth ?? 0, selections: band === 0 ? selections : [], image: cropped.image, x: plane.x + left, y: plane.y + top + bandTop,
+        key: plane.shellKey! + band * SHELL_KEY_BAND_STRIDE, dim: Math.round((plane.dimUnderneath ?? 1) * 256) })
+    }
   }
   const result = new Uint8Array(4 + layers.reduce((n, l) => n + 16 + l.image.pixels.length + l.selections.reduce((sum, b) => sum + b.length, 0), 0))
   const view = new DataView(result.buffer); let p = 0

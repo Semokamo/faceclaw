@@ -4,6 +4,12 @@ import { dimPlanes, type Plane } from "../graphics/plane";
 import { spanCurrent } from "../native/frame-timings";
 import { type ConfigSettingBoolean, type ConfigSettingString, type VoiceProvider } from "./dashboard-settings";
 import { type VoiceReplay } from "../native/voice-control";
+
+/**
+ * Shell keys stay below this; the keys above are a split surface's bands. Keep in
+ * sync with SHELL_KEY_BAND_STRIDE in graphics/shell-scene.ts.
+ */
+const SHELL_KEY_LIMIT = 16384;
 import { directionalFallback, isDirectionalInput, type InputEvent } from "./gestures";
 import { toViewport, type Viewport, type ViewportSize } from "./viewport";
 
@@ -168,7 +174,7 @@ export class LayerStack {
   private readonly layers: Layer[];
   private static nextShellKey = 3;
   static allocateShellKey(): number {
-    if (this.nextShellKey > 65535) this.nextShellKey = 3;
+    if (this.nextShellKey >= SHELL_KEY_LIMIT) this.nextShellKey = 3;
     return this.nextShellKey++;
   }
   private readonly shellKeys = new WeakMap<Layer, number>();

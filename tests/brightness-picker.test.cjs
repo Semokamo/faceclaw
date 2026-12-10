@@ -140,7 +140,7 @@ test('system menu: screen off, brightness (in Auto too), voice input, close app;
   shell.openSystemMenu('test');
   const opened = shell.stack.layers.at(-1);
   assert.deepEqual(Array.from(opened.items, (item) => item.label),
-    ['Screen off (keep place)', 'Brightness', 'Voice input', 'Close app']);
+    ['App switcher', 'Screen off (keep place)', 'Brightness', 'Voice input', 'Close app']);
   await shell.stack.handleInput(gestures.makeInputEvent({ type: 'scroll-down' }));
   await shell.stack.handleInput(gestures.makeInputEvent({ type: 'click', source: 'ring' }));
   assert.ok(shell.stack.topMatches((layer) => layer instanceof f.picker.BrightnessPickerLayer));
@@ -149,7 +149,7 @@ test('system menu: screen off, brightness (in Auto too), voice input, close app;
   assert.equal(shell.focus, 'window');
 });
 
-test('one menu gesture: only the five system entries, the gesture toggles the menu, and close-app closes the app', async () => {
+test('one menu gesture: the app\'s options, then the five system entries; the gesture toggles the menu, and close-app closes the app', async () => {
   const f = fixture('auto');
   const { shell } = load('app/ui/shell/shell.ts', {
     '../../graphics/image': graphics, '../layers': layers, '../menu': menu, '../gestures': gestures,
@@ -166,8 +166,15 @@ test('one menu gesture: only the five system entries, the gesture toggles the me
   assert.equal(shell.toggleMenu(), true);
   const opened = shell.stack.layers.at(-1);
   assert.deepEqual(Array.from(opened.items, (item) => item.label),
-    ['Screen off (keep place)', 'Brightness', 'Voice input', 'Close app']);
-  void received;
+    ['App switcher', 'Notes options', 'Screen off (keep place)', 'Brightness', 'Voice input', 'Close app']);
+  // It opens on the app's options; selecting them hands the window its menu gesture.
+  await shell.stack.handleInput(gestures.makeInputEvent({ type: 'click', source: 'ring' }));
+  assert.ok(shell.stack.isAtBase());
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.ok(received.includes('short-then-long-press'), received.join());
+  assert.equal(shell.toggleMenu(), true);
+  assert.ok(!shell.stack.isAtBase());
   // The same gesture closes the menu it opened.
   assert.equal(shell.toggleMenu(), true);
   assert.ok(shell.stack.isAtBase());

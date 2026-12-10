@@ -165,7 +165,10 @@ export function createCaptionsAppWindow(options: CaptionsAppOptions): InProcessW
     layer.clear();
     startCapture();
   };
-  const layer = new CaptionsLayer(options.translate, () => app.requestRender(), (on) => {
+  // The voice bridge reports its status as soon as the layer subscribes, before the
+  // window exists: renders wait for it.
+  let render = (): void => {};
+  const layer = new CaptionsLayer(options.translate, () => render(), (on) => {
     if (on) startCapture();
     else options.stopContinuousVoiceCapture();
   });
@@ -193,6 +196,7 @@ export function createCaptionsAppWindow(options: CaptionsAppOptions): InProcessW
       options.onClosed();
     },
   });
+  render = () => app.requestRender();
   startCapture();
   return app;
 }
