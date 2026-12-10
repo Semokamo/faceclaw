@@ -119,6 +119,11 @@ export interface MediaControllerBridge {
   skipToQueueItem(id: number): Promise<void>;
   /** Jump within the playing song, when the player allows it. */
   seekTo?(positionMs: number): Promise<void>;
+  /**
+   * Play from the phone's own music library: songs matching `query` ("song", "artist",
+   * "album", "playlist" or "any"). What plays, or null when nothing matched.
+   */
+  playFromLibrary?(query: string, kind: string): Promise<string | null>;
   /** Media volume normalized to 0..100; -1 when unavailable. */
   getMediaVolumePercent(): number;
   setMediaVolumePercent(volumePercent: number): void;

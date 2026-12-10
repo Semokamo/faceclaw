@@ -402,6 +402,11 @@ class TelegramLayer implements Layer {
     ctx.actions.requestRender();
   }
 
+  /** Open a chat from outside the window (the assistant). */
+  showChat(chat: TelegramChat): void {
+    this.openChat(chat);
+  }
+
   private openChat(chat: TelegramChat): void {
     this.listView = this.view === "favorites" ? "favorites" : "chats";
     this.view = "chat";
@@ -533,9 +538,25 @@ function telegramMenuItems(client: TelegramClient): MenuItem[] {
   return items;
 }
 
+/** The open Telegram window's page, for the assistant's telegram.open_chat; null when closed. */
+let openLayer: TelegramLayer | null = null;
+/** A chat to show once the window opens (asked for while it was closed). */
+let pendingChatId: number | null = null;
+
+/** Show a chat in the Telegram window: now if it is open, else as soon as it opens. */
+export function showTelegramChat(chatId: number): void {
+  const chat = telegramClient().chat(chatId);
+  if (openLayer && chat) openLayer.showChat(chat);
+  else pendingChatId = chatId;
+}
+
 export function createTelegramAppWindow(options: InProcessAppOptions): InProcessWindow {
   const client = telegramClient();
   const layer = new TelegramLayer(client);
+  openLayer = layer;
+  const pending = pendingChatId === null ? undefined : client.chat(pendingChatId);
+  pendingChatId = null;
+  if (pending) layer.showChat(pending);
   const app = createInProcessWindow({
     appId: "telegram",
     windowId: TELEGRAM_WINDOW_ID,
@@ -552,6 +573,7 @@ export function createTelegramAppWindow(options: InProcessAppOptions): InProcess
     setSurfaceVisible: options.setSurfaceVisible,
     removeSurface: options.removeSurface,
     onClosed: () => {
+      if (openLayer === layer) openLayer = null;
       unsubscribe();
       client.closeOpenChat();
       options.onClosed();

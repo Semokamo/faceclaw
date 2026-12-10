@@ -8,6 +8,7 @@ import {
   type BrightnessSetting,
   type PhoneInputStyle,
 } from '../ui/dashboard-settings';
+import { aiServerLine, editAiServer } from './ai-server-settings';
 import { telegramClient } from '../apps/telegram/telegram-app';
 import { type TelegramChatKind } from '../apps/telegram/telegram-client';
 import { hubCardLayout, moveHubCard, resetHubCards, toggleHubCard } from '../apps/home/home-card-layout';
@@ -183,6 +184,17 @@ export class SettingsViewModel extends Observable {
       }
       this.notifyPropertyChange("hubCardsLine", this.hubCardsLine);
     }
+  }
+
+  // ---- AI server ----
+
+  get aiServerLine(): string {
+    return aiServerLine();
+  }
+
+  async onAiServerTap(): Promise<void> {
+    await editAiServer();
+    this.notifyPropertyChange("aiServerLine", this.aiServerLine);
   }
 
   // ---- app folders ----

@@ -50,6 +50,15 @@
                 <Label text="{{ hubCardsLine }}" textWrap="true" class="settings-form-hint" />
             </StackLayout>
 
+            <!-- An OpenAI-compatible server (a local LLM) for the assistant and transcription. -->
+            <StackLayout class="settings-form-row">
+                <GridLayout rows="auto" columns="*,auto">
+                    <Label col="0" text="AI server" class="settings-form-label" verticalAlignment="center" />
+                    <Button col="1" text="Edit" textWrap="false" tap="{{ onAiServerTap }}" class="settings-picker-button" />
+                </GridLayout>
+                <Label text="{{ aiServerLine }}" textWrap="true" class="settings-form-hint" />
+            </StackLayout>
+
             <!-- Which apps sit in which folder of the app list. -->
             <StackLayout class="settings-form-row">
                 <GridLayout rows="auto" columns="*,auto">

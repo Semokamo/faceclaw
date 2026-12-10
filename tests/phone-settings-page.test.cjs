@@ -28,6 +28,7 @@ function fixture() {
     '../ui/dashboard-settings': settings,
     '../ui/shell/shell': { shell: { getBatteryLevels: () => levels, onBatteryLevelsChanged: subscribe(batteryListeners) } },
     '../apps/telegram/telegram-app': { telegramClient: () => ({ state: 'needs-phone', ensureChat: () => undefined, chatList: () => [], loadMoreChats() {} }) },
+    './ai-server-settings': { aiServerLine: () => 'Not set', editAiServer: async () => {} },
     '../apps/all-apps': { ALL_APPS: [] },
     '../apps/launcher': { launcherEntries: () => [] },
     '../apps/launcher/launcher-folders': { FOLDER_NAME_MAX_LENGTH: 24, getFolderAssignments: () => ({}), getFolders: () => new Map(), renameFolder() { return 0; }, resolveFolderName: name => name, setAppFolder() {} },

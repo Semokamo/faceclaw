@@ -22,6 +22,12 @@
 - (void)playPause;
 /** Shuffle songs (YES) or play in order (NO). */
 - (void)setShuffle:(BOOL)on;
+/**
+ * Play songs from the library matching `query` (title, then artist, then album; kind
+ * "song", "artist", "album" or "playlist" narrows it). Returns what plays ("Title · Artist"),
+ * or "" when nothing matched.
+ */
+- (NSString *)playMatching:(NSString *)query kind:(NSString *)kind;
 - (void)skipNext;
 - (void)skipPrevious;
 /**

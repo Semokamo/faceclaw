@@ -111,26 +111,14 @@ test('there is no Watch section: the watch remote is not offered', () => {
   assert.equal(settingsEnv().sections.some(item => item.label === 'Watch'), false);
 });
 
-test('Venice web search row follows the current URL and never appears for other providers', () => {
+test('Server web search row shows for any OpenAI-compatible URL', () => {
   const env = settingsEnv();
-  assert.equal(env.labels().includes('Venice web search'), false);
   assert.equal(env.searchSetting.defaultValue, false);
   assert.equal(env.searchSetting.get(), false);
-
   env.setUrl(' https://api.venice.ai/api/v1/ ');
   assert.equal(env.labels().includes('Venice web search'), true);
-
   env.setUrl('https://openwebui.example/api');
-  assert.equal(env.labels().includes('Venice web search'), false);
-
-  env.setUrl('https://api.venice.ai/api/v1/chat/completions');
   assert.equal(env.labels().includes('Venice web search'), true);
-
-  env.setUrl('https://api.venice.ai.evil.example/api/v1');
-  assert.equal(env.labels().includes('Venice web search'), false);
-
-  env.setUrl('http://api.venice.ai/api/v1');
-  assert.equal(env.labels().includes('Venice web search'), false);
 });
 
 test('Venice web search row also requires the OpenAI-compatible model to be selected', () => {

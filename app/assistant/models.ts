@@ -1,5 +1,4 @@
 import { isLocalModelReady, isLocalModelSupported, LOCAL_MODEL } from "../native/local-llm";
-import { isVeniceApiBaseUrl } from "../native/openai-chat";
 
 export const ASSISTANT_MODEL_VALUES = [
   "auto",
@@ -140,7 +139,7 @@ export function resolveAssistantModel(
       model,
       apiKey: keys.openAiCompatibleKey?.trim() ?? "",
       baseUrl,
-      webSearch: isVeniceApiBaseUrl(baseUrl) && keys.veniceWebSearch === true,
+      webSearch: keys.veniceWebSearch === true,
     };
   }
   if (definition.provider === "local") {

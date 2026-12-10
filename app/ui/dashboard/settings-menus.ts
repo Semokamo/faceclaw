@@ -107,7 +107,6 @@ import { NotificationFilterLayer } from "../notification-filter";
 import { compatibleModelDiscoveryMenuItem } from "../openai-compatible-model-picker";
 import { keyboardSettingsMenuItem } from "../keyboard-settings";
 import { keybindingsMenuItem } from "../keybinding-settings";
-import { isVeniceApiBaseUrl } from "../../native/openai-chat";
 
 /** The Settings section the Notifications app's "Settings" menu item opens. */
 export const NOTIFICATIONS_SETTINGS_SECTION = "Notifications";
@@ -190,8 +189,7 @@ function settingsSections(): SettingsSection[] {
               setModel: (model) => assistantOpenAiCompatibleModelSetting.set(model),
             }, assistantOpenAiCompatibleModelSetting),
             textSettingMenuItem(assistantOpenAiCompatibleModelSetting),
-            ...(isVeniceApiBaseUrl(assistantOpenAiCompatibleUrlSetting.get())
-              ? [toggleSettingMenuItem(veniceWebSearchSetting)] : []),
+            toggleSettingMenuItem(veniceWebSearchSetting),
           ] : []),
           // iOS's on-phone model is Apple Intelligence; Android downloads one.
           global.isIOS ? systemModelMenuItem() : localModelMenuItem(),

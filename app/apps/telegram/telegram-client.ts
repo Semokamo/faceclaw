@@ -7,6 +7,8 @@
 import { compareChatOrder, messageContentText, photoFileId, replyToMessageId, voiceFileId, normalizeLoginCode, normalizePhoneNumber, userDisplayName } from "./telegram-core";
 
 /** The native TDLib JSON client (FaceclawTelegram on iOS). */
+/** How many chats findChats offers at most. */
+const FIND_CHATS_LIMIT = 5;
 export interface TdJson {
   createClient(): number;
   send(clientId: number, request: string): void;
@@ -384,6 +386,52 @@ export class TelegramClient {
     this.chatRequests.add(chatId);
     this.request({ "@type": "getChat", chat_id: chatId }).catch(() => {});
     return undefined;
+  }
+
+  /**
+   * Chats and people whose name matches `query` (my chats first, then my contacts), best
+   * match first. For the assistant: "message Sara", "open the family group".
+   */
+  async findChats(query: string, limit = FIND_CHATS_LIMIT): Promise<TelegramChat[]> {
+    const wanted = query.trim();
+    if (!wanted || this.authState !== "ready") return [];
+    const ids: number[] = [];
+    for (const method of ["searchChats", "searchChatsOnServer"]) {
+      if (ids.length >= limit) break;
+      const found = await this.request({ "@type": method, query: wanted, limit }).catch(() => null);
+      for (const id of found?.chat_ids ?? []) if (!ids.includes(Number(id))) ids.push(Number(id));
+    }
+    if (ids.length < limit) {
+      // A contact I have never written to has no chat yet: make the private one.
+      const contacts = await this.request({ "@type": "searchContacts", query: wanted, limit }).catch(() => null);
+      for (const userId of contacts?.user_ids ?? []) {
+        const chat = await this.request({ "@type": "createPrivateChat", user_id: userId, force: false }).catch(() => null);
+        const id = Number(chat?.id);
+        if (id && !ids.includes(id)) ids.push(id);
+      }
+    }
+    const chats: TelegramChat[] = [];
+    for (const id of ids.slice(0, limit)) {
+      let chat = this.chats.get(id);
+      if (!chat) {
+        const raw = await this.request({ "@type": "getChat", chat_id: id }).catch(() => null);
+        if (raw) this.handleNewChat(raw);
+        chat = this.chats.get(id);
+      }
+      if (chat) chats.push(chat);
+    }
+    return chats;
+  }
+
+  /** Send text to a chat by id, open or not. */
+  async sendTextTo(chatId: number, text: string): Promise<void> {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    await this.request({
+      "@type": "sendMessage",
+      chat_id: chatId,
+      input_message_content: { "@type": "inputMessageText", text: { "@type": "formattedText", text: trimmed } },
+    });
   }
 
   /** Send text to the open chat, as a reply to `replyToId` when given. */

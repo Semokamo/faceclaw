@@ -167,6 +167,12 @@ export class AppleMusicControllerBridge implements MediaControllerBridge {
     this.native().seekToMs(Math.max(0, positionMs));
   }
 
+  async playFromLibrary(query: string, kind: string): Promise<string | null> {
+    if (!this.hasAccess() && !(await this.requestAccess())) return null;
+    const playing = String(this.native().playMatchingKind(query, kind) ?? "");
+    return playing || null;
+  }
+
   async sendCustomAction(action: string): Promise<void> {
     if (action === APPLE_MUSIC_SHUFFLE || action === APPLE_MUSIC_IN_ORDER) {
       this.native().setShuffle(action === APPLE_MUSIC_SHUFFLE);
@@ -402,6 +408,11 @@ export class IosMediaControllerBridge implements MediaControllerBridge {
 
   async seekTo(positionMs: number): Promise<void> {
     await this.active().seekTo?.(positionMs);
+  }
+
+  /** Always Apple Music: the library is the phone's. */
+  async playFromLibrary(query: string, kind: string): Promise<string | null> {
+    return this.appleMusic.playFromLibrary(query, kind);
   }
 
   async refresh(): Promise<void> {

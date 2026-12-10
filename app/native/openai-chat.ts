@@ -14,7 +14,7 @@ export function isVeniceApiBaseUrl(input: string): boolean {
 export type OpenAiCompatibleStreamOptions = LlmStreamOptions & {
   /** Explicit API root, for example https://api.venice.ai/api/v1 or https://host/api. */
   baseUrl: string;
-  /** Venice-only web search; never sent to other compatible providers. */
+  /** The server's web search: Venice's parameter on Venice, Open WebUI's `features` elsewhere. */
   webSearch?: boolean;
 };
 
@@ -131,6 +131,9 @@ export function streamOpenAiCompatibleChat(options: OpenAiCompatibleStreamOption
   // when a saved Venice preference is still enabled.
   if (options.webSearch === true && isVeniceApiBaseUrl(baseUrl)) {
     body.venice_parameters = { enable_web_search: "on" };
+  } else if (options.webSearch === true) {
+    // Open WebUI's switch for its own web search; other servers ignore the field.
+    body.features = { web_search: true };
   }
   // Do not send provider-specific reasoning fields by default. Compatible
   // servers vary widely; advanced reasoning controls can be added separately.

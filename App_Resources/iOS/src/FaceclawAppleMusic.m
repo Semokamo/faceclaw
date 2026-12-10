@@ -216,6 +216,38 @@ static NSDictionary *BrowseRow(NSString *mediaId, NSString *title, NSString *sub
     [self notifyChanged];
 }
 
+- (NSString *)playMatching:(NSString *)query kind:(NSString *)kind {
+    if (![self hasPermission] || !query.length) return @"";
+    NSArray<MPMediaItem *> *items = nil;
+    NSString *label = nil;
+    if ([kind isEqualToString:@"playlist"]) {
+        MPMediaQuery *playlists = MPMediaQuery.playlistsQuery;
+        [playlists addFilterPredicate:[MPMediaPropertyPredicate predicateWithValue:query
+            forProperty:MPMediaPlaylistPropertyName comparisonType:MPMediaPredicateComparisonContains]];
+        MPMediaItemCollection *playlist = playlists.collections.firstObject;
+        items = playlist.items;
+        label = [playlist valueForProperty:MPMediaPlaylistPropertyName];
+    } else {
+        NSArray<NSString *> *properties = [kind isEqualToString:@"artist"] ? @[MPMediaItemPropertyArtist]
+            : [kind isEqualToString:@"album"] ? @[MPMediaItemPropertyAlbumTitle]
+            : [kind isEqualToString:@"song"] ? @[MPMediaItemPropertyTitle]
+            : @[MPMediaItemPropertyTitle, MPMediaItemPropertyArtist, MPMediaItemPropertyAlbumTitle];
+        for (NSString *property in properties) {
+            MPMediaQuery *songs = MPMediaQuery.songsQuery;
+            [songs addFilterPredicate:[MPMediaPropertyPredicate predicateWithValue:query
+                forProperty:property comparisonType:MPMediaPredicateComparisonContains]];
+            if (songs.items.count) { items = songs.items; break; }
+        }
+    }
+    if (!items.count) return @"";
+    MPMusicPlayerController *player = MPMusicPlayerController.systemMusicPlayer;
+    [player setQueueWithItemCollection:[MPMediaItemCollection collectionWithItems:items]];
+    [player play];
+    [self notifyChanged];
+    MPMediaItem *first = items.firstObject;
+    return label ?: [NSString stringWithFormat:@"%@ · %@", first.title ?: @"", first.artist ?: @""];
+}
+
 - (void)setShuffle:(BOOL)on {
     if (![self hasPermission]) return;
     MPMusicPlayerController.systemMusicPlayer.shuffleMode = on ? MPMusicShuffleModeSongs : MPMusicShuffleModeOff;

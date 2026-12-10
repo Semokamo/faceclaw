@@ -1264,10 +1264,10 @@ export const assistantOpenAiCompatibleModelSetting = new ConfigSettingString({
 
 export const veniceWebSearchSetting = new ConfigSettingBoolean({
   id: "venice-web-search",
-  label: "Venice web search",
+  label: "Server web search",
   storageKey: "assistant.veniceWebSearch",
   defaultValue: false,
-  description: "Allow supported Venice models to search the web for current information. Shown only when OpenAI-compatible is the assistant model and its URL is the official Venice API. Search queries are processed by Venice's search service and may incur additional charges.",
+  description: "Ask the OpenAI-compatible server to search the web for current information: Venice's web search on the Venice API, Open WebUI's web search on other servers (servers without one ignore it). Search queries go to the server's search service.",
 });
 
 export const elevenLabsApiKeySetting = new ConfigSettingString({
