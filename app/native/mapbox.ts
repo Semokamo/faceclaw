@@ -68,6 +68,8 @@ export type Route = {
   /** Full route geometry as [lon, lat] pairs. */
   coordinates: Array<[number, number]>;
   steps: RouteStep[];
+  /** One line telling this route from its alternatives ("U2 › Bus 100" or "via A9"); "" when there is none. */
+  summary?: string;
 };
 
 export function getMapboxToken(): string {

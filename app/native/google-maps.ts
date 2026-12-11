@@ -9,7 +9,7 @@ import { fetchWithUserAgent } from "../util/http";
 import type { GeocodeCandidate, Route, RouteProfile } from "./mapbox";
 import {
   parseGooglePlaces,
-  parseGoogleRoute,
+  parseGoogleRoutes,
   placesRequestBody,
   PLACES_FIELD_MASK,
   routesRequestBody,
@@ -75,7 +75,12 @@ export async function googleGeocode(query: string, proximity: LatLon | null, lim
   return parseGooglePlaces(body, proximity);
 }
 
-export async function googleRoute(origin: LatLon, destination: LatLon, profile: RouteProfile): Promise<Route> {
+/** The routes Google suggests, best first. */
+export async function googleRoutes(origin: LatLon, destination: LatLon, profile: RouteProfile): Promise<Route[]> {
   const body = await postJson(ROUTES_URL, ROUTES_FIELD_MASK, routesRequestBody(origin, destination, profile), "Google directions");
-  return parseGoogleRoute(body);
+  return parseGoogleRoutes(body);
+}
+
+export async function googleRoute(origin: LatLon, destination: LatLon, profile: RouteProfile): Promise<Route> {
+  return (await googleRoutes(origin, destination, profile))[0]!;
 }

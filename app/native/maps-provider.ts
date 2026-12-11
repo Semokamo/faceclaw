@@ -5,7 +5,7 @@
  * shows directions without the map picture.
  */
 import { fetchRoute as mapboxRoute, geocodeForward as mapboxGeocode, isMapboxConfigured, type GeocodeCandidate, type Route, type RouteProfile } from "./mapbox";
-import { googleGeocode, googleRoute, isGoogleMapsConfigured } from "./google-maps";
+import { googleGeocode, googleRoute, googleRoutes, isGoogleMapsConfigured } from "./google-maps";
 
 type LatLon = { longitude: number; latitude: number };
 
@@ -20,6 +20,12 @@ export function supportsTransit(): boolean {
 
 export function geocodeForward(query: string, proximity: LatLon | null, limit = 5): Promise<GeocodeCandidate[]> {
   return isGoogleMapsConfigured() ? googleGeocode(query, proximity, limit) : mapboxGeocode(query, proximity, limit);
+}
+
+/** The suggested routes, best first: Google's alternatives, or Mapbox's one route. */
+export async function fetchRoutes(origin: LatLon, destination: LatLon, profile: RouteProfile): Promise<Route[]> {
+  if (isGoogleMapsConfigured()) return googleRoutes(origin, destination, profile);
+  return [await fetchRoute(origin, destination, profile)];
 }
 
 export function fetchRoute(origin: LatLon, destination: LatLon, profile: RouteProfile): Promise<Route> {

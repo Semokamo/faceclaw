@@ -52,6 +52,7 @@ function fixture() {
     supportsTransit: () => false,
     geocodeForward: (...args) => modules['../../native/mapbox'].geocodeForward(...args),
     fetchRoute: (...args) => modules['../../native/mapbox'].fetchRoute(...args),
+    fetchRoutes: async (...args) => [await modules['../../native/mapbox'].fetchRoute(...args)],
   };
   const global = { postMessage: message => messages.push(message) };
   const source = fs.readFileSync(path.join(__dirname, '../app/apps/navigate/navigate-app.worker.ts'), 'utf8') +

@@ -12,6 +12,7 @@ const EARTH_RADIUS_M = 6_371_000;
 export const PLACES_BIAS_RADIUS_M = 50_000;
 
 export const ROUTES_FIELD_MASK = [
+  "routes.description",
   "routes.distanceMeters",
   "routes.duration",
   "routes.polyline.encodedPolyline",
@@ -41,6 +42,8 @@ export function routesRequestBody(origin: LatLon, destination: LatLon, profile: 
     destination: waypoint(destination),
     travelMode: TRAVEL_MODES[profile],
     languageCode: "en",
+    // Several routes to choose from (Navigate lists them before guiding).
+    computeAlternativeRoutes: true,
   };
 }
 
@@ -132,8 +135,45 @@ export function transitInstruction(details: any): string {
 
 /** The first route of a computeRoutes response, as Navigate's Route; throws when there is none. */
 export function parseGoogleRoute(body: any): Route {
-  const route = body?.routes?.[0];
-  if (!route) throw new Error("Google found no route.");
+  return parseGoogleRoutes(body)[0]!;
+}
+
+/** Every route of a computeRoutes response (best first) that parses; throws when there is none. */
+export function parseGoogleRoutes(body: any): Route[] {
+  const raw: any[] = Array.isArray(body?.routes) ? body.routes : [];
+  if (!raw.length) throw new Error("Google found no route.");
+  const routes: Route[] = [];
+  let firstError: unknown = null;
+  for (const route of raw) {
+    try {
+      routes.push(parseOneRoute(route));
+    } catch (error) {
+      firstError ??= error;
+    }
+  }
+  if (!routes.length) throw firstError;
+  return routes;
+}
+
+/** "U2 › Bus 100 · leaves 12:20" for transit (its lines in order); "via A9" otherwise. */
+export function routeSummary(route: any): string {
+  const lines: string[] = [];
+  let departs = "";
+  for (const leg of route?.legs ?? []) {
+    for (const step of leg?.steps ?? []) {
+      const details = step?.transitDetails;
+      if (!details) continue;
+      const line = details.transitLine ?? {};
+      lines.push(String(line.nameShort || line.name || line.vehicle?.name?.text || "transit").trim());
+      departs ||= String(details.localizedValues?.departureTime?.time?.text ?? "").replace(/\s/g, " ").trim();
+    }
+  }
+  if (lines.length) return `${lines.join(" › ")}${departs ? ` · leaves ${departs}` : ""}`;
+  const description = String(route?.description ?? "").trim();
+  return description ? `via ${description}` : "";
+}
+
+function parseOneRoute(route: any): Route {
   const coordinates = decodePolyline(String(route.polyline?.encodedPolyline ?? ""));
   if (coordinates.length < 2) throw new Error("Google returned an empty route.");
   const steps: RouteStep[] = [];
@@ -174,6 +214,7 @@ export function parseGoogleRoute(body: any): Route {
     durationSec: parseDurationSec(route.duration),
     coordinates,
     steps,
+    summary: routeSummary(route),
   };
 }
 

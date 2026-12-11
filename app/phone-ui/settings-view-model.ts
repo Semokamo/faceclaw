@@ -7,6 +7,7 @@ import {
   phoneInputStyleSetting,
   type BrightnessSetting,
   type PhoneInputStyle,
+  googleMapsApiKeySetting,
 } from '../ui/dashboard-settings';
 import { aiServerLine, editAiServer } from './ai-server-settings';
 import { appleHealthProblem, appleHealthSyncAvailable, connectAppleHealth } from '../health/apple-health-sync';
@@ -191,6 +192,25 @@ export class SettingsViewModel extends Observable {
 
   get aiServerLine(): string {
     return aiServerLine();
+  }
+
+  get googleMapsKeyLine(): string {
+    return googleMapsApiKeySetting.get().trim()
+      ? "Set. Navigate uses Google for places, routes and public transport."
+      : "Not set. Needs Routes API and Places API (New) turned on for the key.";
+  }
+
+  async onGoogleMapsKeyTap(): Promise<void> {
+    const answer = await Dialogs.prompt({
+      title: "Google Maps key",
+      message: "Paste the API key. Leave empty to remove it.",
+      okButtonText: "Save",
+      cancelButtonText: "Cancel",
+      defaultText: googleMapsApiKeySetting.get(),
+    });
+    if (!answer.result) return;
+    googleMapsApiKeySetting.set(answer.text.trim());
+    this.notifyPropertyChange("googleMapsKeyLine", this.googleMapsKeyLine);
   }
 
   get appleHealthVisible(): boolean {

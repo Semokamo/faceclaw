@@ -78,7 +78,7 @@ import {
   type CompassEvent,
   type TrackedLocation,
 } from "./navigation-sensors";
-import { fetchRoute, geocodeForward, isMapsConfigured, supportsTransit } from "../../native/maps-provider";
+import { fetchRoute, fetchRoutes, geocodeForward, isMapsConfigured, supportsTransit } from "../../native/maps-provider";
 import {
   fetchStaticMapGray,
   isMapboxConfigured,
@@ -127,7 +127,8 @@ const largeFont = getFont("terminus32");
 const mediumFont = getFont("terminus24");
 const smallFont = getDefaultSmallFont();
 
-type NavPhase = "idle" | "acquiring" | "routing" | "navigating" | "map" | "arrived";
+/** choosing: the suggested routes are listed for the wearer to pick one. */
+type NavPhase = "idle" | "acquiring" | "routing" | "choosing" | "navigating" | "map" | "arrived";
 type MapMode = "follow" | "overview";
 
 type NavWindow = {
@@ -197,6 +198,9 @@ let destinationPlace = "";
 let destination: { longitude: number; latitude: number } | null = null;
 let profile: RouteProfile = "driving";
 let follower: RouteFollower | null = null;
+/** The routes offered while choosing, best first, and the highlighted one. */
+let routeChoices: Route[] = [];
+let choiceIndex = 0;
 let progress: RouteProgress | null = null;
 let lastFix: TrackedLocation | null = null;
 let lastBearingDeg = 0;
@@ -517,9 +521,11 @@ async function startNavigationTo(target: NavTarget, requestedProfile: RouteProfi
 
     statusMessage = `Routing to ${destinationName}...`;
     render();
-    const route = await fetchRoute(fix, destination, profile);
+    const routes = await fetchRoutes(fix, destination, profile);
     checkCurrent();
-    adoptRoute(route);
+    const route = routes[0]!;
+    if (routes.length > 1) offerRoutes(routes);
+    else adoptRoute(route);
     // Saved destinations already have a row of their own on the idle page;
     // everything else (voice, assistant, a re-picked recent) goes on the
     // recent list, most recent first.
@@ -532,7 +538,7 @@ async function startNavigationTo(target: NavTarget, requestedProfile: RouteProfi
       });
     }
     if (window) post({ type: "focus-window", windowId: window.windowId });
-    return startSummary(picked, candidates, route);
+    return routes.length > 1 ? choiceSummary(picked, routes) : startSummary(picked, candidates, route);
   } catch (error) {
     if (generation !== navigationGeneration) throw error;
     const message = String((error as Error)?.message ?? error);
@@ -554,7 +560,17 @@ async function startNavigationTo(target: NavTarget, requestedProfile: RouteProfi
   }
 }
 
+/** List the suggested routes on the lenses; a tap starts guidance on the highlighted one. */
+function offerRoutes(routes: Route[]): void {
+  routeChoices = routes;
+  choiceIndex = 0;
+  phase = "choosing";
+  statusMessage = "";
+  render();
+}
+
 function adoptRoute(route: Route): void {
+  routeChoices = [];
   follower = new RouteFollower(route);
   progress = null;
   phase = "navigating";
@@ -573,6 +589,7 @@ function stopNavigation(finalStatus: string): void {
   ++navigationGeneration;
   phase = "idle";
   statusMessage = finalStatus;
+  routeChoices = [];
   follower = null;
   progress = null;
   destination = null;
@@ -941,7 +958,14 @@ function startSummary(picked: GeocodeCandidate, candidates: GeocodeCandidate[], 
   return parts.join(" ");
 }
 
+function choiceSummary(picked: GeocodeCandidate, routes: Route[]): string {
+  const options = routes.map((route, index) =>
+    `${index + 1}) ${formatDurationLong(route.durationSec)}, ${formatDistance(route.distanceMeters)}${route.summary ? `, ${route.summary}` : ""}`);
+  return `Found ${routes.length} routes to ${picked.name}; they are listed on the glasses and the user taps one to start. ${options.join("; ")}.`;
+}
+
 function describeRouteStatus(): string {
+  if (phase === "choosing") return `Choosing between ${routeChoices.length} routes to ${destinationName}.`;
   if (phase === "map") return "Showing the map around your current location. No destination set.";
   if (phase === "arrived") return `Arrived at ${destinationName}.`;
   if (phase !== "navigating" || !follower) return "Navigation is not active.";
@@ -1350,6 +1374,21 @@ function handleInput(win: NavWindow, event: InputEvent, frameId: number): void {
     renderAndSubmit(win, frameId);
     return;
   }
+  if (phase === "choosing") {
+    if (event.type === "click") {
+      const route = routeChoices[choiceIndex];
+      if (route) adoptRoute(route);
+    } else if (event.type === "double-click") {
+      stopNavigation("");
+    } else if (event.type === "scroll-up" || event.type === "scroll-down") {
+      choiceIndex = Math.max(0, Math.min(routeChoices.length - 1, choiceIndex + (event.type === "scroll-down" ? 1 : -1)));
+    } else {
+      frameTimings.finishFrame(frameId, "discarded: navigate ignored input");
+      return;
+    }
+    renderAndSubmit(win, frameId);
+    return;
+  }
   if (event.type === "double-click") {
     frameTimings.finishFrame(frameId, "discarded: navigate yielded focus");
     post({ type: "yield-focus", windowId: win.windowId });
@@ -1421,6 +1460,8 @@ function paintContent(win: NavWindow): GrayImage {
     paintEdit(image, win, editing);
   } else if (phase === "map") {
     paintMap(image, win);
+  } else if (phase === "choosing") {
+    paintChoosing(image, win);
   } else if (phase === "idle" || phase === "acquiring" || phase === "routing") {
     paintIdle(image, win);
   } else {
@@ -1559,6 +1600,9 @@ function paintNavigating(image: GrayImage, win: NavWindow): void {
       const angle = headHeadingDeg === null ? 0 : headHeadingDeg - mapFetchedBearingDeg;
       drawChevron(image, MAP_SIZE / 2, MAP_SIZE / 2, angle);
     }
+  } else if (follower && !isMapboxConfigured()) {
+    // No map picture without Mapbox: the route itself, drawn.
+    drawRouteSketch(image, follower.route.coordinates, 0, 0, MAP_SIZE, MAP_SIZE, progress?.snapped ?? currentPosition());
   } else {
     image.drawRect(0, 0, MAP_SIZE, MAP_SIZE, 60);
     const text = mapLastError ? "Map unavailable" : "Loading map...";
@@ -1623,6 +1667,89 @@ function paintNavigating(image: GrayImage, win: NavWindow): void {
   }
   const modeHint = mapMode === "follow" ? "overview" : "follow";
   drawFooter(image, win.viewport, `${GESTURE_SCROLL} zoom   ${GESTURE_CLICK} ${modeHint}   ${GESTURE_DOUBLE_CLICK} back`, x);
+}
+
+/** Route list rows: each is a time line and a detail line, this far apart from the next row. */
+const CHOICE_ROW_GAP = 6;
+const CHOICE_PAD = 4;
+const CHOICE_ROUTE_VALUE = 230;
+const CHOICE_OTHER_ROUTE_VALUE = 80;
+
+/** The suggested routes: the highlighted one drawn on the left, the list on the right. */
+function paintChoosing(image: GrayImage, win: NavWindow): void {
+  const chosen = routeChoices[choiceIndex];
+  routeChoices.forEach((route, index) => {
+    if (index !== choiceIndex) drawRouteSketch(image, route.coordinates, 0, 0, MAP_SIZE, MAP_SIZE, null, CHOICE_OTHER_ROUTE_VALUE, allRoutePoints());
+  });
+  if (chosen) drawRouteSketch(image, chosen.coordinates, 0, 0, MAP_SIZE, MAP_SIZE, currentPosition(), CHOICE_ROUTE_VALUE, allRoutePoints());
+  const { padding } = win.viewport;
+  const x = PANEL_X + PANEL_INSET;
+  const width = win.viewportWidth - padding.right - x;
+  image.drawText(smallFont, x, padding.top, truncateText(smallFont, destinationName, width), 170);
+  const rowHeight = mediumFont.lineHeight + smallFont.lineHeight + 2 * CHOICE_PAD + CHOICE_ROW_GAP;
+  const listTop = padding.top + smallFont.lineHeight + CHOICE_ROW_GAP;
+  const visible = Math.max(1, Math.floor((footerY(win.viewport) - listTop) / rowHeight));
+  const first = Math.max(0, Math.min(choiceIndex - visible + 1, routeChoices.length - visible));
+  routeChoices.slice(first, first + visible).forEach((route, offset) => {
+    const index = first + offset;
+    const y = listTop + offset * rowHeight;
+    const selected = index === choiceIndex;
+    if (selected) image.drawRect(x - CHOICE_PAD, y, width + CHOICE_PAD, rowHeight - CHOICE_ROW_GAP, 200);
+    const time = `${formatDurationShort(route.durationSec)} · ${formatClock(Date.now() + route.durationSec * 1000)}`;
+    image.drawText(mediumFont, x, y + CHOICE_PAD, truncateText(mediumFont, time, width - CHOICE_PAD), selected ? 250 : 190);
+    const detail = route.summary || formatDistance(route.distanceMeters);
+    image.drawText(smallFont, x, y + CHOICE_PAD + mediumFont.lineHeight, truncateText(smallFont, detail, width - CHOICE_PAD), selected ? 220 : 150);
+  });
+  drawFooter(image, win.viewport, `${GESTURE_SCROLL} routes   ${GESTURE_CLICK} go   ${GESTURE_DOUBLE_CLICK} cancel`, x);
+}
+
+/** Every route choice's points, so they all share one frame in the sketch. */
+function allRoutePoints(): Array<[number, number]> {
+  return routeChoices.flatMap((route) => route.coordinates);
+}
+
+const SKETCH_MARGIN = 12;
+const SKETCH_ROUTE_VALUE = 230;
+const SKETCH_POSITION_RADIUS = 4;
+const SKETCH_END_RADIUS = 3;
+
+/**
+ * A route as a line, fitted into the box (north up), with the start and end marked and
+ * the wearer's position as a dot: the map pane when there is no map picture.
+ * frame: the points to fit (default the route's own).
+ */
+function drawRouteSketch(
+  image: GrayImage, coordinates: Array<[number, number]>, x: number, y: number, width: number, height: number,
+  position: [number, number] | null, value = SKETCH_ROUTE_VALUE, frame: Array<[number, number]> = coordinates,
+): void {
+  if (coordinates.length < 2 || !frame.length) return;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  const midLat = frame.reduce((sum, [, lat]) => sum + lat, 0) / frame.length;
+  const xScale = Math.cos((midLat * Math.PI) / 180);
+  for (const [lon, lat] of frame) {
+    minX = Math.min(minX, lon * xScale); maxX = Math.max(maxX, lon * xScale);
+    minY = Math.min(minY, lat); maxY = Math.max(maxY, lat);
+  }
+  const span = Math.max(maxX - minX, maxY - minY) || 1;
+  const scale = (Math.min(width, height) - 2 * SKETCH_MARGIN) / span;
+  const offsetX = x + (width - (maxX - minX) * scale) / 2;
+  const offsetY = y + (height - (maxY - minY) * scale) / 2;
+  const project = ([lon, lat]: [number, number]): [number, number] =>
+    [Math.round(offsetX + (lon * xScale - minX) * scale), Math.round(offsetY + (maxY - lat) * scale)];
+  const points = simplifyPath(coordinates, 400).map(project);
+  for (let i = 1; i < points.length; i++) {
+    const [x0, y0] = points[i - 1]!;
+    const [x1, y1] = points[i]!;
+    image.drawLine(x0, y0, x1, y1, value);
+  }
+  const [startX, startY] = points[0]!;
+  const [endX, endY] = points[points.length - 1]!;
+  image.drawRect(startX - SKETCH_END_RADIUS, startY - SKETCH_END_RADIUS, 2 * SKETCH_END_RADIUS + 1, 2 * SKETCH_END_RADIUS + 1, value);
+  image.fillRect(endX - SKETCH_END_RADIUS, endY - SKETCH_END_RADIUS, 2 * SKETCH_END_RADIUS + 1, 2 * SKETCH_END_RADIUS + 1, value);
+  if (position) {
+    const [px, py] = project(position);
+    image.fillRect(px - SKETCH_POSITION_RADIUS, py - SKETCH_POSITION_RADIUS, 2 * SKETCH_POSITION_RADIUS + 1, 2 * SKETCH_POSITION_RADIUS + 1, 255);
+  }
 }
 
 /** Clear space under the text of the map-mode status banner. */

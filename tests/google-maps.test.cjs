@@ -83,3 +83,13 @@ test('places parse with distance from the user', () => {
   assert.equal(result[0].name, 'Potsdamer Platz');
   assert.ok(result[0].distanceMeters > 2500 && result[0].distanceMeters < 3000, String(result[0].distanceMeters));
 });
+
+test('every Google route parses, with a line naming its transit lines or its way', () => {
+  const transit = g.parseGoogleRoutes(fixture('transit'));
+  assert.ok(transit.length >= 1);
+  assert.match(transit[0].summary, /\S/);
+  const drive = fixture('drive');
+  const two = g.parseGoogleRoutes({ routes: [{ ...drive.routes[0], description: 'A9' }, { ...drive.routes[0], description: 'B2' }] });
+  assert.equal(two.map((route) => route.summary).join('|'), 'via A9|via B2');
+  assert.equal(g.routesRequestBody({ latitude: 1, longitude: 2 }, { latitude: 3, longitude: 4 }, 'transit').computeAlternativeRoutes, true);
+});
