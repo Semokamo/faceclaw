@@ -29,13 +29,19 @@ const MODELS_TIMEOUT_MS = 8_000;
 const TYPE_MODEL = 'Type a model id…';
 const NO_MODEL = '(server default)';
 
-/** The server's API root, as both settings share it (they are written together). */
+/** The main server's API root (the assistant's; transcription shares it unless it has its own). */
 function serverUrl(): string {
   return assistantOpenAiCompatibleUrlSetting.get().trim() || whisperServerUrlSetting.get().trim();
 }
 
 function serverKey(): string {
   return assistantOpenAiCompatibleKeySetting.get().trim() || whisperServerApiKeySetting.get().trim();
+}
+
+/** The transcription server's own address, or "" when it shares the main server's. */
+function separateTranscriptionUrl(): string {
+  const own = whisperServerUrlSetting.get().trim();
+  return own && own !== serverUrl() ? own : '';
 }
 
 function usedForAssistant(): boolean {
@@ -66,12 +72,10 @@ export function aiServerLine(): string {
 /** Why the last model list came back empty ("" when it was read). */
 let listError = "";
 
-/** The model ids the server lists (GET /models); empty when it can't be read (see listError). */
-async function listModels(): Promise<string[]> {
+/** The model ids a server lists (GET /models); empty when it can't be read (see listError). */
+async function listModels(url: string, key: string): Promise<string[]> {
   listError = "";
-  const url = serverUrl();
   if (!url) return [];
-  const key = serverKey();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), MODELS_TIMEOUT_MS);
   try {
@@ -95,8 +99,8 @@ async function listModels(): Promise<string[]> {
 }
 
 /** Pick a model from the server's list, or type one; null when cancelled. */
-async function pickModel(title: string, current: string, allowDefault: boolean): Promise<string | null> {
-  const models = await listModels();
+async function pickModel(title: string, current: string, allowDefault: boolean, url: string, key: string): Promise<string | null> {
+  const models = await listModels(url, key);
   const actions = [...models, ...(allowDefault ? [NO_MODEL] : []), TYPE_MODEL];
   const message = models.length
     ? `Now: ${current || NO_MODEL}`
@@ -117,6 +121,7 @@ export async function editAiServer(): Promise<void> {
     const rows = {
       address: `Address: ${url || '(not set)'}`,
       key: `Key: ${serverKey() ? 'set' : '(none)'}`,
+      speechAddress: `Transcription address: ${separateTranscriptionUrl() || 'same server'}`,
       chat: `Assistant model: ${assistantOpenAiCompatibleModelSetting.get() || '(not set)'}`,
       speech: `Transcription model: ${whisperServerModelSetting.get() || NO_MODEL}`,
       useChat: `Use for the assistant: ${usedForAssistant() ? 'On' : 'Off'}`,
@@ -144,8 +149,24 @@ export async function editAiServer(): Promise<void> {
         await Dialogs.alert({ title: 'Server address', message: 'Enter an http:// or https:// address.', okButtonText: 'OK' });
         continue;
       }
+      const ownTranscription = separateTranscriptionUrl();
       assistantOpenAiCompatibleUrlSetting.set(normalized);
-      whisperServerUrlSetting.set(normalized);
+      if (!ownTranscription) whisperServerUrlSetting.set(normalized);
+    } else if (picked === rows.speechAddress) {
+      const answer = await Dialogs.prompt({
+        title: 'Transcription address',
+        message: 'A separate speech server (e.g. faster-whisper on another port). Leave empty to use the main server.',
+        okButtonText: 'Save',
+        cancelButtonText: 'Cancel',
+        defaultText: separateTranscriptionUrl(),
+      });
+      if (!answer.result) continue;
+      const normalized = normalizeServerUrl(answer.text);
+      if (answer.text.trim() && !normalized) {
+        await Dialogs.alert({ title: 'Transcription address', message: 'Enter an http:// or https:// address.', okButtonText: 'OK' });
+        continue;
+      }
+      whisperServerUrlSetting.set(normalized || url);
     } else if (picked === rows.key) {
       const answer = await Dialogs.prompt({
         title: 'Server key',
@@ -156,12 +177,12 @@ export async function editAiServer(): Promise<void> {
       });
       if (!answer.result) continue;
       assistantOpenAiCompatibleKeySetting.set(answer.text.trim());
-      whisperServerApiKeySetting.set(answer.text.trim());
+      if (!separateTranscriptionUrl()) whisperServerApiKeySetting.set(answer.text.trim());
     } else if (picked === rows.chat) {
-      const model = await pickModel('Assistant model', assistantOpenAiCompatibleModelSetting.get(), false);
+      const model = await pickModel('Assistant model', assistantOpenAiCompatibleModelSetting.get(), false, url, serverKey());
       if (model !== null) assistantOpenAiCompatibleModelSetting.set(model);
     } else if (picked === rows.speech) {
-      const model = await pickModel('Transcription model', whisperServerModelSetting.get(), true);
+      const model = await pickModel('Transcription model', whisperServerModelSetting.get(), true, whisperServerUrlSetting.get().trim() || url, separateTranscriptionUrl() ? whisperServerApiKeySetting.get().trim() : serverKey());
       if (model !== null) whisperServerModelSetting.set(model);
     } else if (picked === rows.useChat) {
       assistantModelSetting.set(usedForAssistant() ? ASSISTANT_DEFAULT : ASSISTANT_MODEL);
