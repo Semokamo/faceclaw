@@ -28,6 +28,41 @@ const TRANSCRIPTION_DEFAULT = 'onboard';
 const MODELS_TIMEOUT_MS = 8_000;
 const TYPE_MODEL = 'Type a model id…';
 const NO_MODEL = '(server default)';
+/** How often, and at most how long, to wait for the last dialog to finish closing. */
+const DIALOG_SETTLE_POLL_MS = 50;
+const DIALOG_SETTLE_MAX_MS = 1_500;
+
+/**
+ * iOS refuses to show a dialog while the previous one is still animating away (the
+ * new one silently never appears and its promise never settles), so every dialog
+ * here waits until nothing is presented over the app's root screen.
+ */
+async function dialogSettled(): Promise<void> {
+  const app = (globalThis as any).UIApplication;
+  if (!app) return;
+  const deadline = Date.now() + DIALOG_SETTLE_MAX_MS;
+  for (;;) {
+    const root = app.sharedApplication?.keyWindow?.rootViewController;
+    if (!root?.presentedViewController || Date.now() > deadline) return;
+    await new Promise((resolve) => setTimeout(resolve, DIALOG_SETTLE_POLL_MS));
+  }
+}
+
+/** Dialogs, each shown only once the previous one has gone (see dialogSettled). */
+const dialogs = {
+  async action(options: Parameters<typeof Dialogs.action>[0]): Promise<string> {
+    await dialogSettled();
+    return Dialogs.action(options);
+  },
+  async prompt(options: Parameters<typeof Dialogs.prompt>[0]): ReturnType<typeof Dialogs.prompt> {
+    await dialogSettled();
+    return Dialogs.prompt(options);
+  },
+  async alert(options: Parameters<typeof Dialogs.alert>[0]): Promise<void> {
+    await dialogSettled();
+    return Dialogs.alert(options);
+  },
+};
 
 /** The main server's API root (the assistant's; transcription shares it unless it has its own). */
 function serverUrl(): string {
@@ -105,10 +140,10 @@ async function pickModel(title: string, current: string, allowDefault: boolean, 
   const message = models.length
     ? `Now: ${current || NO_MODEL}`
     : `${listError || "The server listed no models."} Now: ${current || NO_MODEL}`;
-  const picked = await Dialogs.action({ title, message, cancelButtonText: 'Back', actions });
+  const picked = await dialogs.action({ title, message, cancelButtonText: 'Back', actions });
   if (picked === NO_MODEL) return '';
   if (picked === TYPE_MODEL) {
-    const answer = await Dialogs.prompt({ title, okButtonText: 'Save', cancelButtonText: 'Cancel', defaultText: current });
+    const answer = await dialogs.prompt({ title, okButtonText: 'Save', cancelButtonText: 'Cancel', defaultText: current });
     return answer.result ? answer.text.trim() : null;
   }
   return models.includes(picked) ? picked : null;
@@ -129,14 +164,14 @@ export async function editAiServer(): Promise<void> {
       search: `Server web search: ${veniceWebSearchSetting.get() ? 'On' : 'Off'}`,
     };
     const actions = url ? Object.values(rows) : [rows.address, rows.key];
-    const picked = await Dialogs.action({
+    const picked = await dialogs.action({
       title: 'AI server',
       message: 'An OpenAI-compatible server (a local LLM...). Pick a row to change it.',
       cancelButtonText: 'Done',
       actions,
     });
     if (picked === rows.address) {
-      const answer = await Dialogs.prompt({
+      const answer = await dialogs.prompt({
         title: 'Server address',
         message: 'Its API root, e.g. http://192.168.1.20:1234/v1',
         okButtonText: 'Save',
@@ -146,14 +181,14 @@ export async function editAiServer(): Promise<void> {
       if (!answer.result) continue;
       const normalized = normalizeServerUrl(answer.text);
       if (answer.text.trim() && !normalized) {
-        await Dialogs.alert({ title: 'Server address', message: 'Enter an http:// or https:// address.', okButtonText: 'OK' });
+        await dialogs.alert({ title: 'Server address', message: 'Enter an http:// or https:// address.', okButtonText: 'OK' });
         continue;
       }
       const ownTranscription = separateTranscriptionUrl();
       assistantOpenAiCompatibleUrlSetting.set(normalized);
       if (!ownTranscription) whisperServerUrlSetting.set(normalized);
     } else if (picked === rows.speechAddress) {
-      const answer = await Dialogs.prompt({
+      const answer = await dialogs.prompt({
         title: 'Transcription address',
         message: 'A separate speech server (e.g. faster-whisper on another port). Leave empty to use the main server.',
         okButtonText: 'Save',
@@ -163,12 +198,12 @@ export async function editAiServer(): Promise<void> {
       if (!answer.result) continue;
       const normalized = normalizeServerUrl(answer.text);
       if (answer.text.trim() && !normalized) {
-        await Dialogs.alert({ title: 'Transcription address', message: 'Enter an http:// or https:// address.', okButtonText: 'OK' });
+        await dialogs.alert({ title: 'Transcription address', message: 'Enter an http:// or https:// address.', okButtonText: 'OK' });
         continue;
       }
       whisperServerUrlSetting.set(normalized || url);
     } else if (picked === rows.key) {
-      const answer = await Dialogs.prompt({
+      const answer = await dialogs.prompt({
         title: 'Server key',
         message: 'Leave empty if the server needs none.',
         okButtonText: 'Save',
