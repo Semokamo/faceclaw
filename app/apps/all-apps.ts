@@ -32,7 +32,6 @@ import pinballApp from "./pinball";
 import flappyApp from "./flappy";
 import developerApp from "./developer";
 import evenhubApp from "./evenhub";
-import glanceboardApp from "./glanceboard";
 import settingsApp from "./settings";
 import onboardingApp from "./onboarding";
 
@@ -97,7 +96,6 @@ const APPS_IN_ORDER: readonly AppDefinition[] = [
   flappyApp,
   developerApp,
   evenhubApp,
-  glanceboardApp,
   settingsApp,
   onboardingApp,
 ];

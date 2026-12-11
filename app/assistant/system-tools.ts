@@ -3,7 +3,7 @@ import { hasCalendarPermission } from "../native/calendar-permissions";
 import { mediaControllerBridge } from "../native/media-controller";
 import { spotifyService } from "../native/spotify";
 import { dismissNotification, readActiveNotifications } from "../native/notification-icons";
-import { timeFormatSetting } from "../ui/dashboard-settings";
+import { BRIGHTNESS_VALUES, brightnessSetting, silentModeSetting, timeFormatSetting, type BrightnessSetting } from "../ui/dashboard-settings";
 import { shell } from "../ui/shell/shell";
 import { toolRegistry, type ToolRegistry, type ToolResult } from "./tool-registry";
 import { formatDateTime, formatEvent } from "./date-format";
@@ -52,6 +52,57 @@ export function registerSystemTools(registry: ToolRegistry = toolRegistry): void
       if (!text) return err("show_alert requires non-empty text");
       shell.showAlert(text);
       return ok("Displayed.");
+    },
+  );
+
+  registry.registerSystemTool(
+    {
+      name: "glasses.set_brightness",
+      description:
+        "Change the glasses display brightness: a level from 2 to 100, \"auto\" (follows the light), or \"up\" / \"down\" for one step.",
+      inputSchema: {
+        type: "object",
+        properties: { level: { type: "string", description: "2-100, auto, up or down." } },
+        required: ["level"],
+        additionalProperties: false,
+      },
+    },
+    (args) => {
+      const next = nextBrightness(String(args?.level ?? "").trim().toLowerCase(), brightnessSetting.get());
+      if (!next) return err("level must be 2-100, auto, up or down");
+      brightnessSetting.set(next);
+      return ok(`Brightness ${next === "auto" ? "auto" : next}.`);
+    },
+  );
+
+  registry.registerSystemTool(
+    {
+      name: "glasses.screen_off",
+      description: "Turn the glasses display off (it keeps the app in place; a double-tap wakes it).",
+      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    },
+    () => {
+      // After the reply has had a moment on screen.
+      setTimeout(() => shell.sleepKeepingPlace(), SCREEN_OFF_DELAY_MS);
+      return ok("Turning the display off.");
+    },
+  );
+
+  registry.registerSystemTool(
+    {
+      name: "glasses.silent_mode",
+      description: "Turn silent mode on or off: no notification pop-ups and no \"Hey Even\" while it is on.",
+      inputSchema: {
+        type: "object",
+        properties: { on: { type: "boolean", description: "true to turn it on, false to turn it off." } },
+        required: ["on"],
+        additionalProperties: false,
+      },
+    },
+    (args) => {
+      const on = args?.on === true;
+      silentModeSetting.set(on);
+      return ok(`Silent mode ${on ? "on" : "off"}.`);
     },
   );
 
@@ -269,4 +320,26 @@ function ok(content: string): ToolResult {
 
 function err(error: string): ToolResult {
   return { ok: false, error };
+}
+
+/** How long a screen-off waits so the wearer sees the reply first. */
+const SCREEN_OFF_DELAY_MS = 3_000;
+/** Where "up"/"down" start from when brightness was Auto. */
+const BRIGHTNESS_FROM_AUTO: BrightnessSetting = "50";
+const BRIGHTNESS_MIN = 2;
+const BRIGHTNESS_MAX = 100;
+
+/** The brightness a request asks for, or null when it isn't one. */
+export function nextBrightness(request: string, current: BrightnessSetting): BrightnessSetting | null {
+  const BRIGHTNESS_STEPS = BRIGHTNESS_VALUES.filter((value) => value !== "auto");
+  if (request === "auto") return "auto";
+  if (request === "up" || request === "down") {
+    const index = BRIGHTNESS_STEPS.indexOf(current === "auto" ? BRIGHTNESS_FROM_AUTO : current);
+    const step = request === "up" ? 1 : -1;
+    return BRIGHTNESS_STEPS[Math.max(0, Math.min(BRIGHTNESS_STEPS.length - 1, index + step))]!;
+  }
+  const level = Number(request.replace(/%$/, ""));
+  if (!Number.isFinite(level) || level < BRIGHTNESS_MIN || level > BRIGHTNESS_MAX) return null;
+  // The closest level the setting offers.
+  return BRIGHTNESS_STEPS.reduce((best, value) => (Math.abs(Number(value) - level) < Math.abs(Number(best) - level) ? value : best));
 }

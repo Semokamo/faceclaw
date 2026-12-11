@@ -37,7 +37,8 @@ import {
 } from "../../health/health-glance";
 import { healthStore } from "../../health/health-store-files";
 import { requestFreshPull, syncLiveRecords } from "../../health/health-live";
-import { isFixtureData, seedFixturesIfNeeded } from "../../health/health-seed";
+import { isFixtureData, purgeFixtureData, seedFixturesIfNeeded } from "../../health/health-seed";
+import { appleHealthSyncAvailable, syncAppleHealth } from "../../health/apple-health-sync";
 import {
   DAY_MS,
   SAMPLE_METRICS,
@@ -76,7 +77,15 @@ class HealthLayer implements Layer {
     // automatic 30-minute pull happened to catch. Returns immediately; the
     // pull takes ~15s and lands via the refresh tick below.
     requestFreshPull();
-    seedFixturesIfNeeded();
+    if (appleHealthSyncAvailable()) {
+      // On iPhone, Apple Health is the source: never sample data, and a sync on each open.
+      purgeFixtureData();
+      void syncAppleHealth().then((stored) => {
+        if (stored) this.reload();
+      });
+    } else {
+      seedFixturesIfNeeded();
+    }
     this.reload();
     this.timer = setInterval(() => this.reload(), REFRESH_INTERVAL_MS);
     this.offAppleSteps = onAppleStepsChanged(() => this.reload());

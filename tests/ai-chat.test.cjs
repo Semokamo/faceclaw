@@ -269,7 +269,7 @@ function shellEnv({ wakeAction = 'voice-input', skipConfirmation = false } = {})
     handleInput(event, ctx) { if (event.type === 'double-click') ctx.stack.pop(); }
   }
   const voiceDialogs = [];
-  const settings = { wakeWordActionSetting: { get: () => wakeAction }, brightnessSetting: { get: () => 'auto' },
+  const settings = { wakeWordActionSetting: { get: () => wakeAction }, silentModeSetting: { get: () => false, set() {} }, brightnessSetting: { get: () => 'auto' },
     assistantSkipConfirmationSetting: { get: () => skipConfirmation } };
   const { shell, rawInputEventToInputEvent } = load('app/ui/shell/shell.ts', {
     '../../graphics/shell-scene': { encodeShellScene: () => new Uint8Array([0, 0]) },
@@ -284,7 +284,7 @@ function shellEnv({ wakeAction = 'voice-input', skipConfirmation = false } = {})
     '../../assistant/conversations': {}, '../../assistant/models': {}, '../../native/settings-store': {},
     '../notifications': {}, '../dashboard-settings': settings, './ambient-cards': {},
     './chrome-layer': { ShellChromeLayer: class {} }, './modal-layer': {}, './tool-debug-layer': {},
-    './brightness-picker-layer': {}, './notification-modal-queue': load('app/ui/shell/notification-modal-queue.ts', {}),
+    './brightness-picker-layer': {}, './both-arms-hold': load('app/ui/shell/both-arms-hold.ts', {}), './notification-modal-queue': load('app/ui/shell/notification-modal-queue.ts', {}),
     './notification-popup-timeout': {}, './window-ids': { HOME_WINDOW_ID: 'home', LAUNCHER_WINDOW_ID: 'launcher' },
     '../../native/notification-icons': {}, '../../native/notification-sources': {},
     '../../assistant/tool-registry': {}, '../../assistant/date-format': {}, './geometry': {

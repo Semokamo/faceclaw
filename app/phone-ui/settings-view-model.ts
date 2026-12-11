@@ -9,6 +9,7 @@ import {
   type PhoneInputStyle,
 } from '../ui/dashboard-settings';
 import { aiServerLine, editAiServer } from './ai-server-settings';
+import { appleHealthProblem, appleHealthSyncAvailable, connectAppleHealth } from '../health/apple-health-sync';
 import { telegramClient } from '../apps/telegram/telegram-app';
 import { type TelegramChatKind } from '../apps/telegram/telegram-client';
 import { hubCardLayout, moveHubCard, resetHubCards, toggleHubCard } from '../apps/home/home-card-layout';
@@ -190,6 +191,28 @@ export class SettingsViewModel extends Observable {
 
   get aiServerLine(): string {
     return aiServerLine();
+  }
+
+  get appleHealthVisible(): boolean {
+    return appleHealthSyncAvailable();
+  }
+
+  get appleHealthLine(): string {
+    return this.appleHealthStatus || appleHealthProblem() || "Steps, heart rate, oxygen, HRV, energy and sleep for the Health app. Connect asks iOS for access.";
+  }
+
+  private appleHealthStatus = "";
+
+  async onAppleHealthTap(): Promise<void> {
+    this.appleHealthStatus = "Connecting…";
+    this.notifyPropertyChange("appleHealthLine", this.appleHealthLine);
+    try {
+      await connectAppleHealth();
+      this.appleHealthStatus = appleHealthProblem() || "Connected. If nothing shows, allow Faceclaw in the Health app: Profile, Apps, Faceclaw.";
+    } catch (error) {
+      this.appleHealthStatus = `Couldn't connect: ${String((error as Error)?.message ?? error)}`;
+    }
+    this.notifyPropertyChange("appleHealthLine", this.appleHealthLine);
   }
 
   async onAiServerTap(): Promise<void> {

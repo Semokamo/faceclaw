@@ -59,6 +59,15 @@
                 <Label text="{{ aiServerLine }}" textWrap="true" class="settings-form-hint" />
             </StackLayout>
 
+            <!-- Apple Health as the Health app's source (iPhone). -->
+            <StackLayout class="settings-form-row" visibility="{{ appleHealthVisible ? 'visible' : 'collapsed' }}">
+                <GridLayout rows="auto" columns="*,auto">
+                    <Label col="0" text="Apple Health" class="settings-form-label" verticalAlignment="center" />
+                    <Button col="1" text="Connect" textWrap="false" tap="{{ onAppleHealthTap }}" class="settings-picker-button" />
+                </GridLayout>
+                <Label text="{{ appleHealthLine }}" textWrap="true" class="settings-form-hint" />
+            </StackLayout>
+
             <!-- Which apps sit in which folder of the app list. -->
             <StackLayout class="settings-form-row">
                 <GridLayout rows="auto" columns="*,auto">

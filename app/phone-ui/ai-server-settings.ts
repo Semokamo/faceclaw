@@ -1,4 +1,4 @@
-import { Dialogs } from '@nativescript/core';
+import { Dialogs, isIOS, Utils } from '@nativescript/core';
 import {
   assistantModelSetting,
   assistantOpenAiCompatibleKeySetting,
@@ -7,6 +7,7 @@ import {
   veniceWebSearchSetting,
   voiceProviderSetting,
   whisperServerApiKeySetting,
+  whisperServerLanguageSetting,
   whisperServerModelSetting,
   whisperServerUrlSetting,
 } from '../ui/dashboard-settings';
@@ -28,24 +29,32 @@ const TRANSCRIPTION_DEFAULT = 'onboard';
 const MODELS_TIMEOUT_MS = 8_000;
 const TYPE_MODEL = 'Type a model id…';
 const NO_MODEL = '(server default)';
-/** How often, and at most how long, to wait for the last dialog to finish closing. */
+/** iOS's alert dismissal animation, which must finish before the next dialog shows. */
+const DIALOG_DISMISS_MS = 450;
+/** How often, and at most how long, to keep waiting while an alert is still on screen. */
 const DIALOG_SETTLE_POLL_MS = 50;
 const DIALOG_SETTLE_MAX_MS = 1_500;
+
+/** The alert on top of the app's window, if one is still presented. */
+function presentedAlert(): unknown {
+  const window = Utils.getWindow?.() as any;
+  let controller = window?.rootViewController;
+  while (controller?.presentedViewController) controller = controller.presentedViewController;
+  const alertClass = (globalThis as any).UIAlertController;
+  return alertClass && controller?.isKindOfClass?.(alertClass) ? controller : null;
+}
 
 /**
  * iOS refuses to show a dialog while the previous one is still animating away (the
  * new one silently never appears and its promise never settles), so every dialog
- * here waits until nothing is presented over the app's root screen.
+ * here first waits out the dismissal, then until no alert is presented any more.
  */
 async function dialogSettled(): Promise<void> {
-  const app = (globalThis as any).UIApplication;
-  if (!app) return;
+  if (!isIOS) return;
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  await sleep(DIALOG_DISMISS_MS);
   const deadline = Date.now() + DIALOG_SETTLE_MAX_MS;
-  for (;;) {
-    const root = app.sharedApplication?.keyWindow?.rootViewController;
-    if (!root?.presentedViewController || Date.now() > deadline) return;
-    await new Promise((resolve) => setTimeout(resolve, DIALOG_SETTLE_POLL_MS));
-  }
+  while (presentedAlert() && Date.now() < deadline) await sleep(DIALOG_SETTLE_POLL_MS);
 }
 
 /** Dialogs, each shown only once the previous one has gone (see dialogSettled). */
@@ -159,6 +168,7 @@ export async function editAiServer(): Promise<void> {
       speechAddress: `Transcription address: ${separateTranscriptionUrl() || 'same server'}`,
       chat: `Assistant model: ${assistantOpenAiCompatibleModelSetting.get() || '(not set)'}`,
       speech: `Transcription model: ${whisperServerModelSetting.get() || NO_MODEL}`,
+      languages: `Speech languages: ${whisperServerLanguageSetting.get() || 'any'}`,
       useChat: `Use for the assistant: ${usedForAssistant() ? 'On' : 'Off'}`,
       useSpeech: `Use for transcription and Captions: ${usedForTranscription() ? 'On' : 'Off'}`,
       search: `Server web search: ${veniceWebSearchSetting.get() ? 'On' : 'Off'}`,
@@ -219,6 +229,21 @@ export async function editAiServer(): Promise<void> {
     } else if (picked === rows.speech) {
       const model = await pickModel('Transcription model', whisperServerModelSetting.get(), true, whisperServerUrlSetting.get().trim() || url, separateTranscriptionUrl() ? whisperServerApiKeySetting.get().trim() : serverKey());
       if (model !== null) whisperServerModelSetting.set(model);
+    } else if (picked === rows.languages) {
+      const answer = await dialogs.prompt({
+        title: 'Speech languages',
+        message: 'Language codes the speech server may hear, e.g. en,fa. Empty: any language.',
+        okButtonText: 'Save',
+        cancelButtonText: 'Cancel',
+        defaultText: whisperServerLanguageSetting.get(),
+      });
+      if (!answer.result) continue;
+      const error = whisperServerLanguageSetting.validationError(answer.text);
+      if (error) {
+        await dialogs.alert({ title: 'Speech languages', message: error, okButtonText: 'OK' });
+        continue;
+      }
+      whisperServerLanguageSetting.set(answer.text.trim().toLowerCase().replace(/\s+/g, ''));
     } else if (picked === rows.useChat) {
       assistantModelSetting.set(usedForAssistant() ? ASSISTANT_DEFAULT : ASSISTANT_MODEL);
     } else if (picked === rows.search) {

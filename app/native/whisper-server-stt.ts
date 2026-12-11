@@ -296,9 +296,22 @@ export class WhisperServerSttClient implements CloudSttClient {
     this.options.onTranscript({ text, transcribeText, isFinal: false });
   }
 
+  /**
+   * One segment's text. With one language set it is sent to the server; with several
+   * ("en,fa") the server detects it, and a segment it hears as any other language is
+   * transcribed again in the fallback (see allowedLanguages).
+   */
   private async transcribe(segment: Segment, bytes: number, timeoutMs: number): Promise<string> {
-    const fields: Record<string, string> = { model: this.model, response_format: "json", temperature: "0" };
-    const language = this.config.language.trim().toLowerCase();
+    const allowed = allowedLanguages(this.config.language);
+    if (allowed.codes.length <= 1) return parseTranscript(await this.request(segment, bytes, timeoutMs, allowed.codes[0] ?? "", "json"));
+    const detected = await this.request(segment, bytes, timeoutMs, "", "verbose_json");
+    const language = parseLanguage(detected);
+    if (!language || allowed.codes.includes(language)) return parseTranscript(detected);
+    return parseTranscript(await this.request(segment, bytes, timeoutMs, allowed.fallback, "json"));
+  }
+
+  private async request(segment: Segment, bytes: number, timeoutMs: number, language: string, format: string): Promise<string> {
+    const fields: Record<string, string> = { model: this.model, response_format: format, temperature: "0" };
     if (language) fields.language = language;
     const boundary = `faceclaw-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
     const body = multipartBody(boundary, fields, wavFile(segment.chunks, bytes));
@@ -315,7 +328,7 @@ export class WhisperServerSttClient implements CloudSttClient {
     if (response.status < 200 || response.status >= 300) {
       throw new Error(`HTTP ${response.status}: ${response.text.slice(0, 200)}`);
     }
-    return parseTranscript(response.text);
+    return response.text;
   }
 
   private authHeaders(): Record<string, string> {
@@ -325,6 +338,33 @@ export class WhisperServerSttClient implements CloudSttClient {
 }
 
 class WhisperAuthError extends Error {}
+
+/** Whisper's English language names that verbose_json may give instead of a code. */
+const LANGUAGE_NAMES: Record<string, string> = { english: "en", persian: "fa", farsi: "fa" };
+/** The language whose speech is most often misheard as another (Farsi as Arabic, Urdu...). */
+const ENGLISH = "en";
+
+/**
+ * The language setting as a list: "" = any, "fa" = always Farsi, "en,fa" = only these.
+ * fallback is the language a segment heard as anything else is transcribed in: the
+ * first one that isn't English, since English is rarely misdetected.
+ */
+export function allowedLanguages(setting: string): { codes: string[]; fallback: string } {
+  const codes = setting.toLowerCase().split(/[\s,]+/).filter(Boolean);
+  return { codes, fallback: codes.find((code) => code !== ENGLISH) ?? codes[0] ?? "" };
+}
+
+/** The detected language of a verbose_json response, as a code; "" when it says none. */
+export function parseLanguage(body: string): string {
+  try {
+    const language = JSON.parse(body.trim())?.language;
+    if (typeof language !== "string") return "";
+    const lower = language.trim().toLowerCase();
+    return LANGUAGE_NAMES[lower] ?? lower;
+  } catch {
+    return "";
+  }
+}
 
 /** The transcript from a JSON response; tolerates servers that send plain text. */
 export function parseTranscript(body: string): string {

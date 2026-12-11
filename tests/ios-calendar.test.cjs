@@ -272,7 +272,8 @@ test('iOS assistant calendar tool awaits events, reports denied access and failu
     './date-format': load('app/assistant/date-format.ts', { '../util/date-util': dateUtil }),
   }, { global: { isIOS: true } });
   registerSystemTools({ registerSystemTool: (definition, handler) => registered.set(definition.name, handler) });
-  assert.deepEqual([...registered.keys()], ['glasses.get_state', 'glasses.show_alert', 'calendar.list_events',
+  assert.deepEqual([...registered.keys()], ['glasses.get_state', 'glasses.show_alert',
+    'glasses.set_brightness', 'glasses.screen_off', 'glasses.silent_mode', 'calendar.list_events',
     'media.now_playing', 'media.play_pause', 'media.next']);
   const list = registered.get('calendar.list_events');
   const result = list({ within_hours: 2, max_events: 3 });

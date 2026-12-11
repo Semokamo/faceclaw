@@ -58,6 +58,7 @@ import {
   statusBarVisibilitySetting,
   timeFormatSetting,
   wakeWordActionSetting,
+  silentModeSetting,
   wakeToLastAppSetting,
   windowBorderSetting,
 } from "../dashboard-settings";
@@ -92,6 +93,7 @@ import {
   screenWidth,
 } from "./geometry";
 import type { AppSwitcherPosition } from "../dashboard-settings";
+import { BothArmsHold } from "./both-arms-hold";
 import type { Viewport } from "../viewport";
 
 /**
@@ -564,6 +566,8 @@ class Shell {
   private lastInputAtMs = Date.now();
   /** The most recent input event received, for windows gaining focus (see ShellWindow.onFocus). */
   private lastInput: InputEvent | null = null;
+  /** Both touchpads held for a few seconds toggles silent mode. */
+  private readonly bothArmsHold = new BothArmsHold(() => this.toggleSilentMode());
   private battery: ShellChromeState["battery"] = {
     headset: null, headsetCharging: null, ring: null, ringCharging: null, watch: null, watchCharging: null,
     band: null, bandCharging: null, case: null, caseCharging: null,
@@ -1247,6 +1251,12 @@ class Shell {
       }
       return { shell: false, window: false };
     }
+    if (this.bothArmsHold.observe(event)) {
+      // The first arm's hold may already have opened the system menu; the pair is ours.
+      this.cancelEscapeMenuTimer();
+      if (this.stack.popIfTop((layer) => layer instanceof ShellOverlayMenuLayer)) this.config.requestShellRender();
+      return { shell: true, window: false };
+    }
     const previous = this.lastInput;
     this.lastInput = event;
     // A visible window may paint a source-dependent indicator (see
@@ -1270,7 +1280,7 @@ class Shell {
     if (event.type === "wakeword") {
       if (this.foregroundWindow()?.isVoiceCapturing?.()) return { shell: true, window: false };
       const action = wakeWordActionSetting.get();
-      if (action === "off") {
+      if (action === "off" || silentModeSetting.get()) {
         return { shell: false, window: false };
       }
 
@@ -2160,6 +2170,14 @@ class Shell {
    * (from a wakeword over the overlay) starts the mic immediately; otherwise
    * (the Follow-up menu button) a click ends the utterance.
    */
+  /** Silent mode on or off (see silentModeSetting), said briefly on the lenses. */
+  private toggleSilentMode(): void {
+    const on = !silentModeSetting.get();
+    silentModeSetting.set(on);
+    if (!this.screenOn) this.wake(this.userWakeFocus());
+    this.showAlert(on ? "Silent mode on" : "Silent mode off");
+  }
+
   private startAssistantFollowUp(handsFree = false): void {
     const layer = this.assistantLayer;
     const session = this.assistantSession;
@@ -2334,7 +2352,9 @@ class Shell {
           this.config.requestShellRender();
         },
       },
-      ...(this.isHandwritingAvailable() ? [{
+      // Not over the spoken assistant (a wakeword conversation) or a voice dialog: there
+      // the wearer is already talking.
+      ...(this.isHandwritingAvailable() && !this.assistantLayer && !this.activeVoiceLayer ? [{
         label: "Handwriting",
         onSelect: (ctx: LayerContext) => {
           // Aimed at the foreground window, like Voice input.

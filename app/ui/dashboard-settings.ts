@@ -724,8 +724,16 @@ export const newNotificationDisplaySetting = new ConfigSettingEnum<NewNotificati
 
 /** Whether a newly posted phone notification from this app pops up on the glasses (the global setting, then the app's filter toggle). */
 export function shouldPopUpNewNotification(packageName: string): boolean {
-  return newNotificationDisplaySetting.get() !== "off" && shouldShowNotificationOnGlasses(packageName);
+  return !silentModeSetting.get() && newNotificationDisplaySetting.get() !== "off" && shouldShowNotificationOnGlasses(packageName);
 }
+
+export const silentModeSetting = new ConfigSettingBoolean({
+  id: "silent-mode",
+  label: "Silent mode",
+  storageKey: "display.silentMode",
+  defaultValue: false,
+  description: "No notification pop-ups and no \"Hey Even\". Holding both touchpads for 3 seconds turns it on or off.",
+});
 
 export const lockScreenEnabledSetting = new ConfigSettingBoolean({
   id: "lock-screen-enabled",
@@ -1332,12 +1340,12 @@ export const whisperServerLanguageSetting = new ConfigSettingString({
   label: "Whisper language",
   storageKey: "voice.whisperServerLanguage",
   defaultValue: "",
-  editorTitle: "Language code, e.g. en or sk (empty: auto)",
+  editorTitle: "Language code(s), e.g. en, or en,fa (empty: auto)",
   glassesEditTitle: "Edit Whisper language",
   formatValue: (value) => value || "Auto-detect",
-  validate: (value) => (!value.trim() || /^[a-z]{2,3}$/i.test(value.trim()) ? null : "Use a language code like en, sk or cs."),
+  validate: (value) => (!value.trim() || /^[a-z]{2,3}(\s*,\s*[a-z]{2,3})*$/i.test(value.trim()) ? null : "Use language codes like en, or en,fa."),
   description:
-    "Spoken language for the Whisper server. Leave empty to auto-detect; a wrong fixed language makes Whisper translate into it instead of transcribing.",
+    "Spoken language for the Whisper server. Empty auto-detects; one code always uses it (a wrong one makes Whisper translate); several (en,fa) allow only those, so speech detected as anything else is redone in the first non-English one.",
 });
 
 export const whisperServerApiKeySetting = new ConfigSettingString({

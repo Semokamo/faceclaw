@@ -41,6 +41,7 @@ const menu = load('app/ui/menu.ts', {
 function fixture(initial = '50', viewport = { x: 64, y: 124, width: 576, height: 260 }) {
   let value = initial, writes = 0, closed = 0;
   const settings = {
+    silentModeSetting: { get: () => false, set() {} },
     brightnessSetting: { get: () => value, set: (next) => { value = next; writes++; } },
     brightnessSettingToLevel: (value) => value === 'auto' ? null : Number(value),
   };
@@ -132,7 +133,7 @@ test('system menu: screen off, brightness (in Auto too), voice input, close app;
   const f = fixture('auto');
   const { shell } = load('app/ui/shell/shell.ts', {
     '../../graphics/image': graphics, '../layers': layers, '../menu': menu, '../gestures': gestures,
-    '../dashboard-settings': f.settings, './geometry': f.geometry, './brightness-picker-layer': f.picker,
+    '../dashboard-settings': f.settings, './geometry': f.geometry, './brightness-picker-layer': f.picker, './both-arms-hold': load('app/ui/shell/both-arms-hold.ts'),
     './chrome-layer': { ShellChromeLayer: class {} },
     './notification-modal-queue': load('app/ui/shell/notification-modal-queue.ts'), './window-ids': { HOME_WINDOW_ID: 'home', LAUNCHER_WINDOW_ID: 'launcher' },
   });
@@ -153,7 +154,7 @@ test('one menu gesture: the app\'s options, then the five system entries; the ge
   const f = fixture('auto');
   const { shell } = load('app/ui/shell/shell.ts', {
     '../../graphics/image': graphics, '../layers': layers, '../menu': menu, '../gestures': gestures,
-    '../dashboard-settings': f.settings, './geometry': f.geometry, './brightness-picker-layer': f.picker,
+    '../dashboard-settings': f.settings, './geometry': f.geometry, './brightness-picker-layer': f.picker, './both-arms-hold': load('app/ui/shell/both-arms-hold.ts'),
     './chrome-layer': { ShellChromeLayer: class {} },
     './notification-modal-queue': load('app/ui/shell/notification-modal-queue.ts'), './window-ids': { HOME_WINDOW_ID: 'home', LAUNCHER_WINDOW_ID: 'launcher' },
     '../input-monitor': { acceptInput: () => true },

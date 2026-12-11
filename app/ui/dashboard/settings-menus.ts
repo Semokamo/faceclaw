@@ -82,6 +82,7 @@ import {
   glassesSoundsMutedSetting,
   menuAnimationSetting,
   newNotificationDisplaySetting,
+  silentModeSetting,
   showBleBandwidthSetting,
   suspendEvenHubWhenScreenOffSetting,
   temperatureUnitSetting,
@@ -154,6 +155,7 @@ function settingsSections(): SettingsSection[] {
       // Also opened from the Notifications app's menu (deep link by label).
       label: NOTIFICATIONS_SETTINGS_SECTION,
       items: [
+        toggleSettingMenuItem(silentModeSetting),
         enumSettingMenuItem(newNotificationDisplaySetting),
         notificationFilterMenuItem(),
       ],
