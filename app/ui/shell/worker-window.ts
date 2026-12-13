@@ -108,6 +108,8 @@ export type WorkerAppReply =
     }
   | { type: "set-title"; windowId: string; title: string }
   | { type: "set-attention"; windowId: string; attention: boolean }
+  /** Hold the idle screen timeout off while this window is in front (navigating, a timer running). */
+  | { type: "set-keep-screen-on"; windowId: string; on: boolean }
   /** App-driven animation phase for sidebar icons that support an activity cursor. */
   | { type: "set-icon-activity"; windowId: string; activity: IconActivity }
   | {
@@ -271,6 +273,8 @@ const TOOL_CALL_HOST_TIMEOUT_MS = 15_000;
 
 export class WorkerAppHost {
   private readonly openWindows = new Set<string>();
+  /** Windows that asked to keep the screen on (set-keep-screen-on). */
+  private readonly keepScreenOnWindows = new Set<string>();
   private readonly windowIconActivity = new Map<string, IconActivity>();
   /** Per-window gesture bindings, as last reported (see set-window-gestures). */
   private readonly windowGestures = new Map<string, { hasAppMenu: boolean; claimsLongPress: boolean }>();
@@ -390,6 +394,10 @@ export class WorkerAppHost {
             shell.openSystemMenu(message.windowId);
           }
           break;
+        case "set-keep-screen-on":
+          if (message.on) this.keepScreenOnWindows.add(message.windowId);
+          else this.keepScreenOnWindows.delete(message.windowId);
+          break;
         case "set-icon-activity":
           if (this.openWindows.has(message.windowId) && this.windowIconActivity.get(message.windowId) !== message.activity) {
             this.windowIconActivity.set(message.windowId, message.activity);
@@ -508,6 +516,7 @@ export class WorkerAppHost {
       surfaceId,
       closeable: true,
       acceptsDirectional: spec.acceptsDirectional,
+      keepsScreenOn: () => this.keepScreenOnWindows.has(spec.windowId),
       heightMode,
       // Every app worker resizes its live content in place, keeping its state
       // (a game in progress, a route): the bottom switcher's height changes

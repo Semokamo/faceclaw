@@ -72,6 +72,8 @@ export class IosVoiceControlBridge {
   // it; it resumes on its own once that capture has ended.
   private rawNative: any = null
   private readonly rawListeners = new Set<(pcm: Uint8Array) => void>()
+  // Continuous speech capture's PCM, for apps that keep the audio (Conversate's speaker pass).
+  private readonly capturePcm = new Set<(pcm: Uint8Array) => void>()
   private readonly rawOwners = new Set<string>()
   private rawSession: IosMicrophoneSession | null = null
   // The session the tap enabled the mic on, while it is starting or live.
@@ -102,6 +104,7 @@ export class IosVoiceControlBridge {
         const bytes = new Uint8Array(interop.bufferFromData(pcm)).slice()
         this.cloud?.acceptPcm(bytes)
         if (this.continuous) this.record(bytes)
+        if (this.continuous) for (const fn of [...this.capturePcm]) fn(bytes)
         if (this.levels.size) { const level = pcmLevel(bytes); for (const fn of [...this.levels]) fn(level) }
       }
     }
@@ -302,6 +305,10 @@ export class IosVoiceControlBridge {
     const error = String(native.writeRecordingTo(path) ?? '')
     if (error) { this.log(`voice note: ${error}`); return null }
     return { path, seconds }
+  }
+  /** Continuous capture's PCM as it is transcribed (16 kHz mono S16LE). */
+  onCapturePcm(listener: (pcm: Uint8Array) => void): () => void {
+    this.capturePcm.add(listener); return () => { this.capturePcm.delete(listener) }
   }
   /** Subscribe to the raw tap's decoded glasses PCM (16 kHz mono S16LE). */
   onRawPcm(listener: (pcm: Uint8Array) => void): () => void {

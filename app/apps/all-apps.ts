@@ -12,6 +12,7 @@ import nightscoutApp from "./nightscout";
 import healthApp from "./health";
 import transcribeApp from "./transcribe";
 import translateApp from "./translate";
+import conversateApp from "./conversate";
 import { captionsApp, liveTranslateApp } from "./captions";
 import teleprompterApp from "./teleprompter";
 import microphonesApp from "./microphones";
@@ -79,6 +80,7 @@ const APPS_IN_ORDER: readonly AppDefinition[] = [
   healthApp,
   transcribeApp,
   translateApp,
+  conversateApp,
   captionsApp,
   liveTranslateApp,
   teleprompterApp,

@@ -190,6 +190,8 @@ export class FaceclawVoiceControlBridge {
   // assistant/transcribe session owns the single G2 mic and the raw tap is
   // stopped for its duration.
   private readonly rawPcmListeners = new Set<RawPcmListener>();
+  /** Continuous capture's PCM, for apps that keep the audio (Conversate's speaker pass). */
+  private readonly capturePcmListeners = new Set<RawPcmListener>();
   private readonly frameMetaListeners = new Set<FrameMetaListener>();
   private readonly micLevelListeners = new Set<(level: number) => void>();
   private rawActive = false;
@@ -427,6 +429,12 @@ export class FaceclawVoiceControlBridge {
   /** Voice notes are recorded on iPhone only (voice-control.ios.ts). */
   saveVoiceNote(): { path: string; seconds: number } | null {
     return null;
+  }
+
+  /** Continuous capture's PCM as it is transcribed (16 kHz mono S16LE). */
+  onCapturePcm(listener: RawPcmListener): () => void {
+    this.capturePcmListeners.add(listener);
+    return () => this.capturePcmListeners.delete(listener);
   }
 
   onRawPcm(listener: RawPcmListener): () => void {
@@ -760,7 +768,10 @@ export class FaceclawVoiceControlBridge {
         const bytes = toUint8Array(pcm);
         this.cloudClient?.acceptPcm(bytes);
         // Push-to-talk on a capture of its own is not recorded.
-        if (this.captureHolders.has("continuous")) this.ensureRecording();
+        if (this.captureHolders.has("continuous")) {
+          this.ensureRecording();
+          this.capturePcmListeners.forEach((listener) => listener(bytes));
+        }
         if (!this.cloudClient && this.captureHolders.has("continuous") && this.speechPause.accept(bytes)) {
           for (const listener of this.speechPauseListeners) listener();
         }

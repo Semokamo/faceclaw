@@ -424,6 +424,11 @@ class TelegramLayer implements Layer {
   }
 
   /** Play a voice message on the phone (headphones when connected), or stop the one playing. */
+  /** A voice message is playing. */
+  get playingVoice(): boolean {
+    return Boolean(this.voice?.playing);
+  }
+
   private toggleVoice(messageId: number, knownFileId: number, stack?: LayerContext["stack"], sender = ""): void {
     if (this.voice?.playing) {
       this.voice.stop();
@@ -729,6 +734,8 @@ export function createTelegramAppWindow(options: InProcessAppOptions): InProcess
     iconLetter: "Tg",
     icon: "send",
     closeable: true,
+    // A voice message playing keeps the screen on (its card shows the time).
+    keepsScreenOn: () => layer.playingVoice,
     actions: options.actions,
     menuItems: () => telegramMenuItems(client),
     receiveTextInput: (text) => layer.receiveText(text),

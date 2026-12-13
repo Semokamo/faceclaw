@@ -144,6 +144,8 @@ export function createTeleprompterAppWindow(options: TeleprompterAppOptions): In
     iconLetter: "Tp",
     icon: "scroll-text",
     closeable: true,
+    // Reading a script: the screen stays on.
+    keepsScreenOn: () => topLayer() instanceof TeleprompterReaderLayer,
     actions: options.actions,
     menuItems: () => {
       const top = topLayer();

@@ -1384,6 +1384,8 @@ export function createTimerAppWindow(options: InProcessAppOptions): InProcessWin
     iconLetter: "T",
     icon: "timer",
     closeable: true,
+    // While a timer counts down, the stopwatch runs or an alarm rings, the screen stays on.
+    keepsScreenOn: () => timerEngine.isDynamic(),
     actions: options.actions,
     baseLayer: layer,
     menuItems: () => layer.menuItems(),

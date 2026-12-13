@@ -70,6 +70,8 @@ export function createTranscribeAppWindow(options: TranscribeAppOptions): InProc
     closeAfterBackgroundMs: LISTENING_APP_BACKGROUND_MS,
     appId: "transcribe",
     windowId: TRANSCRIBE_WINDOW_ID,
+    // Transcribing: the screen stays on (it listens the whole time it's open).
+    keepsScreenOn: () => true,
     title: "Transcribe",
     iconLetter: "Tr",
     icon: "mic",

@@ -258,14 +258,16 @@ export class VoiceInputLayer implements Layer {
 
   paint(_ctx: LayerContext, paintBelow: () => GrayImage): GrayImage {
     const image = paintBelow();
-    const inMenu = this.phase === "menu";
+    // While a wake-word request is about to send itself, the send menu isn't shown: it
+    // would only flash up for a moment before the send.
+    const inMenu = this.phase === "menu" && !this.pendingAutoSend;
     if (inMenu) this.menu.setItems(this.menuRows());
     paintInputDialog(image, {
       title: this.capturing && this.listening ? "Voice ●" : "Voice",
       status: this.stoppingCapture ? "Finishing transcription..." : this.status,
       text: this.displayText() || this.placeholderText(),
       menu: inMenu ? this.menu : null,
-      hint: inMenu ? undefined : this.hintText(),
+      hint: inMenu || this.pendingAutoSend ? undefined : this.hintText(),
     });
     return image;
   }

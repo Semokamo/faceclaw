@@ -1886,6 +1886,17 @@ function formatClock(timestampMs: number): string {
 // ---------------------------------------------------------------------------
 // Render plumbing
 
+/** What set-keep-screen-on last said, per window id (posted only on a change). */
+let keepScreenOnSent: { windowId: string; on: boolean } | null = null;
+
+/** The screen stays on while a route is being followed (the next turn must show). */
+function syncKeepScreenOn(win: NavWindow): void {
+  const on = phase === "navigating";
+  if (keepScreenOnSent?.windowId === win.windowId && keepScreenOnSent.on === on) return;
+  keepScreenOnSent = { windowId: win.windowId, on };
+  post({ type: "set-keep-screen-on", windowId: win.windowId, on });
+}
+
 function render(): void {
   if (window) renderAndSubmit(window, 0);
 }
@@ -1893,6 +1904,7 @@ function render(): void {
 function renderAndSubmit(win: NavWindow, inputFrameId: number): void {
   // Every state change funnels through here, so it doubles as the point where
   // the compass claim tracks foreground/phase/mode.
+  syncKeepScreenOn(win);
   reconcileCompass();
   if (!win.foreground && inputFrameId === 0) return;
   const frameId = inputFrameId > 0 ? inputFrameId : frameTimings.startFrame(`render:${win.windowId}`);

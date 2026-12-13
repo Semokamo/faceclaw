@@ -71,6 +71,8 @@ export function createTranslateAppWindow(options: TranslateAppOptions): InProces
   const app = createInProcessWindow({
     appId: "translate",
     windowId: TRANSLATE_WINDOW_ID,
+    // Translating (listening): the screen stays on.
+    keepsScreenOn: () => trayIconShown,
     // Leaving Translate for good stops the microphone.
     closeAfterBackgroundMs: LISTENING_APP_BACKGROUND_MS,
     title: "Translate",

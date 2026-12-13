@@ -50,6 +50,13 @@ const VOLUME_STEP = 5;
 const VOLUME_SHOWN_MS = 1_500;
 const VOLUME_BAR_HEIGHT = 7;
 const VOLUME_BAR_GAP = 8;
+/** How long a fetched queue is reused between paints (the player is asked at most this often). */
+const QUEUE_REFRESH_MS = 2_000;
+/** The playing song's row in the queue under the controls. */
+const QUEUE_ACTIVE_FILL = 55;
+const QUEUE_ACTIVE_TEXT = 255;
+const QUEUE_TEXT = 150;
+const QUEUE_ROW_RADIUS = 4;
 const CONTROLS_HINT = "Tap play/pause · ◀ ▶ song · ▲ ▼ volume · hold: options";
 
 /**
@@ -86,6 +93,9 @@ class MusicAppLayer implements Layer {
   /** Until when the volume bar shows, after up or down changed it. */
   private volumeShownUntil = 0;
   private volumeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The player's queue as last fetched, and when. */
+  private queue: MediaQueueItem[] = [];
+  private queueAt = 0;
 
   constructor(private readonly requestRender: () => void) {}
 
@@ -196,7 +206,36 @@ class MusicAppLayer implements Layer {
     } else {
       image.drawText(font, listX + LIST_TEXT_INSET, listTop + 1, truncateText(font, CONTROLS_HINT, rowWidth), 110);
     }
+    this.drawQueue(image, listX, listTop + lineStep(font) + SECTION_GAP, rowsRight - listX, height - padding.bottom);
     return image;
+  }
+
+  /**
+   * The playlist playing, under the controls: as many rows as fit, the playing song
+   * highlighted and kept in view (the hold menu's "Go to song" jumps to one).
+   */
+  private drawQueue(image: GrayImage, x: number, top: number, width: number, bottom: number): void {
+    const now = Date.now();
+    if (now - this.queueAt > QUEUE_REFRESH_MS) {
+      this.queue = mediaControllerBridge.getQueue();
+      this.queueAt = now;
+    }
+    const font = getDefaultSmallFont();
+    const rowHeight = tightRowHeight(font);
+    const rows = Math.floor((bottom - top) / rowHeight);
+    if (rows <= 0 || !this.queue.length) return;
+    const active = Math.max(0, this.queue.findIndex((item) => item.active));
+    // The playing song second from the top, so the one before it shows too.
+    const first = clamp(active - 1, 0, Math.max(0, this.queue.length - rows));
+    for (let row = 0; row < rows && first + row < this.queue.length; row++) {
+      const index = first + row;
+      const item = this.queue[index]!;
+      const y = top + row * rowHeight;
+      const playing = index === active && item.active;
+      if (playing) image.fillRoundedRect(x, y, width, rowHeight - 1, QUEUE_ACTIVE_FILL, QUEUE_ROW_RADIUS);
+      const label = `${index + 1}. ${item.title || "Unknown title"}`;
+      image.drawText(font, x + LIST_TEXT_INSET, centeredTextY(font, y, rowHeight - 1), truncateText(font, label, width - 2 * LIST_TEXT_INSET), playing ? QUEUE_ACTIVE_TEXT : QUEUE_TEXT);
+    }
   }
 
   private drawLibraryApp({ image, item: app, x, y, width, height, selected }: MenuDrawArgs<MediaBrowserApp>): void {
