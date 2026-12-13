@@ -195,3 +195,39 @@
     if (self.running && error.code != kCLErrorLocationUnknown) [self fail:error.localizedDescription];
 }
 @end
+
+@interface FaceclawKeepAwake () <CLLocationManagerDelegate>
+@property(nonatomic, strong) CLLocationManager *manager;
+@end
+
+@implementation FaceclawKeepAwake
++ (instancetype)shared {
+    static FaceclawKeepAwake *instance;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ instance = [FaceclawKeepAwake new]; });
+    return instance;
+}
+- (BOOL)start {
+    if (self.manager) return YES;
+    CLLocationManager *manager = [CLLocationManager new];
+    CLAuthorizationStatus status = manager.authorizationStatus;
+    if (status != kCLAuthorizationStatusAuthorizedAlways && status != kCLAuthorizationStatusAuthorizedWhenInUse) return NO;
+    manager.delegate = self;
+    // The coarsest fix, and only after moving far: what's wanted is the running app, not the place.
+    manager.desiredAccuracy = kCLLocationAccuracyThreeKilometers;
+    manager.distanceFilter = CLLocationDistanceMax;
+    manager.pausesLocationUpdatesAutomatically = NO;
+    manager.allowsBackgroundLocationUpdates = YES;
+    manager.showsBackgroundLocationIndicator = NO;
+    [manager startUpdatingLocation];
+    self.manager = manager;
+    return YES;
+}
+- (void)stop {
+    [self.manager stopUpdatingLocation];
+    self.manager.delegate = nil;
+    self.manager = nil;
+}
+- (void)locationManager:(CLLocationManager *)manager didUpdateLocations:(NSArray<CLLocation *> *)locations {}
+- (void)locationManager:(CLLocationManager *)manager didFailWithError:(NSError *)error {}
+@end

@@ -63,8 +63,9 @@ import { onAnySettingChanged,
   previewColorSetting, lockScreenEnabledSetting, getBrightnessPreferences, getStringSettingById,
   nightscoutSiteUrlSetting, nightscoutApiTokenSetting, voiceProviderSetting, elevenLabsApiKeySetting,
   openAiApiKeySetting, sonioxApiKeySetting, googleCloudKey, googleSpeechModelSetting, whisperServerApiKeySetting, whisperServerLanguageSetting,
-  whisperServerModelSetting, whisperServerUrlSetting, effectiveRingConnectionMode, type RingConnectionMode, saveRecordingSetting, screenTimeoutSetting, screenTimeoutSettingToMs, neuralBandStandbySetting, glassesTypeSetting, glassesModelName, shouldPopUpNewNotification } from '../ui/dashboard-settings'
+  whisperServerModelSetting, whisperServerUrlSetting, effectiveRingConnectionMode, type RingConnectionMode, saveRecordingSetting, screenTimeoutSetting, screenTimeoutSettingToMs, keepAwakeSetting, neuralBandStandbySetting, glassesTypeSetting, glassesModelName, shouldPopUpNewNotification } from '../ui/dashboard-settings'
 import { transcriptionKey, type VoiceProviderSelection } from '../native/cloud-stt-provider'
+import { setKeepAwake } from '../native/keep-awake'
 import type { PhoneGesture } from '../phone-ui/phone-gestures'
 import { claimGlassesOnboardingAutoLaunch, ONBOARDING_APP_ID } from '../apps/onboarding/onboarding-progress'
 
@@ -501,6 +502,7 @@ export class IosPreviewController {
       syncAssistantBridge()
       this.syncLockSetting()
       this.syncContinuousRecording()
+      this.syncKeepAwake()
       this.pushBrightness()
       this.relayout()
       shell.foregroundWindow()?.requestRender()
@@ -932,6 +934,11 @@ export class IosPreviewController {
     this.logBluetooth(status)
     this.emitState()
     this.syncKeyboardLink()
+    this.syncKeepAwake()
+  }
+  /** Stay running in the background while a glasses session is up or coming back (keepAwakeSetting). */
+  private syncKeepAwake(): void {
+    setKeepAwake(this.sessionCreated && this.state.phase !== 'disconnected' && keepAwakeSetting.get())
   }
   /**
    * Tell the keyboard bridge whether the session can host a keyboard: a G2 on firmware with

@@ -7,7 +7,7 @@ import { telegramClient } from "../apps/telegram/telegram-app";
 import { type TelegramChatKind } from "../apps/telegram/telegram-client";
 import { favoriteChatIds, MAX_FAVORITES, onFavoritesChanged, toggleFavoriteChat } from "../apps/telegram/telegram-favorites";
 import { appleHealthProblem, appleHealthSyncAvailable, connectAppleHealth } from "../health/apple-health-sync";
-import { bandHeightSetting, displayLayoutSetting, googleCloudApiKeySetting, googleCloudKey, googleMapsApiKeySetting, googleSpeechModelSetting, googleTranslateSetting, useGoogleTranslate, voiceProviderSetting, newNotificationDisplaySetting, screenTimeoutSetting, onAnySettingChanged, phoneInputStyleSetting, type PhoneInputStyle } from "../ui/dashboard-settings";
+import { bandHeightSetting, bandWidthSetting, keepAwakeSetting, displayLayoutSetting, googleCloudApiKeySetting, googleCloudKey, googleMapsApiKeySetting, googleSpeechModelSetting, googleTranslateSetting, useGoogleTranslate, voiceProviderSetting, newNotificationDisplaySetting, screenTimeoutSetting, onAnySettingChanged, phoneInputStyleSetting, type PhoneInputStyle } from "../ui/dashboard-settings";
 import { aiServerLine, openAiServerPage } from "./ai-server-settings";
 import { healthShortcutSection } from "./health-shortcut";
 import { openChoicePage, openSettingsPage, openTextPage, type SettingsPageSpec, type SettingsRow, type SettingsSection } from "./settings-list";
@@ -44,8 +44,10 @@ export function settingsRootSpec(model: SettingsViewModel): SettingsPageSpec {
           rows: [
             { kind: "nav", label: "Display mode", value: displayLayoutSetting.displayValue(), open: openDisplayModePage },
             { kind: "nav", label: "Band height", value: bandHeightSetting.displayValue(), open: () => openEnumPage(bandHeightSetting) },
+            { kind: "nav", label: "Band width", value: bandWidthSetting.displayValue(), open: () => openEnumPage(bandWidthSetting) },
             { kind: "nav", label: "Screen timeout", value: screenTimeoutSetting.displayValue(), open: () => openEnumPage(screenTimeoutSetting) },
             { kind: "nav", label: "Notification pop-ups", value: newNotificationDisplaySetting.displayValue(), open: () => openEnumPage(newNotificationDisplaySetting) },
+            ...(global.isIOS ? [{ kind: "switch" as const, label: "Stay awake in background", on: keepAwakeSetting.get(), set: (on: boolean) => keepAwakeSetting.set(on) }] : []),
             { kind: "switch", label: "Auto brightness", on: model.brightnessAuto, set: (on) => model.onBrightnessAutoChange({ value: on }) },
             { kind: "slider", min: 2, max: 100, value: model.brightnessPercent, enabled: model.brightnessSliderEnabled, set: (value) => model.onBrightnessChange({ value }) },
           ],

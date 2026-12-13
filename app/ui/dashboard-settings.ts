@@ -531,6 +531,28 @@ export const bandHeightSetting = new ConfigSettingEnum<BandHeight>({
   description: "Height of Band windows: Standard is the glasses' own 288px band; Taller adds a little; Large a fifth more than Taller (still short of Tall). Open apps reopen in the new size.",
 });
 
+/** iOS: keep the app running in the background while the glasses are connected (native/keep-awake.ios.ts). */
+export const keepAwakeSetting = new ConfigSettingBoolean({
+  id: "keep-awake",
+  label: "Stay awake in background",
+  storageKey: "ios.keepAwake",
+  defaultValue: true,
+  description: "While the glasses are connected, keep Faceclaw running when the phone is locked or another app is open, so the glasses don't lag. Uses coarse location and a little more battery.",
+});
+
+export type BandWidth = "standard" | "wide";
+
+/** Width of windows above a bottom switcher or under a popup (geometry.ts sideMargin). */
+export const bandWidthSetting = new ConfigSettingEnum<BandWidth>({
+  id: "band-width",
+  label: "Band width",
+  storageKey: "display.bandWidth",
+  defaultValue: "wide",
+  values: ["standard", "wide"],
+  formatValue: (value) => (value === "wide" ? "Wide" : "Standard"),
+  description: "Width of windows with the app switcher at the bottom or as a popup: Standard is the glasses' own 576px; Wide is 608px, which limits Depth to +30.",
+});
+
 const UI_DEPTH_VALUES = ["-62", "-48", "-32", "-16", "0", "16", "32", "48", "62"] as const;
 export type UiDepth = (typeof UI_DEPTH_VALUES)[number];
 

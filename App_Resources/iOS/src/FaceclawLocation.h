@@ -16,3 +16,15 @@
 - (void)startTracking:(NSInteger)intervalMs;
 - (void)stop;
 @end
+
+/**
+ * Keeps the app running while it's in the background: coarse location updates that never
+ * pause, so iOS doesn't suspend the app between Bluetooth wakeups. Needs location permission,
+ * and (with While Using permission) starting while the app is in front. Main thread only.
+ */
+@interface FaceclawKeepAwake : NSObject
++ (instancetype)shared;
+/** True if updates are running (or already were). */
+- (BOOL)start;
+- (void)stop;
+@end

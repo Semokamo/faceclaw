@@ -2,6 +2,7 @@ import { screenHeight, screenWidth } from "../../graphics/screen-size";
 import {
   appSwitcherPositionSetting,
   bandHeightSetting,
+  bandWidthSetting,
   type AppSwitcherPosition,
   displayLayoutSetting,
   type DisplayLayout,
@@ -336,9 +337,23 @@ export function isOnSwitcherEdge(x: number, y: number, heightMode: WindowHeightM
   }
 }
 
-/** Width of app windows: the screen's when Full Screen or immersive, else SIDEBAR_WIDTH less (576 on the G2). */
+/** Each side margin of a Wide window ("Band width"): one pixel of frame, 15 to shift the depth into. */
+export const WIDE_SIDE_MARGIN = 16;
+
+/**
+ * The space at each side of a window above a bottom switcher row or under a
+ * popup: SIDEBAR_WIDTH / 2 (576-wide windows), or WIDE_SIDE_MARGIN when
+ * Band width is Wide (608 on the G2).
+ */
+function sideMargin(): number {
+  // `?.`: hosts without the setting (layout tests) get the standard width.
+  return bandWidthSetting?.get() === "wide" ? WIDE_SIDE_MARGIN : SIDEBAR_WIDTH / 2;
+}
+
+/** Width of app windows: the screen's when Full Screen or immersive, SIDEBAR_WIDTH less beside a strip, else less both side margins. */
 function appViewportWidth(appId?: string): number {
-  return fullWidth(appId) ? screenWidth() : screenWidth() - SIDEBAR_WIDTH;
+  if (fullWidth(appId)) return screenWidth();
+  return sideStrip() ? screenWidth() - SIDEBAR_WIDTH : screenWidth() - 2 * sideMargin();
 }
 
 /**
@@ -353,7 +368,7 @@ export function appViewportLeft(appId?: string): number {
       return SIDEBAR_WIDTH;
     case "bottom":
     case "popup":
-      return SIDEBAR_WIDTH / 2;
+      return sideMargin();
     default:
       return 0;
   }
@@ -369,7 +384,10 @@ export function appViewportLeft(appId?: string): number {
  * no margins.
  */
 export function uiDepth(appId?: string): number {
-  return sideStrip() || fullWidth(appId) ? 0 : Number(uiDepthSetting.get());
+  if (sideStrip() || fullWidth(appId)) return 0;
+  // Each lens shifts by half the depth, into the side margin less the frame's pixel.
+  const limit = 2 * (sideMargin() - 1);
+  return Math.max(-limit, Math.min(limit, Number(uiDepthSetting.get())));
 }
 
 /**

@@ -59,6 +59,7 @@ import {
   ringBatteryVisibilitySetting,
   displayLayoutSetting,
   bandHeightSetting,
+  bandWidthSetting,
   elevenLabsApiKeySetting,
   mapboxApiKeySetting,
   googleMapsApiKeySetting,
@@ -141,6 +142,7 @@ function settingsSections(): SettingsSection[] {
         // dashboard controller moves or reflows windows on change.
         enumSettingMenuItem(displayLayoutSetting),
         enumSettingMenuItem(bandHeightSetting),
+        enumSettingMenuItem(bandWidthSetting),
       ],
     },
     {
