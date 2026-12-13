@@ -78,10 +78,8 @@ import {
   type CompassEvent,
   type TrackedLocation,
 } from "./navigation-sensors";
-import { fetchRoute, fetchRoutes, geocodeForward, isMapsConfigured, supportsTransit } from "../../native/maps-provider";
+import { canShowMap, fetchMapImage, mapTurns, fetchRoute, fetchRoutes, geocodeForward, isMapsConfigured, supportsTransit } from "../../native/maps-provider";
 import {
-  fetchStaticMapGray,
-  isMapboxConfigured,
   MAPBOX_TOKEN_SETTING_KEY,
   type GeocodeCandidate,
   type Route,
@@ -443,7 +441,7 @@ function startNavigation(query: string, requestedProfile: RouteProfile): Promise
 }
 
 async function startMap(): Promise<void> {
-  if (!isMapboxConfigured()) return;
+  if (!canShowMap()) return;
   stopNavigation("");
   const generation = navigationGeneration;
   phase = "acquiring";
@@ -805,7 +803,8 @@ function desiredMapView(): { camera: StaticMapCamera; key: string; path: Array<[
   const position = currentPosition();
   if (!position) return null;
   const zoom = currentZoom();
-  const bearing = phase === "map" ? 0 : Math.round(currentBearing() / BEARING_BUCKET_DEG) * BEARING_BUCKET_DEG;
+  // Google's map picture doesn't turn: it stays north up, and turning needn't fetch a new one.
+  const bearing = phase === "map" || !mapTurns() ? 0 : Math.round(currentBearing() / BEARING_BUCKET_DEG) * BEARING_BUCKET_DEG;
   const path =
     follower && progress
       ? simplifyPath(follower.routeSliceAround(progress.alongMeters, 250, 3000), 80)
@@ -826,7 +825,7 @@ function maybeRefreshMap(): void {
   if (phase !== "navigating" && phase !== "map") return;
   if (!window || !window.foreground || !screenOn) return;
   if (mapInFlight || Date.now() < mapNextRetryAtMs) return;
-  if (!isMapboxConfigured()) return;
+  if (!canShowMap()) return;
   const view = desiredMapView();
   if (!view) return;
 
@@ -842,18 +841,18 @@ function maybeRefreshMap(): void {
 
   mapInFlight = true;
   const generation = routeGeneration;
-  fetchStaticMapGray({
+  fetchMapImage({
     camera: view.camera,
     ...mapDimensions(),
     routePath: view.path.length >= 2 ? view.path : undefined,
   })
-    .then((image) => {
+    .then(({ image, bearingDeg }) => {
       if (generation !== routeGeneration) return; // Route/mode changed mid-fetch.
       mapInFlight = false;
       levelMap(image);
       mapImage = image;
       mapFetchedKey = view.key;
-      mapFetchedBearingDeg = view.camera.kind === "center" ? view.camera.bearingDeg : 0;
+      mapFetchedBearingDeg = bearingDeg;
       mapLastFetchAtMs = Date.now();
       mapLastFetchCenter = view.camera.kind === "center" ? [view.camera.longitude, view.camera.latitude] : null;
       mapLastError = "";
@@ -1276,8 +1275,7 @@ function tokenSetupEntries(): IdleEntry[] {
 
 function idleEntries(): IdleEntry[] {
   if (!isMapsConfigured()) return tokenSetupEntries();
-  // The map picture is Mapbox only; with just a Google key there are directions without it.
-  const entries: IdleEntry[] = isMapboxConfigured() ? [{
+  const entries: IdleEntry[] = canShowMap() ? [{
     kind: "action",
     label: "Map around me",
     detail: "Follow my location",
@@ -1600,8 +1598,8 @@ function paintNavigating(image: GrayImage, win: NavWindow): void {
       const angle = headHeadingDeg === null ? 0 : headHeadingDeg - mapFetchedBearingDeg;
       drawChevron(image, MAP_SIZE / 2, MAP_SIZE / 2, angle);
     }
-  } else if (follower && !isMapboxConfigured()) {
-    // No map picture without Mapbox: the route itself, drawn.
+  } else if (follower && !canShowMap()) {
+    // No map picture: the route itself, drawn.
     drawRouteSketch(image, follower.route.coordinates, 0, 0, MAP_SIZE, MAP_SIZE, progress?.snapped ?? currentPosition());
   } else {
     image.drawRect(0, 0, MAP_SIZE, MAP_SIZE, 60);

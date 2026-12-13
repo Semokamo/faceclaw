@@ -53,6 +53,10 @@ function fixture() {
     geocodeForward: (...args) => modules['../../native/mapbox'].geocodeForward(...args),
     fetchRoute: (...args) => modules['../../native/mapbox'].fetchRoute(...args),
     fetchRoutes: async (...args) => [await modules['../../native/mapbox'].fetchRoute(...args)],
+    canShowMap: () => modules['../../native/mapbox'].isMapboxConfigured(),
+    mapTurns: () => true,
+    fetchMapImage: async options => ({ image: await modules['../../native/mapbox'].fetchStaticMapGray(options),
+      bearingDeg: options.camera.kind === 'center' ? options.camera.bearingDeg : 0 }),
   };
   const global = { postMessage: message => messages.push(message) };
   const source = fs.readFileSync(path.join(__dirname, '../app/apps/navigate/navigate-app.worker.ts'), 'utf8') +

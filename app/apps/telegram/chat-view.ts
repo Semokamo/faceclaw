@@ -19,6 +19,8 @@ const PHOTO_MAX_HEIGHT = 110;
 const PHOTO_GAP = 4;
 const PHOTO_PLACEHOLDER = 60;
 const PHOTO_LABEL = "Photo";
+const MEDIA_TAG_PAD = 3;
+const MEDIA_TAG_RADIUS = 4;
 
 /** A message's picture for its bubble at that size: the image once loaded, else null (it starts loading). */
 export type PhotoLoader = (fileId: number, width: number, height: number) => GrayImage | null;
@@ -68,7 +70,7 @@ const SECONDS_PER_DAY = 86_400;
 const MS_PER_SECOND = 1000;
 /** Emoji the glasses font may lack, as plain text. */
 const EMOJI_FALLBACK: Record<string, string> = {
-  "❤": "♥", "👍": "+1", "👎": "-1", "😂": "haha", "🔥": "fire", "😁": ":D", "😢": ":(", "😮": ":o", "🙏": "thanks", "👏": "clap", "🎉": "yay", "🤔": "hmm", "😍": "<3", "💯": "100", "⭐": "★",
+  "❤": "♥", "👍": "+1", "👎": "-1", "😂": "haha", "🔥": "fire", "😁": ":D", "😢": ":(", "😮": ":o", "🙏": "thanks", "👏": "clap", "🎉": "yay", "🤔": "hmm", "🤣": "lol", "😐": ":|", "😍": "<3", "💯": "100", "⭐": "★",
 };
 
 type Bubble = {
@@ -408,9 +410,16 @@ export class ChatView {
       const picture = this.loadPhoto(photo.fileId, bubble.photo.width, bubble.photo.height);
       if (picture) {
         image.drawImage(picture, innerX + Math.floor((bubble.photo.width - picture.width) / 2), y + Math.floor((bubble.photo.height - picture.height) / 2));
+        if (photo.label) {
+          // A video's thumbnail says it's a video, on a dark tag in its corner.
+          const tagWidth = small.measureText(photo.label) + 2 * MEDIA_TAG_PAD;
+          image.fillRoundedRect(innerX + MEDIA_TAG_PAD, y + MEDIA_TAG_PAD, tagWidth, small.lineHeight, 0, MEDIA_TAG_RADIUS);
+          image.drawText(small, innerX + 2 * MEDIA_TAG_PAD, y + MEDIA_TAG_PAD, photo.label, TEXT_VALUE);
+        }
       } else {
         image.drawRoundedRect(innerX, y, bubble.photo.width, bubble.photo.height, THEIR_BORDER, BUBBLE_RADIUS);
-        image.drawText(small, innerX + Math.floor((bubble.photo.width - small.measureText(PHOTO_LABEL)) / 2), y + Math.floor((bubble.photo.height - small.lineHeight) / 2), PHOTO_LABEL, QUOTE_VALUE);
+        const label = photo.label ?? PHOTO_LABEL;
+        image.drawText(small, innerX + Math.floor((bubble.photo.width - small.measureText(label)) / 2), y + Math.floor((bubble.photo.height - small.lineHeight) / 2), label, QUOTE_VALUE);
       }
       y += bubble.photo.height + (bubble.lines.length ? PHOTO_GAP : 0);
     }
@@ -447,11 +456,16 @@ function drawTicks(image: GrayImage, x: number, y: number, read: boolean): void 
   tick(x + TICK_WIDTH - TICK_OVERLAP);
 }
 
-/** A reaction as drawn: its emoji when the font has it, else a short word; with its count past one. */
-function reactionLabel(font: UiFont, reaction: TelegramReaction): string {
-  const emoji = reaction.emoji.replace(/\uFE0F/g, "");
+/** An emoji as drawn: itself when the font has it, else a short word. */
+export function reactionText(font: UiFont, raw: string): string {
+  const emoji = raw.replace(/\uFE0F/g, "");
   const drawable = Array.from(emoji).every((char) => font.hasGlyph(char.codePointAt(0)!));
-  const label = drawable ? emoji : EMOJI_FALLBACK[emoji] ?? "•";
+  return drawable ? emoji : EMOJI_FALLBACK[emoji] ?? "•";
+}
+
+/** A reaction as drawn, with its count past one. */
+function reactionLabel(font: UiFont, reaction: TelegramReaction): string {
+  const label = reactionText(font, reaction.emoji);
   return reaction.count > 1 ? `${label} ${reaction.count}` : label;
 }
 

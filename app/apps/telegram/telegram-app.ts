@@ -20,6 +20,7 @@ import { FACECLAW_VERSION } from "../../version";
 import { loadIconImage } from "../../native/icon-image";
 import { headphonesConnected, lastPlaybackError, playAudioFile, readFileBytes, writeCacheFile, type AudioPlayback } from "../../native/audio-file-player";
 import { ChatView } from "./chat-view";
+import { ReactionPickerLayer } from "./reaction-picker";
 import { favoriteChatIds, onFavoritesChanged, takeTelegramFavoritesRequest } from "./telegram-favorites";
 import { audioKind, headHex, oggOpusToCaf } from "./ogg-opus";
 import { TelegramClient, type TelegramAuthState, type TelegramChat, type TelegramChatKind, type TelegramMessage } from "./telegram-client";
@@ -369,6 +370,25 @@ class TelegramLayer implements Layer {
   /** Pictures for bubbles by file: the image, or null while it loads or when it failed. */
   private readonly photos = new Map<number, GrayImage | null>();
 
+  private readonly decodes: Array<() => void> = [];
+
+  /**
+   * Photos decode one per turn of the event loop: a chat full of pictures arriving at once
+   * would otherwise hold the gestures until all of them are done.
+   */
+  private decodeLater(decode: () => void): void {
+    this.decodes.push(decode);
+    if (this.decodes.length > 1) return;
+    const next = () => {
+      const job = this.decodes[0];
+      if (!job) return;
+      try { job(); } catch (error) { console.warn(`telegram photo decode: ${String(error)}`); }
+      this.decodes.shift();
+      if (this.decodes.length) setTimeout(next, 0);
+    };
+    setTimeout(next, 0);
+  }
+
   /** A message's picture at its bubble's size; starts the download the first time. */
   private photo(fileId: number, width: number, height: number): GrayImage | null {
     if (this.photos.has(fileId)) return this.photos.get(fileId) ?? null;
@@ -376,13 +396,13 @@ class TelegramLayer implements Layer {
     // Many photos in a chat: keep the newest few hundred.
     if (this.photos.size > MAX_CACHED_PHOTOS) this.photos.delete(this.photos.keys().next().value!);
     this.client.downloadFile(fileId)
-      .then((path) => {
+      .then((path) => this.decodeLater(() => {
         const image = loadIconImage(path, width, height);
-        if (image) {
+        if (image && this.photos.has(fileId)) {
           this.photos.set(fileId, image);
           this.client.noteMediaLoaded();
         }
-      })
+      }))
       .catch((error) => console.warn(`telegram photo ${fileId}: ${String(error)}`));
     return null;
   }
@@ -453,6 +473,19 @@ class TelegramLayer implements Layer {
       { label: "Reply by voice", onSelect: (menu) => { menu.stack.pop(); this.write(message, true); } },
     ] : [];
     const replyIndex = canWrite ? 2 : 0;
+    {
+      // Channels take reactions too (when the channel allows them; else Telegram says no).
+      items.push({ label: "React", onSelect: (menu) => {
+        menu.stack.pop();
+        const mine = new Set(message.reactions.filter((r) => r.mine).map((r) => r.emoji.replace(/\uFE0F/g, "")));
+        menu.stack.push(new ReactionPickerLayer(mine, (emoji) => {
+          this.client.react(message.id, emoji, !mine.has(emoji)).catch((error) => {
+            this.sendError = `No reaction: ${String((error as Error)?.message ?? error)}`;
+            this.client.touch();
+          });
+        }));
+      } });
+    }
     if (message.photoFileId !== null) {
       const fileId = message.photoFileId;
       items.push({ label: "View photo", onSelect: (menu) => { menu.stack.pop(); menu.stack.push(new PhotoLayer(this.client, fileId)); } });

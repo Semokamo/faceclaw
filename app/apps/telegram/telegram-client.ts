@@ -79,7 +79,7 @@ export type TelegramMessage = {
   replyToId: number | null;
   photoFileId: number | null;
   /** A small size of the photo, drawn in the bubble; its caption is `caption`. */
-  photo: { fileId: number; width: number; height: number } | null;
+  photo: { fileId: number; width: number; height: number; label?: string } | null;
   caption: string;
   voiceFileId: number | null;
   reactions: TelegramReaction[];
@@ -101,6 +101,16 @@ const CACHE_MESSAGES_PER_CHAT = 40;
 const CACHE_SAVE_DELAY_MS = 5_000;
 const CACHE_VERSION = 1;
 const MAX_RESPONSES_PER_POLL = 200;
+/**
+ * A poll stops after this long and goes on in the next turn of the event loop, so a burst
+ * of updates (opening a busy chat, catching up after a while) never holds the gestures and
+ * the glasses' drawing behind it.
+ */
+const POLL_BUDGET_MS = 12;
+/** A poll always handles this many first (cheap ones), however long they take. */
+const MIN_RESPONSES_PER_POLL = 20;
+/** A poll or a save slower than this is logged, to find what still stalls. */
+const SLOW_STEP_MS = 100;
 /**
  * Chats and messages load a page at a time, as the list or chat scrolls
  * toward its end (loadMoreChats, loadOlderMessages).
@@ -205,8 +215,11 @@ export class TelegramClient {
     const chats = this.chatList().slice(0, CACHE_CHATS);
     const messages: Record<string, TelegramMessage[]> = {};
     for (const [id, list] of this.cachedMessages) messages[String(id)] = list;
+    const started = Date.now();
     try {
       this.env.writeCache(JSON.stringify({ version: CACHE_VERSION, chats, messages }));
+      const took = Date.now() - started;
+      if (took > SLOW_STEP_MS) console.warn(`telegram: saving the snapshot took ${took} ms`);
     } catch (error) {
       console.warn("telegram: saving the cache failed", error);
     }
@@ -286,8 +299,10 @@ export class TelegramClient {
     const tdjson = this.env.tdjson;
     if (!tdjson) return;
     this.batching = true;
+    const started = Date.now();
+    let more = false;
     try {
-      this.drain(tdjson);
+      more = this.drain(tdjson, started + POLL_BUDGET_MS);
     } finally {
       this.batching = false;
       if (this.batchChanged) {
@@ -295,18 +310,29 @@ export class TelegramClient {
         this.notify();
       }
     }
+    const took = Date.now() - started;
+    if (took > SLOW_STEP_MS) console.warn(`telegram: a poll took ${took} ms`);
+    // Out of time with updates still waiting: carry on soon, after whatever input is queued.
+    if (more && !this.morePending) {
+      this.morePending = true;
+      setTimeout(() => { this.morePending = false; this.poll(); }, 0);
+    }
   }
 
-  private drain(tdjson: TdJson): void {
+  private morePending = false;
+
+  /** Handle waiting updates until none is left (false) or the time is up (true: more may wait). */
+  private drain(tdjson: TdJson, deadline: number): boolean {
     for (let count = 0; count < MAX_RESPONSES_PER_POLL; count++) {
+      if (count >= MIN_RESPONSES_PER_POLL && Date.now() >= deadline) return true;
       let raw: string | null;
       try {
         raw = tdjson.receive();
       } catch (error) {
         this.fail(error);
-        return;
+        return false;
       }
-      if (!raw) return;
+      if (!raw) return false;
       let message: any;
       try {
         message = JSON.parse(raw);
@@ -320,6 +346,7 @@ export class TelegramClient {
         console.warn("telegram: handling an update failed", error);
       }
     }
+    return true;
   }
 
   submitPhoneNumber(text: string): void {
@@ -599,6 +626,16 @@ export class TelegramClient {
       ...(replyToId ? { reply_to: { "@type": "inputMessageReplyToMessage", message_id: replyToId } } : {}),
       input_message_content: { "@type": "inputMessageText", text: { "@type": "formattedText", text: trimmed } },
     });
+  }
+
+  /** Give my reaction to a message in the open chat, or take it back. */
+  async react(messageId: number, emoji: string, add: boolean): Promise<void> {
+    const chatId = this.openChatId;
+    if (chatId === null) return;
+    const reactionType = { "@type": "reactionTypeEmoji", emoji };
+    await this.request(add
+      ? { "@type": "addMessageReaction", chat_id: chatId, message_id: messageId, reaction_type: reactionType, is_big: false, update_recent_reactions: true }
+      : { "@type": "removeMessageReaction", chat_id: chatId, message_id: messageId, reaction_type: reactionType });
   }
 
   /** Send an audio file as a voice message to the open chat (a reply to `replyToId` when given). */

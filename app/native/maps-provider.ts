@@ -1,11 +1,34 @@
 /**
  * Which maps service Navigate uses: Google when its key is set (routes,
- * search and public transport), else Mapbox. The map image itself still comes
- * from Mapbox only (fetchStaticMapGray), so with just a Google key Navigate
- * shows directions without the map picture.
+ * search and public transport), else Mapbox. The map picture comes from Mapbox
+ * when it is set up (it turns with you), else from Google (north up).
  */
-import { fetchRoute as mapboxRoute, geocodeForward as mapboxGeocode, isMapboxConfigured, type GeocodeCandidate, type Route, type RouteProfile } from "./mapbox";
-import { googleGeocode, googleRoute, googleRoutes, isGoogleMapsConfigured } from "./google-maps";
+import type { GrayImage } from "../graphics/image";
+import { fetchRoute as mapboxRoute, fetchStaticMapGray, geocodeForward as mapboxGeocode, isMapboxConfigured, type GeocodeCandidate, type Route, type RouteProfile, type StaticMapCamera } from "./mapbox";
+import { googleGeocode, googleRoute, googleRoutes, googleStaticMapGray, isGoogleMapsConfigured } from "./google-maps";
+
+/** Whether Navigate can show a map picture (Mapbox or Google). */
+export function canShowMap(): boolean {
+  return isMapboxConfigured() || isGoogleMapsConfigured();
+}
+
+/** Whether the map picture can turn with you (Mapbox's can; Google's is north up). */
+export function mapTurns(): boolean {
+  return isMapboxConfigured();
+}
+
+/** The map picture, and which way is up on it (degrees; Google's is always north up). */
+export async function fetchMapImage(options: {
+  camera: StaticMapCamera;
+  width: number;
+  height: number;
+  routePath?: Array<[number, number]>;
+}): Promise<{ image: GrayImage; bearingDeg: number }> {
+  if (isMapboxConfigured()) {
+    return { image: await fetchStaticMapGray(options), bearingDeg: options.camera.kind === "center" ? options.camera.bearingDeg : 0 };
+  }
+  return { image: await googleStaticMapGray(options), bearingDeg: 0 };
+}
 
 type LatLon = { longitude: number; latitude: number };
 

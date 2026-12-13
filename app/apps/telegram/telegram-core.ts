@@ -19,8 +19,29 @@ export function photoFileId(content: any): number | null {
 /** Width of the photo size shown inside a message's bubble (a small download). */
 const PREVIEW_TARGET_WIDTH = 320;
 
-/** A small size of a photo message's picture, for its bubble: file and size, or null. */
-export function photoPreview(content: any): { fileId: number; width: number; height: number } | null {
+/** Thumbnail formats iOS decodes as a picture (video and GIF thumbnails can be video). */
+const PICTURE_THUMBNAILS = new Set(["thumbnailFormatJpeg", "thumbnailFormatPng", "thumbnailFormatWebp"]);
+/** Labels drawn on a video's thumbnail in its bubble. */
+const MEDIA_LABELS: Record<string, string> = { messageVideo: "Video", messageVideoNote: "Video message", messageAnimation: "GIF" };
+
+/** The thumbnail of a video, video message or GIF, as a picture for its bubble; or null. */
+function videoThumbnail(content: any): { fileId: number; width: number; height: number; label: string } | null {
+  const label = MEDIA_LABELS[String(content?.["@type"] ?? "")];
+  if (!label) return null;
+  const media = content.video ?? content.video_note ?? content.animation;
+  const thumbnail = media?.thumbnail;
+  const id = thumbnail?.file?.id;
+  if (typeof id !== "number" || !PICTURE_THUMBNAILS.has(thumbnail?.format?.["@type"])) return null;
+  // A video message is round and square; its thumbnail says its size.
+  const width = Number(thumbnail.width) || Number(media.width) || Number(media.length);
+  const height = Number(thumbnail.height) || Number(media.height) || Number(media.length);
+  return width > 0 && height > 0 ? { fileId: id, width, height, label } : null;
+}
+
+/** A small size of a photo message's picture (or a video's thumbnail), for its bubble; or null. */
+export function photoPreview(content: any): { fileId: number; width: number; height: number; label?: string } | null {
+  const video = videoThumbnail(content);
+  if (video) return video;
   if (content?.["@type"] !== "messagePhoto") return null;
   const sizes: any[] = Array.isArray(content?.photo?.sizes) ? content.photo.sizes : [];
   const usable = sizes
@@ -30,7 +51,7 @@ export function photoPreview(content: any): { fileId: number; width: number; hei
   return pick ? { fileId: pick.photo.id, width: Number(pick.width), height: Number(pick.height) } : null;
 }
 
-/** A photo message's caption ("" for none). */
+/** A photo or video message's caption ("" for none). */
 export function photoCaption(content: any): string {
   return String(content?.caption?.text ?? "").trim();
 }
