@@ -120,13 +120,17 @@ let listError = "";
 async function listModels(url: string, key: string): Promise<string[]> {
   listError = "";
   if (!url) return [];
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), MODELS_TIMEOUT_MS);
+  // A timer race, not AbortController: the iOS app's JavaScript has none, and the
+  // ReferenceError closed the whole AI server menu instead of showing the models.
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
   try {
-    const response = await fetch(`${url}/models`, {
-      headers: key ? { Authorization: `Bearer ${key}` } : {},
-      signal: controller.signal,
-    });
+    const response = await Promise.race([
+      fetch(`${url}/models`, { headers: key ? { Authorization: `Bearer ${key}` } : {} }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => { timedOut = true; reject(new Error("timed out")); }, MODELS_TIMEOUT_MS);
+      }),
+    ]);
     if (!response.ok) {
       listError = `The server answered ${response.status}.`;
       return [];
@@ -135,10 +139,10 @@ async function listModels(url: string, key: string): Promise<string[]> {
     const data: unknown[] = Array.isArray(body?.data) ? body.data : Array.isArray(body?.models) ? body.models : [];
     return data.map((model: any) => String(model?.id ?? model?.name ?? '')).filter(Boolean).sort((a, b) => a.localeCompare(b));
   } catch (error) {
-    listError = controller.signal.aborted ? "The server didn't answer." : `Couldn't reach the server: ${String((error as Error)?.message ?? error)}`;
+    listError = timedOut ? "The server didn't answer." : `Couldn't reach the server: ${String((error as Error)?.message ?? error)}`;
     return [];
   } finally {
-    clearTimeout(timer);
+    if (timer !== null) clearTimeout(timer);
   }
 }
 

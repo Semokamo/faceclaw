@@ -236,7 +236,13 @@ export class SettingsViewModel extends Observable {
   }
 
   async onAiServerTap(): Promise<void> {
-    await editAiServer();
+    try {
+      await editAiServer();
+    } catch (error) {
+      // Say what went wrong rather than the menu just closing.
+      console.error(`AI server settings: ${String(error)}`);
+      void Dialogs.alert({ title: "AI server", message: String((error as Error)?.message ?? error), okButtonText: "OK" });
+    }
     this.notifyPropertyChange("aiServerLine", this.aiServerLine);
   }
 
