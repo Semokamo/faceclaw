@@ -318,8 +318,9 @@ export function openTextPage(options: {
       field.on("returnPress", save);
       const item = new ActionItem();
       item.text = "Save";
-      item.ios.position = "right";
-      item.android.position = "actionBar";
+      // Each platform has only its own settings object (the other is undefined).
+      if (isAndroid) item.android.position = "actionBar";
+      else item.ios.position = "right";
       item.on("tap", save);
       page.actionBar.actionItems.addItem(item);
       const group = new StackLayout();
