@@ -3,6 +3,7 @@ import { ElevenLabsSttClient } from "./elevenlabs-stt";
 import { OpenAiRealtimeSttClient } from "./openai-stt";
 import { ReconnectingSttClient } from "./reconnecting-stt";
 import { SonioxSttClient } from "./soniox-stt";
+import { GOOGLE_STT_FINAL_TIMEOUT_MS, GoogleSttClient } from "./google-stt";
 import type { VoiceProviderKind } from "./voice-control";
 import { normalizeWhisperServerUrl, WHISPER_SERVER_FINAL_TIMEOUT_MS, WhisperServerSttClient } from "./whisper-server-stt";
 
@@ -20,6 +21,8 @@ export type VoiceProviderSelection = {
   elevenLabsApiKey: string;
   openAiApiKey: string;
   sonioxApiKey: string;
+  /** Google Speech-to-Text ("google"). */
+  googleApiKey?: string;
   /** Self-hosted Whisper ("whisper-server"); the key is optional there. */
   whisperServerUrl?: string;
   whisperServerModel?: string;
@@ -53,6 +56,13 @@ const CLOUD_PROVIDERS: Partial<Record<VoiceProviderKind, CloudProvider>> = {
     name: "OpenAI",
     apiKey: (selection) => selection.openAiApiKey,
     create: (options) => new OpenAiRealtimeSttClient(options),
+  },
+  google: {
+    name: "Google",
+    apiKey: (selection) => selection.googleApiKey ?? "",
+    missing: "No Google key set; using on-device voice.",
+    create: (options, selection) => new GoogleSttClient(options, selection.language ?? ""),
+    finalTimeoutMs: GOOGLE_STT_FINAL_TIMEOUT_MS,
   },
   "whisper-server": {
     name: "Whisper server",

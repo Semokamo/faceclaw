@@ -11,6 +11,7 @@ NS_ASSUME_NONNULL_BEGIN
  *   {"t":"gesture","name":"swipe up"|"index tap"|"middle double tap"|…}
  *   {"t":"written","index":Int,"symbol":String,"letters":[26 floats]}
  *   {"t":"writing","on":Bool}
+ *   {"t":"dial","d":Double}   (pinch-and-twist, while setTwist: is on)
  *
  * The owner key comes from `air-gestures export` and is kept in the Keychain (this device only).
  */
@@ -27,6 +28,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setWriting:(BOOL)on;
 /** Pointer mode (Canvas): hand rotation and pen up/down events while on. */
 - (void)setPointer:(BOOL)on;
+/** Pinch-and-twist: a held index pinch turned at the wrist sends {"t":"dial","d":degrees}. */
+- (void)setTwist:(BOOL)on;
 /** The band's own standby (no gestures, less battery) or back to active. */
 - (void)setStandby:(BOOL)on;
 /** Re-send the current state, battery and writing events. */

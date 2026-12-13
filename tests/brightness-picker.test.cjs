@@ -50,6 +50,7 @@ function fixture(initial = '50', viewport = { x: 64, y: 124, width: 576, height:
     sidebarWidth: () => viewport.x, minWindowTop: () => viewport.y - 28, TOP_BAR_HEIGHT: 28,
   };
   const picker = load('app/ui/shell/brightness-picker-layer.ts', {
+    '../../native/band-twist-demand': { wantBandTwist: () => () => {} },
     '../../graphics/ui-fonts': fonts, '../../util/numeric-util': numeric,
     '../dashboard-settings': settings, '../gestures': gestures, './geometry': geometry,
   });

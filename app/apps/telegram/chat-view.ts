@@ -14,8 +14,8 @@ const BUBBLE_PAD_X = 8;
 const BUBBLE_PAD_Y = 4;
 const BUBBLE_GAP = 6;
 const BUBBLE_RADIUS = 8;
-/** A photo in a bubble is at most this tall (and as wide as the bubble's text). */
-const PHOTO_MAX_HEIGHT = 110;
+/** A photo takes the bubble's whole width, centered in it, and at most this height. */
+const PHOTO_MAX_HEIGHT = 160;
 const PHOTO_GAP = 4;
 const PHOTO_PLACEHOLDER = 60;
 const PHOTO_LABEL = "Photo";
@@ -497,7 +497,8 @@ function quoteText(message: TelegramMessage | null): string {
 
 /** The box a photo takes in a bubble: its shape, fitted to the text width and PHOTO_MAX_HEIGHT. */
 function photoBox(photo: { width: number; height: number }, maxWidth: number): { width: number; height: number } {
-  if (photo.width <= 0 || photo.height <= 0) return { width: Math.min(maxWidth, PHOTO_PLACEHOLDER), height: PHOTO_PLACEHOLDER };
-  const scale = Math.min(maxWidth / photo.width, PHOTO_MAX_HEIGHT / photo.height);
-  return { width: Math.max(1, Math.floor(photo.width * scale)), height: Math.max(1, Math.floor(photo.height * scale)) };
+  // The whole width; the picture (fitted inside) is centered in it. A tall one is capped,
+  // so a picture never costs more than a few lines' worth of drawing.
+  if (photo.width <= 0 || photo.height <= 0) return { width: maxWidth, height: PHOTO_PLACEHOLDER };
+  return { width: maxWidth, height: Math.max(1, Math.min(PHOTO_MAX_HEIGHT, Math.floor(maxWidth * photo.height / photo.width))) };
 }

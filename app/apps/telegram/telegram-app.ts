@@ -423,7 +423,7 @@ class TelegramLayer implements Layer {
   }
 
   /** Play a voice message on the phone (headphones when connected), or stop the one playing. */
-  private toggleVoice(fileId: number): void {
+  private toggleVoice(messageId: number, knownFileId: number): void {
     if (this.voice?.playing) {
       this.voice.stop();
       this.voice = null;
@@ -436,7 +436,10 @@ class TelegramLayer implements Layer {
       return;
     }
     this.sendError = "Loading voice message...";
-    this.client.downloadFile(fileId)
+    let fileId = knownFileId;
+    this.client.freshMedia(messageId)
+      .then((media) => { fileId = media.voiceFileId ?? knownFileId; }, () => {})
+      .then(() => this.client.downloadFile(fileId))
       .then((path) => {
         const bytes = readFileBytes(path);
         const ended = () => { this.voice = null; this.client.touch(); };
@@ -464,35 +467,35 @@ class TelegramLayer implements Layer {
   private openMessageOptions(ctx: LayerContext): void {
     const message = this.chatView.selected();
     if (!message) return;
-    // New message first, then replies; the cursor starts on Reply. A channel takes none.
     const canWrite = this.canWrite();
+    const viewPhoto: MenuItem | null = message.photoFileId === null ? null : {
+      label: "View photo",
+      onSelect: (menu) => { menu.stack.pop(); menu.stack.push(new PhotoLayer(this.client, message.id, message.photoFileId!)); },
+    };
+    // Writing first, then (for a photo) View photo, then replies. The cursor starts on
+    // View photo for a photo, else on Reply. A channel takes no writing.
     const items: MenuItem[] = canWrite ? [
       { label: "Send voice", onSelect: (menu) => { menu.stack.pop(); this.write(null, true); } },
       { label: "Handwrite", onSelect: (menu) => { menu.stack.pop(); this.write(null); } },
+      ...(viewPhoto ? [viewPhoto] : []),
       { label: "Reply", onSelect: (menu) => { menu.stack.pop(); this.write(message); } },
       { label: "Reply by voice", onSelect: (menu) => { menu.stack.pop(); this.write(message, true); } },
-    ] : [];
+    ] : viewPhoto ? [viewPhoto] : [];
     const replyIndex = canWrite ? 2 : 0;
-    {
-      // Channels take reactions too (when the channel allows them; else Telegram says no).
-      items.push({ label: "React", onSelect: (menu) => {
-        menu.stack.pop();
-        const mine = new Set(message.reactions.filter((r) => r.mine).map((r) => r.emoji.replace(/\uFE0F/g, "")));
-        menu.stack.push(new ReactionPickerLayer(mine, (emoji) => {
-          this.client.react(message.id, emoji, !mine.has(emoji)).catch((error) => {
-            this.sendError = `No reaction: ${String((error as Error)?.message ?? error)}`;
-            this.client.touch();
-          });
-        }));
-      } });
-    }
-    if (message.photoFileId !== null) {
-      const fileId = message.photoFileId;
-      items.push({ label: "View photo", onSelect: (menu) => { menu.stack.pop(); menu.stack.push(new PhotoLayer(this.client, fileId)); } });
-    }
+    // Channels take reactions too (when the channel allows them; else Telegram says no).
+    items.push({ label: "React", onSelect: (menu) => {
+      menu.stack.pop();
+      const mine = new Set(message.reactions.filter((r) => r.mine).map((r) => r.emoji.replace(/\uFE0F/g, "")));
+      menu.stack.push(new ReactionPickerLayer(mine, (emoji) => {
+        this.client.react(message.id, emoji, !mine.has(emoji)).catch((error) => {
+          this.sendError = `No reaction: ${String((error as Error)?.message ?? error)}`;
+          this.client.touch();
+        });
+      }));
+    } });
     if (message.voiceFileId !== null) {
       const fileId = message.voiceFileId;
-      items.push({ label: this.voice?.playing ? "Stop playing" : "Play voice message", onSelect: (menu) => { menu.stack.pop(); this.toggleVoice(fileId); } });
+      items.push({ label: this.voice?.playing ? "Stop playing" : "Play voice message", onSelect: (menu) => { menu.stack.pop(); this.toggleVoice(message.id, fileId); } });
     }
     if (this.chatView.selectedIsTruncated(this.chatWidth)) {
       items.push({ label: "Read full message", onSelect: (menu) => { menu.stack.pop(); menu.stack.push(new FullMessageLayer(message)); } });
@@ -594,13 +597,15 @@ class PhotoLayer implements Layer {
   private status = "Loading photo...";
   private requested = false;
 
-  constructor(private readonly client: TelegramClient, private readonly fileId: number) {}
+  constructor(private readonly client: TelegramClient, private readonly messageId: number, private readonly fileId: number) {}
 
   paint(ctx: LayerContext): GrayImage {
     const { width, height } = ctx.stack.getBaseSize();
     if (!this.requested) {
       this.requested = true;
-      this.client.downloadFile(this.fileId)
+      this.client.freshMedia(this.messageId)
+        .then((media) => media.photoFileId ?? this.fileId, () => this.fileId)
+        .then((fileId) => this.client.downloadFile(fileId))
         .then((path) => {
           this.image = loadIconImage(path, width, height);
           if (!this.image) this.status = "Can't show this photo";

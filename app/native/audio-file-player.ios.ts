@@ -39,17 +39,52 @@ export function lastPlaybackError(): string {
   return lastError;
 }
 
+/** The NSError's domain and code, from a NativeScript exception, for an error message. */
+function errorCode(error: unknown): string {
+  // NativeScript puts the NSError of an ...Error: call on the thrown object (as `error`).
+  const wrapped = error as { error?: NSError; nativeException?: NSError };
+  const native = wrapped?.error ?? wrapped?.nativeException;
+  if (native && typeof native.code === "number") {
+    // OSStatus codes are often four letters ('!pri', '!int'): show them that way.
+    const code = native.code;
+    const fourCC = code > 0 && code < 2 ** 32 ? String.fromCharCode((code >>> 24) & 255, (code >>> 16) & 255, (code >>> 8) & 255, code & 255) : "";
+    return /^[\x20-\x7e]{4}$/.test(fourCC) ? `'${fourCC}'` : String(code);
+  }
+  return String((error as Error)?.message ?? error);
+}
+
+/**
+ * Set the session up for playback and activate it. Tries spoken-audio playback that ducks
+ * other audio, then mixing with others (which iOS allows from the background); returns the
+ * last failure, or "" when the session is active.
+ */
+function prepareSession(): string {
+  const session = AVAudioSession.sharedInstance();
+  // While the microphone is in use (wake word, dictation) the session is already set
+  // for playing and recording: switching it would cut the microphone off, or fail.
+  const recording = session.category === AVAudioSessionCategoryPlayAndRecord;
+  const attempts = recording ? [null] : [AVAudioSessionCategoryOptions.DuckOthers, AVAudioSessionCategoryOptions.MixWithOthers];
+  let problem = "";
+  for (const options of attempts) {
+    try {
+      if (options !== null) session.setCategoryModeOptionsError(AVAudioSessionCategoryPlayback, AVAudioSessionModeSpokenAudio, options);
+      session.setActiveError(true);
+      return "";
+    } catch (error) {
+      problem = `session ${errorCode(error)}`;
+      console.warn(`playAudioFile: ${problem}`);
+    }
+  }
+  return problem;
+}
+
 export function playAudioFile(path: string, onEnded: () => void): AudioPlayback | null {
   current?.stop();
   lastError = "";
   try {
-    const session = AVAudioSession.sharedInstance();
-    // While the microphone is in use (wake word, dictation) the session is already set
-    // for playing and recording: switching it would cut the microphone off, or fail.
-    if (session.category !== AVAudioSessionCategoryPlayAndRecord) {
-      session.setCategoryModeOptionsError(AVAudioSessionCategoryPlayback, AVAudioSessionModeSpokenAudio, AVAudioSessionCategoryOptions.DuckOthers);
-    }
-    session.setActiveError(true);
+    // A session that won't switch or activate (the app is in the background, the
+    // microphone holds it) is no reason to give up: an active one may play anyway.
+    const sessionProblem = prepareSession();
     const player = AVAudioPlayer.alloc().initWithContentsOfURLError(NSURL.fileURLWithPath(path));
     if (!player) {
       lastError = "the file didn't open";
@@ -66,7 +101,7 @@ export function playAudioFile(path: string, onEnded: () => void): AudioPlayback 
     };
     player.delegate = delegate;
     if (!player.play()) {
-      lastError = "playback refused";
+      lastError = sessionProblem ? `playback refused (${sessionProblem})` : "playback refused";
       console.warn("playAudioFile: play() refused");
       return null;
     }

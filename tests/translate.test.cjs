@@ -236,7 +236,7 @@ test('an explicit provider is used only while it is set up, and on-device ones a
   assert.equal(settings.resolveTranslateProvider('elevenlabs'), null);
   assert.equal(settings.translateProviderSetting.isDisabled('elevenlabs'), true);
   assert.equal(settings.translateProviderSetting.isDisabled('auto'), false);
-  assert.deepEqual(plain(settings.translateProviderSetting.values), ['auto', 'elevenlabs', 'whisper', 'soniox', 'whisper-server']);
+  assert.deepEqual(plain(settings.translateProviderSetting.values), ['auto', 'google', 'elevenlabs', 'whisper', 'soniox', 'whisper-server']);
 });
 
 test('the spoken language defaults to auto-detect and resolves to an ISO 639-1 code once chosen', () => {

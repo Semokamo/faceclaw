@@ -52,7 +52,7 @@ const SILENCE_RMS = 300;
 /** Time the voice bridges should allow a final transcript before giving up. */
 export const WHISPER_SERVER_FINAL_TIMEOUT_MS = FINAL_TIMEOUT_MS * 2 + FINAL_RETRY_DELAY_MS + 2000;
 
-type Segment = {
+export type Segment = {
   chunks: Uint8Array[];
   /** RMS of each chunk. */
   levels: number[];
@@ -85,14 +85,14 @@ export function normalizeWhisperServerUrl(input: string): string {
 export class WhisperServerSttClient implements CloudSttClient {
   private readonly baseUrl: string;
   private model: string;
-  private ready = false;
-  private closed = false;
+  protected ready = false;
+  protected closed = false;
   private readonly segments: Segment[] = [];
 
   constructor(
-    private readonly options: CloudSttOptions,
-    private readonly config: WhisperServerConfig,
-    private readonly http: WhisperHttp = nativeHttp,
+    protected readonly options: CloudSttOptions,
+    protected readonly config: WhisperServerConfig,
+    protected readonly http: WhisperHttp = nativeHttp,
   ) {
     this.baseUrl = normalizeWhisperServerUrl(config.baseUrl);
     this.model = config.model.trim();
@@ -301,7 +301,7 @@ export class WhisperServerSttClient implements CloudSttClient {
    * ("en,fa") the server detects it, and a segment it hears as any other language is
    * transcribed again in the fallback (see allowedLanguages).
    */
-  private async transcribe(segment: Segment, bytes: number, timeoutMs: number): Promise<string> {
+  protected async transcribe(segment: Segment, bytes: number, timeoutMs: number): Promise<string> {
     const allowed = allowedLanguages(this.config.language);
     if (allowed.codes.length <= 1) return parseTranscript(await this.request(segment, bytes, timeoutMs, allowed.codes[0] ?? "", "json"));
     const detected = await this.request(segment, bytes, timeoutMs, "", "verbose_json");
@@ -337,7 +337,8 @@ export class WhisperServerSttClient implements CloudSttClient {
   }
 }
 
-class WhisperAuthError extends Error {}
+/** A rejected key: reported, and not retried. */
+export class WhisperAuthError extends Error {}
 
 /** Whisper's English language names that verbose_json may give instead of a code. */
 const LANGUAGE_NAMES: Record<string, string> = { english: "en", persian: "fa", farsi: "fa" };
@@ -466,7 +467,7 @@ function utf8(text: string): Uint8Array {
   return Uint8Array.from(out);
 }
 
-function describeError(error: unknown): string {
+export function describeError(error: unknown): string {
   return String((error as Error)?.message ?? error);
 }
 
@@ -475,7 +476,7 @@ function describeError(error: unknown): string {
  * copy each body into Java a byte at a time); the model list through
  * NativeScript's HTTP module.
  */
-const nativeHttp: WhisperHttp = async (request) => {
+export const nativeHttp: WhisperHttp = async (request) => {
   // Required lazily so Node tests can load this module without NativeScript.
   if (request.body) {
     const { postBinary } = require("./binary-http") as typeof import("./binary-http");

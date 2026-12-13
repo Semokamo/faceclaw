@@ -7,7 +7,7 @@ import { telegramClient } from "../apps/telegram/telegram-app";
 import { type TelegramChatKind } from "../apps/telegram/telegram-client";
 import { favoriteChatIds, MAX_FAVORITES, onFavoritesChanged, toggleFavoriteChat } from "../apps/telegram/telegram-favorites";
 import { appleHealthProblem, appleHealthSyncAvailable, connectAppleHealth } from "../health/apple-health-sync";
-import { displayLayoutSetting, googleMapsApiKeySetting, onAnySettingChanged, phoneInputStyleSetting, type PhoneInputStyle } from "../ui/dashboard-settings";
+import { bandHeightSetting, displayLayoutSetting, googleCloudApiKeySetting, googleCloudKey, googleMapsApiKeySetting, googleTranslateSetting, useGoogleTranslate, voiceProviderSetting, newNotificationDisplaySetting, screenTimeoutSetting, onAnySettingChanged, phoneInputStyleSetting, type PhoneInputStyle } from "../ui/dashboard-settings";
 import { aiServerLine, openAiServerPage } from "./ai-server-settings";
 import { healthShortcutSection } from "./health-shortcut";
 import { openChoicePage, openSettingsPage, openTextPage, type SettingsPageSpec, type SettingsRow, type SettingsSection } from "./settings-list";
@@ -43,6 +43,9 @@ export function settingsRootSpec(model: SettingsViewModel): SettingsPageSpec {
           header: "Glasses",
           rows: [
             { kind: "nav", label: "Display mode", value: displayLayoutSetting.displayValue(), open: openDisplayModePage },
+            { kind: "nav", label: "Band height", value: bandHeightSetting.displayValue(), open: () => openEnumPage(bandHeightSetting) },
+            { kind: "nav", label: "Screen timeout", value: screenTimeoutSetting.displayValue(), open: () => openEnumPage(screenTimeoutSetting) },
+            { kind: "nav", label: "Notification pop-ups", value: newNotificationDisplaySetting.displayValue(), open: () => openEnumPage(newNotificationDisplaySetting) },
             { kind: "switch", label: "Auto brightness", on: model.brightnessAuto, set: (on) => model.onBrightnessAutoChange({ value: on }) },
             { kind: "slider", min: 2, max: 100, value: model.brightnessPercent, enabled: model.brightnessSliderEnabled, set: (value) => model.onBrightnessChange({ value }) },
           ],
@@ -65,6 +68,7 @@ export function settingsRootSpec(model: SettingsViewModel): SettingsPageSpec {
           rows: [
             { kind: "nav", label: "AI server", value: aiServerLine() === "Not set" ? "Not set" : "Set", open: openAiServerPage },
             { kind: "nav", label: "Google Maps key", value: googleMapsApiKeySetting.get().trim() ? "Set" : "Not set", open: openGoogleMapsKeyPage },
+            { kind: "nav", label: "Google speech & translation", value: voiceProviderSetting.get() === "google" || useGoogleTranslate() ? "On" : "Off", open: openGoogleSpeechPage },
             ...(appleHealthSyncAvailable() ? [{ kind: "nav" as const, label: "Health", open: openHealthPage }] : []),
           ],
         },
@@ -85,6 +89,17 @@ export function settingsRootSpec(model: SettingsViewModel): SettingsPageSpec {
       return sections;
     },
   };
+}
+
+/** A setting's values as a checkmark list. */
+function openEnumPage<T extends string>(setting: { label: string; description?: string; values: readonly T[]; get(): T; set(value: T): void; displayValue(value?: T): string }): void {
+  openChoicePage<T>({
+    title: setting.label,
+    footer: setting.description,
+    current: () => setting.get(),
+    load: () => setting.values.map((value) => ({ value, label: setting.displayValue(value) })),
+    choose: (value) => { if (value !== setting.get()) setting.set(value); },
+  });
 }
 
 function openDisplayModePage(): void {
@@ -115,8 +130,39 @@ function openGoogleMapsKeyPage(): void {
     value: googleMapsApiKeySetting.get(),
     secure: true,
     hint: "API key",
-    footer: "Navigate uses it for places, routes and public transport. The key needs Routes API and Places API (New) turned on. Leave empty to remove it.",
+    footer: "Navigate uses it for places, routes, public transport and the map picture. The key needs Routes API, Places API (New) and Maps Static API turned on. Leave empty to remove it.",
     save: (text) => { googleMapsApiKeySetting.set(text.trim()); },
+  });
+}
+
+function openGoogleSpeechPage(): void {
+  openSettingsPage({
+    title: "Google speech & translation",
+    watch: onAnySettingChanged,
+    sections: () => {
+      const ownKey = googleCloudApiKeySetting.get().trim();
+      const keySet = googleCloudKey().length > 0;
+      return [
+        {
+          footer: "Empty uses the Google Maps key. Either way, turn on Cloud Speech-to-Text API and Cloud Translation API for the key in Google Cloud.",
+          rows: [{
+            kind: "nav", label: "Key", value: ownKey ? "Own key" : keySet ? "Maps key" : "Not set",
+            open: () => openTextPage({
+              title: "Google Cloud key", value: ownKey, secure: true, hint: "API key (empty: Maps key)",
+              save: (text) => { googleCloudApiKeySetting.set(text.trim()); },
+            }),
+          }],
+        },
+        {
+          footer: "Transcription: Translate, Captions, Transcribe and voice input hear English and Farsi through Google instead of the phone (or your own server).\n\nTranslation: Translate and Captions translate with Google Translate.",
+          rows: [
+            { kind: "switch", label: "Use for transcription", on: voiceProviderSetting.get() === "google",
+              set: (on) => voiceProviderSetting.set(on ? "google" : "onboard") },
+            { kind: "switch", label: "Use for translation", on: googleTranslateSetting.get(), set: (on) => googleTranslateSetting.set(on) },
+          ],
+        },
+      ];
+    },
   });
 }
 

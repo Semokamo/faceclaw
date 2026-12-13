@@ -12,6 +12,7 @@ const HIDDEN_MARK = "-";
 /** Every hub card's id (its app) and name, in the default order. */
 export const HUB_CARDS: ReadonlyArray<{ id: string; title: string }> = [
   { id: "telegram", title: "Telegram" },
+  { id: "notifications", title: "Notifications" },
   { id: "calendar", title: "Calendar" },
   { id: "health", title: "Health" },
   { id: "stocks", title: "Stocks" },

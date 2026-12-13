@@ -13,6 +13,7 @@ import { StocksWidget } from "../glanceboard/widgets/stocks-widget";
 import { SystemCardWidget, systemBatteriesBlock, systemWeatherBlock } from "../glanceboard/widgets/system-card";
 import { drawPixelClock, pixelClockPixel, pixelClockSize } from "./pixel-clock";
 import { TelegramCard } from "./telegram-card";
+import { NotificationsCard } from "./notifications-card";
 import { WeatherCard } from "./weather-card";
 import { MusicCard } from "./music-card";
 import { requestTelegramFavorites } from "../telegram/telegram-favorites";
@@ -46,6 +47,7 @@ const APPS_LABEL_GAP = 8;
 /** What each card shows; which are shown, and their order, come from home-card-layout. */
 const CARD_CONTENT: Record<string, () => GlanceWidget> = {
   telegram: () => new TelegramCard(),
+  notifications: () => new NotificationsCard(),
   calendar: () => new CalendarWidget(),
   health: () => new HealthWidget(),
   stocks: () => new StocksWidget(),

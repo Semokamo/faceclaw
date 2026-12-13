@@ -6,7 +6,7 @@ const ts = require('typescript');
 const path = require('node:path');
 // The provider settings ios-preview-controller hands the voice bridge.
 const voiceSettings = { voiceProviderSetting: { get: () => 'onboard' }, elevenLabsApiKeySetting: { get: () => '' },
-  openAiApiKeySetting: { get: () => '' }, sonioxApiKeySetting: { get: () => '' },
+  openAiApiKeySetting: { get: () => '' }, sonioxApiKeySetting: { get: () => '' }, googleCloudKey: () => '',
   whisperServerUrlSetting: { get: () => '' }, whisperServerModelSetting: { get: () => '' },
   whisperServerLanguageSetting: { get: () => '' }, whisperServerApiKeySetting: { get: () => '' } };
 function load(file, context) {

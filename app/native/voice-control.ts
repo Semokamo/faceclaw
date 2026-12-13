@@ -32,7 +32,7 @@ export type VoiceControlState = {
 // renamed, since it's a persisted settings value on real installs already.
 // "whisper-server" is a self-hosted OpenAI-compatible Whisper over HTTP
 // (whisper-server-stt.ts).
-export type VoiceProviderKind = "onboard" | "onboard-whisper" | "elevenlabs" | "whisper" | "soniox" | "whisper-server";
+export type VoiceProviderKind = "onboard" | "onboard-whisper" | "elevenlabs" | "whisper" | "soniox" | "whisper-server" | "google";
 
 export type VoiceTranscriptEvent = CloudSttTranscriptEvent & {
   /**
@@ -55,6 +55,8 @@ export type PushToTalkOptions = {
   provider: VoiceProviderKind;
   elevenLabsApiKey: string;
   openAiApiKey: string;
+  /** Google Speech-to-Text ("google"): its own key, else the Maps key. */
+  googleApiKey?: string;
   sonioxApiKey: string;
   whisperServerUrl?: string;
   whisperServerModel?: string;

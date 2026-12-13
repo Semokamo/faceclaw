@@ -518,17 +518,17 @@ export const displayLayoutSetting = new ConfigSettingEnumWithLegacy<DisplayLayou
     "Band: a window band (see Band height), at the height in your field of view you choose. Tall: full-height windows. Full Screen: full-height windows across the display's whole width; it needs the app switcher at the bottom or as a popup, and turns depth off, since windows reach the display's edges. Navigate and Terminal can override this. Open apps reopen in the new size.",
 }, legacyDisplayLayout);
 
-export type BandHeight = "standard" | "taller";
+export type BandHeight = "standard" | "taller" | "large";
 
 /** How tall Band windows are: the stock 288px, or a little taller (see geometry.ts). */
 export const bandHeightSetting = new ConfigSettingEnum<BandHeight>({
   id: "band-height",
   label: "Band height",
   storageKey: "display.bandHeight",
-  defaultValue: "taller",
-  values: ["standard", "taller"],
-  formatValue: (value) => (value === "taller" ? "Taller" : "Standard"),
-  description: "Height of Band windows: Standard is the glasses' own 288px band; Taller adds a little (still short of Tall). Open apps reopen in the new size.",
+  defaultValue: "large",
+  values: ["standard", "taller", "large"],
+  formatValue: (value) => (value === "large" ? "Large" : value === "taller" ? "Taller" : "Standard"),
+  description: "Height of Band windows: Standard is the glasses' own 288px band; Taller adds a little; Large a fifth more than Taller (still short of Tall). Open apps reopen in the new size.",
 });
 
 const UI_DEPTH_VALUES = ["-62", "-48", "-32", "-16", "0", "16", "32", "48", "62"] as const;
@@ -1073,7 +1073,7 @@ export function effectiveRingConnectionMode(): RingConnectionMode {
 // keeps its name (it's a persisted setting on real installs) but its label
 // below now says "OpenAI" to tell the two apart in the picker.
 // "whisper-server" is a self-hosted OpenAI-compatible Whisper (e.g. vLLM).
-export type VoiceProvider = "onboard" | "onboard-whisper" | "elevenlabs" | "whisper" | "soniox" | "whisper-server";
+export type VoiceProvider = "onboard" | "onboard-whisper" | "elevenlabs" | "whisper" | "soniox" | "whisper-server" | "google";
 
 // On iOS "onboard" is Apple's on-device recognizer, and there is no
 // "onboard-whisper" (the sherpa-onnx models are Android-only).
@@ -1084,6 +1084,7 @@ const voiceProviderLabels: Record<VoiceProvider, string> = {
   whisper: "OpenAI (Whisper)",
   soniox: "Soniox",
   "whisper-server": "Whisper server (self-hosted)",
+  google: "Google",
 };
 
 export const voiceProviderSetting = new ConfigSettingEnum<VoiceProvider>({
@@ -1092,8 +1093,8 @@ export const voiceProviderSetting = new ConfigSettingEnum<VoiceProvider>({
   storageKey: "voice.provider",
   defaultValue: "onboard",
   values: global.isIOS
-    ? ["onboard", "elevenlabs", "whisper", "soniox", "whisper-server"]
-    : ["onboard", "onboard-whisper", "elevenlabs", "whisper", "soniox", "whisper-server"],
+    ? ["onboard", "elevenlabs", "whisper", "soniox", "whisper-server", "google"]
+    : ["onboard", "onboard-whisper", "elevenlabs", "whisper", "soniox", "whisper-server", "google"],
   formatValue: (value) => voiceProviderLabels[value] ?? value,
   // Whisper server stays selectable before it has a URL: its rows only appear
   // in Settings once it is the selected provider.
@@ -1112,6 +1113,7 @@ export function isVoiceProviderSetUp(value: VoiceProvider): boolean {
   if (value === "elevenlabs") return elevenLabsApiKeySetting.get().trim().length > 0;
   if (value === "whisper") return openAiApiKeySetting.get().trim().length > 0;
   if (value === "soniox") return sonioxApiKeySetting.get().trim().length > 0;
+  if (value === "google") return googleCloudKey().length > 0;
   if (value === "whisper-server") return Boolean(normalizeWhisperServerUrl(whisperServerUrlSetting.get()));
   return true;
 }
@@ -1299,6 +1301,38 @@ export const openAiApiKeySetting = new ConfigSettingString({
   formatValue: (value) => (value ? `${value.slice(0, 6)}...` : "(not set)"),
   description: "OpenAI API key, used when Whisper is the transcription provider or an OpenAI model is selected for the voice assistant.",
 });
+
+export const googleCloudApiKeySetting = new ConfigSettingString({
+  id: "google-cloud-api-key",
+  label: "Google Cloud key",
+  storageKey: "voice.googleCloudApiKey",
+  defaultValue: "",
+  inputKind: "password",
+  editorTitle: "Google Cloud API key (AIza...)",
+  glassesEditTitle: "Edit Google Cloud key",
+  normalize: (value) => (value ?? "").trim(),
+  formatValue: (value) => (value ? `${value.slice(0, 6)}...` : "(Maps key)"),
+  description: "Google API key for Speech-to-Text and Translation. Empty uses the Google Maps key (turn both APIs on for it).",
+});
+
+/** The key for Google speech and translation: its own, else the Maps key. */
+export function googleCloudKey(): string {
+  return googleCloudApiKeySetting.get().trim() || getStringSetting("maps.googleApiKey", "").trim();
+}
+
+/** Translate with Google Translate (when a Google key is set) instead of the assistant's model or the iPhone's. */
+export const googleTranslateSetting = new ConfigSettingBoolean({
+  id: "google-translate",
+  label: "Translate with Google",
+  storageKey: "translate.google",
+  defaultValue: true,
+  description: "Translate and Captions translate with Google Translate when a Google key is set.",
+});
+
+/** Whether translation goes to Google now: the setting is on and a key is set. */
+export function useGoogleTranslate(): boolean {
+  return googleTranslateSetting.get() && googleCloudKey().length > 0;
+}
 
 export const sonioxApiKeySetting = new ConfigSettingString({
   id: "soniox-api-key",

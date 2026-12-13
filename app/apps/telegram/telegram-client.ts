@@ -194,7 +194,8 @@ export class TelegramClient {
         if (typeof chat?.id === "number" && !this.chats.has(chat.id)) this.chats.set(chat.id, chat as TelegramChat);
       }
       for (const [id, messages] of Object.entries(saved.messages ?? {})) {
-        if (Array.isArray(messages)) this.cachedMessages.set(Number(id), messages as TelegramMessage[]);
+        // Pictures wait for the chat's fresh history: a saved file number may now be another file.
+        if (Array.isArray(messages)) this.cachedMessages.set(Number(id), (messages as TelegramMessage[]).map((message) => ({ ...message, photo: null })));
       }
     } catch {
       // A damaged snapshot is just ignored; the next save replaces it.
@@ -537,6 +538,17 @@ export class TelegramClient {
       })
       .catch(() => {});
     return null;
+  }
+
+  /**
+   * A message's media files as Telegram has them now. File numbers kept from an earlier run
+   * (the saved snapshot) can point at another file, so playing or viewing asks first.
+   */
+  async freshMedia(messageId: number): Promise<{ photoFileId: number | null; voiceFileId: number | null }> {
+    const chatId = this.openChatId;
+    if (chatId === null) throw new Error("No chat is open");
+    const raw = await this.request({ "@type": "getMessage", chat_id: chatId, message_id: messageId });
+    return { photoFileId: photoFileId(raw?.content), voiceFileId: voiceFileId(raw?.content) };
   }
 
   /** Download a file (a photo, a voice message) and give its path on the phone. */

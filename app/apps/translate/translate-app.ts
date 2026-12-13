@@ -12,7 +12,7 @@ import { transcriptTimestamp } from "../transcribe/transcribe";
 import { voiceControlBridge } from "../../native/voice-control";
 import { type ContinuousCaptureOptions } from "../../ui/layers";
 import { openSettingsSubMenu } from "../../ui/dashboard/settings-panel";
-import { enumSettingMenuItem, saveRecordingSetting, toggleSettingMenuItem } from "../../ui/dashboard-settings";
+import { enumSettingMenuItem, saveRecordingSetting, toggleSettingMenuItem, useGoogleTranslate } from "../../ui/dashboard-settings";
 import {
   createInProcessWindow,
   YieldAtRootLayer,
@@ -54,7 +54,7 @@ export function createTranslateAppWindow(options: TranslateAppOptions): InProces
   // problem.
   const startCapture = () => {
     const provider = resolveTranslateProvider();
-    const problem = !provider ? NO_PROVIDER_PROBLEM : !resolveTranslationModel() ? NO_MODEL_PROBLEM : null;
+    const problem = !provider ? NO_PROVIDER_PROBLEM : !resolveTranslationModel() && !useGoogleTranslate() ? NO_MODEL_PROBLEM : null;
     layer.setProblem(problem);
     trayIconShown = Boolean(provider) && !problem;
     if (provider && !problem) {

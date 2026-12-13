@@ -184,6 +184,11 @@ static const NSUInteger kReadChunk = 4096;
     [self handleStep:band_link_set_pointer(_link, on)];
 }
 
+- (void)setTwist:(BOOL)on {
+    if (!_link || ![self.phase isEqualToString:@"live"]) return;
+    [self handleStep:band_link_set_twist(_link, on)];
+}
+
 - (void)setStandby:(BOOL)on {
     if (!_link || ![self.phase isEqualToString:@"live"]) return;
     [self handleStep:band_link_set_standby(_link, on, [self now])];

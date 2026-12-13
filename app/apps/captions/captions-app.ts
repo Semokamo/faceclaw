@@ -3,8 +3,9 @@ import { containsRtl, isRtlParagraph } from "../../graphics/rtl-text";
 import { wrapText } from "../../graphics/textwrap";
 import { getDefaultLargeFont, getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { appleTranslate } from "../../native/apple-translate";
+import { googleTranslate } from "../../native/google-translate";
 import { voiceControlBridge } from "../../native/voice-control";
-import { enumSettingMenuItem } from "../../ui/dashboard-settings";
+import { enumSettingMenuItem, useGoogleTranslate } from "../../ui/dashboard-settings";
 import { type InputEvent } from "../../ui/gestures";
 import { type ContinuousCaptureOptions, type Layer, type LayerContext } from "../../ui/layers";
 import { lineStep } from "../../ui/metrics";
@@ -83,7 +84,7 @@ class CaptionsLayer implements Layer {
       caption.translated = text;
       return;
     }
-    appleTranslate(text, from, to)
+    (useGoogleTranslate() ? googleTranslate(text, to, from) : appleTranslate(text, from, to))
       .then((translated) => { caption.translated = translated; })
       .catch((error) => { caption.failed = String((error as Error)?.message ?? error); })
       .finally(() => this.requestRender());

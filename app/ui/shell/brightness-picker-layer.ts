@@ -5,6 +5,7 @@ import { brightnessSetting, brightnessSettingToLevel, type BrightnessSetting } f
 import { GESTURE_CLICK, GESTURE_DOUBLE_CLICK, GESTURE_SCROLL, gestureHints, type InputEvent } from "../gestures";
 import type { Layer, LayerContext, PaintBelow } from "../layers";
 import { appViewportRect, SHELL_OPAQUE_BLACK } from "./geometry";
+import { wantBandTwist } from "../../native/band-twist-demand";
 
 const DIALOG_WIDTH = 272;
 const BAR_WIDTH = 12;
@@ -18,9 +19,13 @@ const FROM_AUTO_LEVEL = 50;
 
 /** Manual brightness changes apply immediately so the wearer can judge the level. */
 export class BrightnessPickerLayer implements Layer {
+  /** While it's up, the band's pinch-and-twist turns the brightness (it scrolls). */
+  private readonly releaseTwist = wantBandTwist("brightness");
+
   constructor(private readonly onClosed: () => void) {}
 
   onRemoved(): void {
+    this.releaseTwist();
     this.onClosed();
   }
 

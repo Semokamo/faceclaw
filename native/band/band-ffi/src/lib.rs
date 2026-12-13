@@ -96,6 +96,18 @@ impl Pointer {
     }
 }
 
+/// Pinch-and-twist (the dial): while on, motion streams and a held index pinch turned at the
+/// wrist reports `dial` events (degrees). An index hold then waits for the release, and is
+/// reported only when the pinch didn't turn, so twisting never also opens the hold's menu.
+#[derive(Default)]
+struct Twist {
+    on: bool,
+    /// The router saw an index hold in this pinch; reported at the release unless it turned.
+    hold_pending: bool,
+    /// This index pinch has turned the dial.
+    turned: bool,
+}
+
 pub struct Link {
     session: BandSession,
     router: GestureRouter,
@@ -124,6 +136,7 @@ pub struct Link {
     battery_latest: Option<(u64, f64)>,
     settings_read: bool,
     pointer: Pointer,
+    twist: Twist,
 }
 
 #[derive(Default)]
@@ -208,6 +221,7 @@ impl Link {
             battery_latest: None,
             settings_read: false,
             pointer: Pointer::default(),
+            twist: Twist::default(),
         })
         .map(|mut link: Self| {
             // Nothing here reads gyro or orientation (no dial, no air mouse on iOS): gestures and
@@ -262,7 +276,7 @@ impl Link {
                     self.standby_last_data = now;
                     if quiet >= STANDBY_QUIET {
                         self.standby = false;
-                        if let Ok(bytes) = self.session.set_motion(self.pointer.on) {
+                        if let Ok(bytes) = self.session.set_motion(self.motion_wanted()) {
                             step.out.extend(bytes);
                         }
                         step.events.push(json!({"t": "band-woke", "quiet": quiet}));
@@ -277,9 +291,34 @@ impl Link {
                 self.pointer.pen = down;
                 step.events.push(json!({"t": "pen", "down": down}));
             }
+            Event::DialTurn(delta) if self.twist.on && !self.pointer.on => {
+                self.twist.turned = true;
+                step.events.push(json!({"t": "dial", "d": delta}));
+            }
             Event::Gesture(message) => {
+                let index = message.finger == "index" && !message.synthetic;
+                let pressed = message.action == "press" || message.derived_action == "buttonPress";
+                let released = message.action == "release"
+                    || message.derived_action == "buttonRelease"
+                    || message.derived_action == "buttonHoldRelease";
+                if self.twist.on && index && pressed {
+                    self.twist.turned = false;
+                    self.twist.hold_pending = false;
+                }
                 if let Some(gesture) = self.router.gesture(&message, now) {
-                    step.events.push(json!({"t": "gesture", "name": gesture_name(gesture)}));
+                    if self.twist.on && !self.pointer.on && matches!(gesture, Recognized::Tap(Tap::IndexHold)) {
+                        // Wait for the release: a turned pinch was the dial, not a hold.
+                        self.twist.hold_pending = true;
+                    } else {
+                        step.events.push(json!({"t": "gesture", "name": gesture_name(gesture)}));
+                    }
+                }
+                if self.twist.on && index && released {
+                    if self.twist.hold_pending && !self.twist.turned {
+                        step.events.push(json!({"t": "gesture", "name": gesture_name(Recognized::Tap(Tap::IndexHold))}));
+                    }
+                    self.twist.hold_pending = false;
+                    self.twist.turned = false;
                 }
             }
             Event::BatteryStatus(status) => {
@@ -485,7 +524,7 @@ impl Link {
     pub fn set_pointer(&mut self, on: bool) -> String {
         let mut step = Step::default();
         self.pointer = Pointer { on, ..Pointer::default() };
-        match self.session.set_motion(on || self.standby) {
+        match self.session.set_motion(on || self.twist.on || self.standby) {
             Ok(bytes) => {
                 step.out = bytes;
                 step.events.push(json!({"t": "pointer", "on": on}));
@@ -493,6 +532,25 @@ impl Link {
             Err(error) => step.events.push(json!({"t": "error", "message": describe(&error)})),
         }
         self.done(step)
+    }
+
+    /// Pinch-and-twist on or off (see `Twist`): motion streams while it is on.
+    pub fn set_twist(&mut self, on: bool) -> String {
+        let mut step = Step::default();
+        self.twist = Twist { on, ..Twist::default() };
+        match self.session.set_motion(self.motion_wanted()) {
+            Ok(bytes) => {
+                step.out = bytes;
+                step.events.push(json!({"t": "twist", "on": on}));
+            }
+            Err(error) => step.events.push(json!({"t": "error", "message": describe(&error)})),
+        }
+        self.done(step)
+    }
+
+    /// Whether motion should stream: pointer mode, the dial, or standby (see `set_standby`).
+    fn motion_wanted(&self) -> bool {
+        self.pointer.on || self.twist.on || self.standby
     }
 
     /// Opt-in power saving: the band's own standby (`ConfigReq.deviceState` 1) or active (2),
@@ -509,7 +567,7 @@ impl Link {
                 // Motion on in standby only: if the band pauses it there, its samples resuming
                 // are how its silent wake (middle double tap) shows. The power log tells whether
                 // it does (gyro frames per second while "standby" is true).
-                match self.session.set_motion(on || self.pointer.on) {
+                match self.session.set_motion(on || self.pointer.on || self.twist.on) {
                     Ok(motion) => step.out.extend(motion),
                     Err(error) => step.events.push(json!({"t": "error", "message": describe(&error)})),
                 }
@@ -626,6 +684,14 @@ pub unsafe extern "C" fn band_link_set_writing(link: *mut Link, on: bool) -> *mu
 pub unsafe extern "C" fn band_link_set_pointer(link: *mut Link, on: bool) -> *mut c_char {
     let link = unsafe { &mut *link };
     into_c(guarded(|| link.set_pointer(on)))
+}
+
+/// # Safety
+/// `link` must be a live link.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn band_link_set_twist(link: *mut Link, on: bool) -> *mut c_char {
+    let link = unsafe { &mut *link };
+    into_c(guarded(|| link.set_twist(on)))
 }
 
 /// # Safety

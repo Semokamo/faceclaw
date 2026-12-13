@@ -10,6 +10,11 @@ import { type LlmStreamHandle } from "../../assistant/llm-protocol";
 import { TranscriptScroll, transcriptLayout, wrapTranscribeText } from "../transcribe/transcript-model";
 import { TranslationModel, type TranslationJob, type TranslationLine } from "./translation-model";
 import { resolveTranslationModel, streamTranslation } from "./translate-llm";
+import { googleTranslate } from "../../native/google-translate";
+import { useGoogleTranslate } from "../../ui/dashboard-settings";
+
+/** Translate translates into English. */
+const ENGLISH = "en";
 import { resolveTranslateLanguage, spokenLanguageName, translateShowOriginalSetting } from "./translate-settings";
 
 const NO_MODEL_NOTICE = "No language model is set up.";
@@ -159,6 +164,18 @@ export class TranslateLayer implements Layer {
     if (this.removed) return;
     const job = this.model.nextJob();
     if (!job) return;
+    if (useGoogleTranslate()) {
+      // Google Translate: one request per stretch, no streaming (it answers fast).
+      const language = resolveTranslateLanguage();
+      let cancelled = false;
+      this.activeHandle = { cancel: () => { cancelled = true; } };
+      googleTranslate(job.source, ENGLISH, language ?? "")
+        .then((translation) => { if (!cancelled) this.settle(job, () => { this.model.complete(job, translation); this.translationError = ""; }); })
+        .catch((error) => {
+          if (!cancelled) this.settle(job, () => { this.model.fail(job); this.translationError = `Translation failed: ${String((error as Error)?.message ?? error)}`; });
+        });
+      return;
+    }
     const llm = resolveTranslationModel();
     if (!llm) {
       // The model went away mid-session (a key was cleared): keep the original.

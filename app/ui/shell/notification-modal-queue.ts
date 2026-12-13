@@ -24,6 +24,11 @@ interface Entry {
 
 export class NotificationModalQueue<M> {
   private current: (Entry & { readonly modal: M }) | null = null;
+
+  /** Whether a notification popup is up. */
+  get showing(): boolean {
+    return this.current !== null;
+  }
   private readonly queued: Entry[] = [];
 
   constructor(private readonly host: NotificationModalHost<M>) {}

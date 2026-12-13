@@ -26,6 +26,7 @@ import { shell } from "../ui/shell/shell";
 import { formatErrorMessage } from "../util/format-error";
 import { handwritingDialogPhase, NEURAL_BAND_MIDDLE_FINGER, neuralBandBatteryLevel, neuralBandInputFor, suppressedWhileWriting } from "./neural-band-core";
 import type { WearRemoteInputKind } from "./wear-remote";
+import { bandTwistWanted, onBandTwistDemandChanged } from "../native/band-twist-demand";
 
 export type NeuralBandRemoteHost = {
   injectInput: (kind: WearRemoteInputKind) => Promise<void>;
@@ -59,6 +60,7 @@ export class NeuralBandRemote implements HandwritingSource {
     if (!neuralBand.isSupported()) return;
     neuralBand.onEvent((event) => this.handleEvent(event));
     onAnySettingChanged(() => this.applySettings());
+    onBandTwistDemandChanged(() => this.applySettings());
     this.applySettings();
   }
 
@@ -105,7 +107,8 @@ export class NeuralBandRemote implements HandwritingSource {
 
   /** Push changed settings to the band, and connect or disconnect it to match "enabled". */
   private applySettings(): void {
-    const twist = neuralBandTwistScrollSetting.get();
+    // Everywhere when the setting is on; else only while an app asks (Music, brightness).
+    const twist = neuralBandTwistScrollSetting.get() || bandTwistWanted();
     if (twist !== this.lastTwistScroll) {
       this.lastTwistScroll = twist;
       neuralBand.setTwistScroll(twist);

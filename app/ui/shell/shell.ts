@@ -1061,7 +1061,10 @@ class Shell {
     // A foreground window that is playing video holds it off the same way.
     const foreground = this.foregroundWindow();
     if (this.activeVoiceLayer || this.activeKeyboardLayer || this.activeHandwritingLayer || this.assistantSession?.isTurnActive() ||
-        foreground?.isVoiceCapturing?.() || foreground?.keepsScreenOn?.()) {
+        foreground?.isVoiceCapturing?.() || foreground?.keepsScreenOn?.() ||
+        // A notification popup keeps its own time ("Display new notifications"), longer or
+        // shorter than the screen's: closing one that woke the screen puts it back to sleep.
+        this.notificationModals.showing) {
       this.lastInputAtMs = nowMs;
       return false;
     }

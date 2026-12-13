@@ -80,6 +80,47 @@ export function applyHandwrittenSymbol(text: string, index: number, symbol: stri
 }
 
 /** band-core's gesture names ("index tap", "middle double tap", "swipe up") as NeuralBandEvents. */
+const MS_PER_SECOND = 1000;
+/** A pause longer than this (seconds) starts the turn afresh. */
+const DIAL_IDLE_S = 0.35;
+/** Degrees of the band's relative estimate per step (two, as on Android: 0.5 a degree). */
+const DIAL_STEPS_PER_DEGREE = 0.5;
+/** At most one step this often (seconds), so a fast flick doesn't race through a list. */
+const DIAL_MIN_INTERVAL_S = 0.08;
+/** Excess turn kept between steps (a fast flick's extra steps are dropped). */
+const DIAL_MAX_REMAINDER = 2;
+
+/**
+ * Dial turns (degrees) into scroll steps, as Android's DialRouter does
+ * (native/kotlin/shared/.../Gestures.kt; keep them in step).
+ */
+export class DialSteps {
+  private remainder = 0;
+  private lastStep = Number.NEGATIVE_INFINITY;
+  private lastInput = Number.NEGATIVE_INFINITY;
+
+  reset(): void {
+    this.remainder = 0;
+    this.lastStep = Number.NEGATIVE_INFINITY;
+    this.lastInput = Number.NEGATIVE_INFINITY;
+  }
+
+  /** -1, 0 or 1 steps for a turn of `degrees` at `now` (seconds). */
+  turn(degrees: number, now: number): number {
+    if (!Number.isFinite(degrees) || !Number.isFinite(now)) return 0;
+    if (now - this.lastInput > DIAL_IDLE_S) this.reset();
+    this.lastInput = now;
+    if (this.remainder * degrees < 0) this.remainder = 0;
+    this.remainder = Math.min(DIAL_MAX_REMAINDER, Math.max(-DIAL_MAX_REMAINDER, this.remainder + degrees * DIAL_STEPS_PER_DEGREE));
+    if (now - this.lastStep < DIAL_MIN_INTERVAL_S) return 0;
+    const steps = Math.max(-1, Math.min(1, Math.trunc(this.remainder)));
+    if (!steps) return 0;
+    this.remainder %= 1;
+    this.lastStep = now;
+    return steps;
+  }
+}
+
 function gestureEvents(name: string): NeuralBandEvent[] {
   const swipe = /^swipe (up|down|left|right)$/.exec(name);
   if (swipe) return [{ type: "gesture", gesture: `swipe-${swipe[1]}` as NeuralBandGesture }];
@@ -214,7 +255,15 @@ class NeuralBandBridge {
     this.emitStatus();
   }
 
-  setTwistScroll(_enabled: boolean): void {}
+  /** Pinch-and-twist (FaceclawNeuralBand -setTwist:): kept, and sent again on every new link. */
+  setTwistScroll(enabled: boolean): void {
+    this.twist = enabled;
+    this.dial.reset();
+    if (this.phase === "live") this.native()?.setTwist(enabled);
+  }
+
+  private twist = false;
+  private readonly dial = new DialSteps();
   setGestureHaptics(_enabled: boolean): void {}
 
   /**
@@ -279,12 +328,23 @@ class NeuralBandBridge {
       return;
     }
     switch (event.t) {
-      case "state":
+      case "state": {
+        const wasLive = this.phase === "live";
         this.phase = String(event.phase) as NativePhase;
+        // A new link starts without motion: the dial goes back on.
+        if (this.phase === "live" && !wasLive && this.twist) this.native()?.setTwist(true);
         // A new link asks the band for active by itself.
         if (this.phase !== "live") this.standby = false;
         this.message = typeof event.message === "string" ? event.message : null;
         this.emitStatus();
+        return;
+      }
+      case "dial": {
+        const steps = this.dial.turn(Number(event.d), Date.now() / MS_PER_SECOND);
+        if (steps) this.emit({ type: "gesture", gesture: steps > 0 ? "dial-up" : "dial-down" });
+        return;
+      }
+      case "twist":
         return;
       case "battery":
         this.battery = typeof event.level === "number" ? event.level : -1;

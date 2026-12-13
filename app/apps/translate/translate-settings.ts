@@ -5,7 +5,7 @@ import { ConfigSettingBoolean, ConfigSettingEnum, isVoiceProviderSetUp, voicePro
  * order. The on-device engines can't: Moonshine and Whisper base.en are
  * English-only, and Apple's recognizer hears only the iPhone's speech language.
  */
-const MULTILINGUAL_PROVIDERS = ["elevenlabs", "whisper", "soniox", "whisper-server"] as const satisfies readonly VoiceProvider[];
+const MULTILINGUAL_PROVIDERS = ["google", "elevenlabs", "whisper", "soniox", "whisper-server"] as const satisfies readonly VoiceProvider[];
 
 export type MultilingualProvider = (typeof MULTILINGUAL_PROVIDERS)[number];
 export type TranslateProvider = "auto" | MultilingualProvider;
@@ -53,6 +53,7 @@ const SPOKEN_LANGUAGES = {
   fr: "French",
   de: "German",
   el: "Greek",
+  fa: "Farsi",
   he: "Hebrew",
   hi: "Hindi",
   id: "Indonesian",

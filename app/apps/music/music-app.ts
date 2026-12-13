@@ -14,6 +14,7 @@ import { MusicSettingsLayer } from "./music-settings";
 import { spotifyMenuItem } from "./spotify-menu";
 import { LyricsLayer } from "./lyrics-layer";
 import { Layer, type LayerContext } from "../../ui/layers";
+import { wantBandTwist } from "../../native/band-twist-demand";
 import { createInProcessWindow, YieldAtRootLayer, type InProcessAppOptions, type InProcessWindow } from "../../ui/shell/in-process-window";
 import type { Viewport } from "../../ui/viewport";
 
@@ -397,6 +398,7 @@ export function createMusicAppWindow(options: InProcessAppOptions): InProcessWin
       progressTimer = null;
     }
   };
+  let releaseTwist: (() => void) | null = null;
   const app = createInProcessWindow({
     appId: "music",
     windowId: MUSIC_WINDOW_ID,
@@ -432,10 +434,17 @@ export function createMusicAppWindow(options: InProcessAppOptions): InProcessWin
     actions: options.actions,
     baseLayer: new YieldAtRootLayer(musicLayer),
     holdOpensMenu: true,
+    // In front, the band's pinch-and-twist turns the volume (it scrolls, and scroll is volume).
+    onForegroundChanged: (foreground) => {
+      releaseTwist?.();
+      releaseTwist = foreground ? wantBandTwist("music") : null;
+    },
     submitFrame: options.submitFrame,
     setSurfaceVisible: options.setSurfaceVisible,
     removeSurface: options.removeSurface,
     onClosed: () => {
+      releaseTwist?.();
+      releaseTwist = null;
       stopProgressTimer();
       unsubscribe?.();
       unsubscribe = null;
