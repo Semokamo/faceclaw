@@ -1,12 +1,10 @@
 import { GrayImage } from "../../graphics/image";
 import { getDefaultLargeFont, getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { type InputEvent } from "../../ui/gestures";
-import type { Layer, LayerContext, PaintBelow } from "../../ui/layers";
+import { NEAR_DEPTH, type Layer, type LayerContext, type PaintBelow } from "../../ui/layers";
 import { CONTEXT_MENU_DIM } from "../../ui/menu";
 import type { AudioPlayback } from "../../native/audio-file-player";
 
-/** Nearer than menus (4), so the card stands out in front of the chat. */
-const CARD_DEPTH = 12;
 const CARD_WIDTH = 300;
 const CARD_PAD = 14;
 const CARD_RADIUS = 12;
@@ -26,7 +24,7 @@ const TICK_MS = 250;
  * Back (double tap) or a tap stops it; it closes by itself at the end.
  */
 export class VoicePlaybackLayer implements Layer {
-  readonly depth = CARD_DEPTH;
+  readonly depth = NEAR_DEPTH;
   readonly dimUnderneath = CONTEXT_MENU_DIM;
   private timer: ReturnType<typeof setInterval> | null = null;
   private ctx: LayerContext | null = null;

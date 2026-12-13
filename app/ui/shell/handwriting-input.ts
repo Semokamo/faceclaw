@@ -1,6 +1,6 @@
 import { type GrayImage } from "../../graphics/image";
 import { type InputEvent } from "../gestures";
-import { Layer, type LayerActions, type LayerContext } from "../layers";
+import { Layer, NEAR_DEPTH, type LayerActions, type LayerContext } from "../layers";
 import { type Menu } from "../menu-core";
 import { isIndexDoubleTap } from "../band-gesture";
 import { HandwritingComposer, type WordLists } from "./handwriting-composer";
@@ -86,7 +86,7 @@ const NO_WORD_LISTS: WordLists = { english: () => null, persian: () => null };
  * In the options a tap picks the highlighted row and back returns to writing.
  */
 /** How much nearer than the content behind it the handwriting panel floats. */
-const HANDWRITING_DEPTH = 4;
+const HANDWRITING_DEPTH = NEAR_DEPTH;
 
 export class HandwritingInputLayer implements Layer {
   readonly acceptsDirectional = true;

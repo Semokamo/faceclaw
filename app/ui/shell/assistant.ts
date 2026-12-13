@@ -1,6 +1,6 @@
 import { type GrayImage } from "../../graphics/image";
 import { GESTURE_DOUBLE_CLICK, type InputEvent } from "../gestures";
-import { Layer, type LayerActions, type LayerContext } from "../layers";
+import { Layer, NEAR_DEPTH, type LayerActions, type LayerContext } from "../layers";
 import { createInputDialogMenu, paintInputDialog, type InputDialogRow } from "./input-dialog";
 
 const FOLLOW_UP_ROW = 1;
@@ -30,6 +30,7 @@ export type AssistantLayerCallbacks = {
  * this layer's state through the on* methods as the turn streams.
  */
 export class AssistantLayer implements Layer {
+  readonly depth = NEAR_DEPTH;
   private phase: AssistantPhase = "thinking";
   private replyText = "";
   private status = "Thinking...";

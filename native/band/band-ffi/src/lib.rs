@@ -104,9 +104,13 @@ struct Twist {
     on: bool,
     /// The router saw an index hold in this pinch; reported at the release unless it turned.
     hold_pending: bool,
-    /// This index pinch has turned the dial.
-    turned: bool,
+    /// How far (degrees, either way) this index pinch has turned the dial.
+    turned: f64,
 }
+
+/// Turning less than this in a pinch is the wrist's drift while holding, not a twist: the
+/// hold still counts. Shared with nothing; the dial's own step size is in neural-band.ios.ts.
+const TWIST_HOLD_TOLERANCE_DEG: f64 = 8.0;
 
 pub struct Link {
     session: BandSession,
@@ -292,7 +296,7 @@ impl Link {
                 step.events.push(json!({"t": "pen", "down": down}));
             }
             Event::DialTurn(delta) if self.twist.on && !self.pointer.on => {
-                self.twist.turned = true;
+                self.twist.turned += delta.abs();
                 step.events.push(json!({"t": "dial", "d": delta}));
             }
             Event::Gesture(message) => {
@@ -302,8 +306,17 @@ impl Link {
                     || message.derived_action == "buttonRelease"
                     || message.derived_action == "buttonHoldRelease";
                 if self.twist.on && index && pressed {
-                    self.twist.turned = false;
+                    self.twist.turned = 0.0;
                     self.twist.hold_pending = false;
+                }
+                // A held pinch that didn't turn is the hold: reported before the release's own
+                // events, so the app sees the hold and then its end.
+                if self.twist.on && index && released {
+                    if self.twist.hold_pending && self.twist.turned < TWIST_HOLD_TOLERANCE_DEG {
+                        step.events.push(json!({"t": "gesture", "name": gesture_name(Recognized::Tap(Tap::IndexHold))}));
+                    }
+                    self.twist.hold_pending = false;
+                    self.twist.turned = 0.0;
                 }
                 if let Some(gesture) = self.router.gesture(&message, now) {
                     if self.twist.on && !self.pointer.on && matches!(gesture, Recognized::Tap(Tap::IndexHold)) {
@@ -312,13 +325,6 @@ impl Link {
                     } else {
                         step.events.push(json!({"t": "gesture", "name": gesture_name(gesture)}));
                     }
-                }
-                if self.twist.on && index && released {
-                    if self.twist.hold_pending && !self.twist.turned {
-                        step.events.push(json!({"t": "gesture", "name": gesture_name(Recognized::Tap(Tap::IndexHold))}));
-                    }
-                    self.twist.hold_pending = false;
-                    self.twist.turned = false;
                 }
             }
             Event::BatteryStatus(status) => {

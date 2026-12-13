@@ -125,6 +125,7 @@ function ui(fontSize = 12) {
     './metrics': load('app/ui/metrics.ts'),
     './menu-animation-pref': require('../.test-build/app/ui/menu-animation-pref.js'), './animation-speed': require('../.test-build/app/ui/animation-speed.js'), '../native/settings-store': { getStringSetting: (_key, fallback) => fallback }, '../graphics/screen-size': { screenWidth: () => 640, screenHeight: () => 480 },
     './gestures': {},
+    './layers': { NEAR_DEPTH: 12 },
   };
   const requireModule = (name) => {
     assert.ok(name in dependencies, `Unexpected dependency ${name}`);

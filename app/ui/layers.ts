@@ -124,6 +124,13 @@ export interface LayerContext {
   readonly actions: LayerActions;
 }
 
+/**
+ * Depth for what comes up in front of the wearer and wants their attention (a
+ * notification, voice input, the assistant, handwriting, a voice message playing):
+ * nearer than menus (4), in 3D mode.
+ */
+export const NEAR_DEPTH = 12;
+
 export interface Layer {
   readonly depth?: number;
   paintParts?(): Plane[];

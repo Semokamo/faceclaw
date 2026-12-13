@@ -3,7 +3,7 @@ import { voiceControlBridge, type VoiceTranscriptEvent } from "../../native/voic
 import { refineDictation, type AnthropicStreamHandle } from "../../native/anthropic";
 import { anthropicApiKeySetting } from "../dashboard-settings";
 import { GESTURE_CLICK, GESTURE_DOUBLE_CLICK, gestureHints, type InputEvent } from "../gestures";
-import { Layer, type LayerActions, type LayerContext } from "../layers";
+import { Layer, NEAR_DEPTH, type LayerActions, type LayerContext } from "../layers";
 import { type Menu } from "../menu-core";
 import { createInputDialogMenu, paintInputDialog, type InputDialogRow } from "./input-dialog";
 // After native recognition finishes, a cloud final can still trail in.
@@ -68,6 +68,7 @@ export type VoiceInputLayerOptions = {
  * via endpoint detection on the decoded PCM. A click still ends it early.
  */
 export class VoiceInputLayer implements Layer {
+  readonly depth = NEAR_DEPTH;
   private phase: VoicePhase = "capturing";
   private status = "Starting microphone...";
   /** Mirrors the bridge: only true while audio is actually being transcribed. */
