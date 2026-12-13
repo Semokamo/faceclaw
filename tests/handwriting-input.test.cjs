@@ -88,7 +88,7 @@ function fixture({ startProblem = null, defaultTargetIndex = 1, saved = { farsi:
   const writeLetters = (word) => { for (const ch of word) listener.symbol(ch.charCodeAt(0) - 97, ch, null); };
   const writeSymbol = (index, symbol) => listener.symbol(index, symbol, null);
   return { layer, log, sent, input, status, savedPreferences, writeLetters, writeSymbol,
-    write: (text) => listener.text(text), phase: (p, m) => listener.phase(p, m) };
+    write: (text) => listener.text(text), phase: (p, m) => listener.phase(p, m), hold: () => listener.middleHold() };
 }
 
 test('the dialog starts the source, follows its phase and shows what is written', () => {
@@ -104,12 +104,12 @@ test('the dialog starts the source, follows its phase and shows what is written'
   assert.match(h.status().status, /stopped sending samples/);
 });
 
-test('middle tap goes to the send page; a tap there sends the trimmed text and stops the source', () => {
+test('a tap goes to the send page; a tap there sends the trimmed text and stops the source', () => {
   const h = fixture();
   h.write('  ls -la \n');
   h.input('click');
-  assert.deepEqual(h.sent, [], 'a tap while writing switches language, it does not send');
-  h.input('double-click');
+  assert.deepEqual(h.sent, [], 'a tap waits for a possible double tap');
+  runTimers();
   assert.equal(h.status().title, 'Send');
   h.input('click');
   assert.deepEqual(h.sent, [['app', 'ls -la']]);
@@ -121,10 +121,12 @@ test('middle tap goes to the send page; a tap there sends the trimmed text and s
 test('back from the send page returns to writing; Discard closes', () => {
   const h = fixture();
   h.write('draft');
-  h.input('double-click');
+  h.input('click');
+  runTimers();
   h.input('double-click');
   assert.equal(h.status().title, 'Handwriting · English · Auto');
-  h.input('double-click');
+  h.input('click');
+  runTimers();
   h.input('scroll-down');
   h.input('scroll-down');
   h.input('click');
@@ -132,32 +134,32 @@ test('back from the send page returns to writing; Discard closes', () => {
   assert.deepEqual(h.log, ['start', 'dismiss', 'stop', 'closed']);
 });
 
-test('middle tap with nothing written just closes', () => {
+test('a tap with nothing written just closes', () => {
   const h = fixture();
-  h.input('double-click');
+  h.input('click');
+  runTimers();
   assert.deepEqual(h.log, ['start', 'dismiss', 'stop', 'closed']);
   const off = fixture();
   off.layer.onRemoved();
   assert.deepEqual(off.log, ['start', 'stop', 'closed']);
 });
 
-test('tap switches English and Finglish, index double tap switches autocorrect; both are kept', () => {
+test('middle hold switches English and Finglish, middle tap switches autocorrect; both are kept', () => {
   const h = fixture();
   h.phase('ready', '');
-  h.input('click');
-  assert.equal(h.status().title, 'Handwriting · English · Auto', 'a tap waits for a possible double tap');
-  runTimers();
+  h.hold();
   assert.equal(h.status().status, 'Farsi');
   assert.equal(h.status().title, 'Handwriting · Farsi · Auto');
-  h.input('double-click', { index: true });
-  assert.equal(h.status().status, 'Autocorrect off');
+  h.input('double-click');
+  assert.equal(h.status().status, 'Auto off');
   assert.deepEqual(h.savedPreferences.at(-1), { farsi: true, autocorrect: false });
-  assert.equal(h.status().title, 'Handwriting · Farsi · Auto off', 'index double tap is not back');
-  // A tap followed by a double tap is the double tap: the language stays.
+  assert.equal(h.status().title, 'Handwriting · Farsi · Auto off', 'a middle tap is not back here');
+  // An index double tap does nothing; a tap followed by it is that double tap, not Done.
   h.input('click');
   h.input('double-click', { index: true });
   runTimers();
-  assert.equal(h.status().title, 'Handwriting · Farsi · Auto');
+  assert.equal(h.status().title, 'Handwriting · Farsi · Auto off');
+  assert.deepEqual(h.log, ['start']);
 });
 
 test('written letters become words: Finglish turns into Persian, swipe up undoes it; swipes move the caret', () => {

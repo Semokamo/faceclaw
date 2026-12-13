@@ -20,6 +20,8 @@ export type HandwritingListener = {
    */
   symbol?(index: number, symbol: string, letters: readonly number[] | null): void;
   phase(phase: HandwritingPhase, message: string): void;
+  /** The band's middle pinch-and-hold, which the dialog takes (it switches the language) instead of the system menu. */
+  middleHold?(): void;
 };
 
 /**
@@ -62,7 +64,7 @@ export type HandwritingInputLayerOptions = {
 
 /** Drawn where the next letter goes, while that is inside the text. */
 /** How long a tap waits for a second one before it switches the language. */
-const LANGUAGE_TAP_WAIT_MS = 600;
+const DONE_TAP_WAIT_MS = 600;
 const CARET_MARK = "|";
 /** How long a toggle's confirmation replaces the status line. */
 const FLASH_MS = 1_800;
@@ -80,8 +82,12 @@ const NO_WORD_LISTS: WordLists = { english: () => null, persian: () => null };
  *
  * On the send page a tap picks the highlighted row and back returns to writing.
  */
+/** How much nearer than the content behind it the handwriting panel floats. */
+const HANDWRITING_DEPTH = 4;
+
 export class HandwritingInputLayer implements Layer {
   readonly acceptsDirectional = true;
+  readonly depth = HANDWRITING_DEPTH;
   private rawText = "";
   private readonly composer: HandwritingComposer;
   /** The source reports symbols: the composer owns the text. */
@@ -91,7 +97,7 @@ export class HandwritingInputLayer implements Layer {
   private status = "";
   private flash: { text: string; untilMs: number } | null = null;
   private flashTimer: ReturnType<typeof setTimeout> | null = null;
-  /** A tap waiting to see whether it is the start of a double tap (LANGUAGE_TAP_WAIT_MS). */
+  /** A tap waiting to see whether it is the start of a double tap (DONE_TAP_WAIT_MS). */
   private pendingTap: ReturnType<typeof setTimeout> | null = null;
   private readonly menu: Menu<HandwritingMenuRow>;
   private closed = false;
@@ -116,6 +122,10 @@ export class HandwritingInputLayer implements Layer {
     this.menu = createInputDialogMenu(this.menuRows(), this.defaultIndex);
     this.status = `Starting the ${this.source.name}'s handwriting…`;
     const problem = this.source.start({
+      middleHold: () => {
+        if (this.closed || this.mode !== "writing") return;
+        this.toggleLanguage();
+      },
       text: (text) => {
         if (this.closed || this.usingSymbols || text === this.rawText) return;
         this.rawText = text;
@@ -178,7 +188,7 @@ export class HandwritingInputLayer implements Layer {
     const fix = this.usingSymbols ? this.composer.undoableFix : null;
     if (fix) return `Swipe up: back to "${fix.original}"`;
     const language = this.composer.farsi ? "English" : "Farsi";
-    return `Tap: ${language} · Double tap: autocorrect · Middle tap: done`;
+    return `Tap: done · Middle tap: auto · Middle hold: ${language}`;
   }
 
   paint(_ctx: LayerContext, paintBelow: () => GrayImage): GrayImage {
@@ -222,32 +232,22 @@ export class HandwritingInputLayer implements Layer {
         return;
       case "click":
         // The band can report a double tap's second tap late: wait a moment, and
-        // switch the language only if no double tap follows.
+        // finish only if no double tap follows.
         this.cancelPendingTap();
         this.pendingTap = setTimeout(() => {
           this.pendingTap = null;
           if (this.closed || this.mode !== "writing") return;
-          this.composer.farsi = !this.composer.farsi;
-          this.savePreferences();
-          this.showFlash(this.composer.farsi ? "Farsi" : "English");
-        }, LANGUAGE_TAP_WAIT_MS);
+          this.finishWriting();
+        }, DONE_TAP_WAIT_MS);
         return;
       case "double-click":
         this.cancelPendingTap();
-        if (isIndexDoubleTap(event)) {
-          this.composer.autocorrect = !this.composer.autocorrect;
-          this.savePreferences();
-          this.showFlash(`Autocorrect ${this.composer.autocorrect ? "on" : "off"}`);
-          return;
-        }
-        // Back: nothing written closes; otherwise choose where it goes.
-        if (!this.message) {
-          this.close();
-          return;
-        }
-        this.mode = "send";
-        this.menu.setItems(this.menuRows(), this.defaultIndex);
-        this.actions.requestRender();
+        // An index double pinch does nothing here (too easy to hit while writing);
+        // the middle pinch (which arrives as a double-click) switches autocorrect.
+        if (isIndexDoubleTap(event)) return;
+        this.composer.autocorrect = !this.composer.autocorrect;
+        this.savePreferences();
+        this.showFlash(`Auto ${this.composer.autocorrect ? "on" : "off"}`);
         return;
       default:
         return;
@@ -280,6 +280,23 @@ export class HandwritingInputLayer implements Layer {
       default:
         return;
     }
+  }
+
+  /** Done writing: nothing written closes; otherwise choose where it goes. */
+  private finishWriting(): void {
+    if (!this.message) {
+      this.close();
+      return;
+    }
+    this.mode = "send";
+    this.menu.setItems(this.menuRows(), this.defaultIndex);
+    this.actions.requestRender();
+  }
+
+  private toggleLanguage(): void {
+    this.composer.farsi = !this.composer.farsi;
+    this.savePreferences();
+    this.showFlash(this.composer.farsi ? "Farsi" : "English");
   }
 
   private backToWriting(): void {

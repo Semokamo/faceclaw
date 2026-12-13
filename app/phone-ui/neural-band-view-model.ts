@@ -327,12 +327,13 @@ export class NeuralBandViewModel extends Observable {
   get gestureHelp(): string {
     return [
       "Index pinch: select",
-      "Index double pinch: back (or wake the display)",
-      "Middle pinch: menu (the app's options, voice, handwriting, close app)",
-      "Middle double pinch: close the app",
+      "Index pinch and hold: hold-to-talk where an app uses it, else the menu",
+      "Index pinch and twist (if on): scroll",
+      "Middle pinch: back",
+      "Middle double pinch: the hub (with the screen off: turn it on)",
+      "Middle pinch and hold: the menu (the app's options, voice, handwriting, close app)",
       "Thumb swipe: move up, down, left or right",
-      "Pinch and twist (if on): scroll",
-      "Handwriting: middle pinch, then Handwriting. While writing, swipe left to erase and right for a space.",
+      "Handwriting: index pinch: done, middle pinch: auto, middle hold: language. Swipe left to erase, right for a space.",
     ].join("\n");
   }
 }

@@ -1,8 +1,8 @@
-import { GrayImage, type UiFont } from "../../graphics/image";
+import { GrayImage } from "../../graphics/image";
 import { wrapText, truncateText } from "../../graphics/textwrap";
 import { getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { Menu, type MenuDrawArgs } from "../menu-core";
-import { listRowHeight, textInkBounds } from "../metrics";
+import { listRowHeight } from "../metrics";
 import { minWindowHeight, minWindowTop, screenWidth } from "./geometry";
 
 /**
@@ -38,7 +38,6 @@ const MENU_LABEL_INSET_X = 8;
 const MENU_LABEL_INSET_Y = 4;
 const HEADER_STATUS_GAP = 10;
 const HINT_VALUE = 100;
-const HINT_DEPTH = 2;
 
 /** Dialog top edge; band-relative, so computed per paint. */
 function dialogY(): number {
@@ -130,19 +129,10 @@ export function paintInputDialog<T extends InputDialogRow>(image: GrayImage, con
     const menuTop = top + dialogH() - rowCount * menuRowH - 4;
     menu.paint(image, { x: MENU_X, y: menuTop, width: menuW(), height: rowCount * menuRowH - MENU_ROW_GAP }, true);
   } else if (content.hint) {
-    // On the line the last menu row's label would occupy, floating in front of the dialog.
-    drawDepthText(image, font, truncateText(font, content.hint, textMaxWidth()), left, top + dialogH() - menuRowH, HINT_VALUE, HINT_DEPTH);
+    // On the line the last menu row's label would occupy. Drawn flat: as its own
+    // floating (depth) object it stayed on the glasses when the menu replaced it,
+    // covering the selected bottom rows (Follow-up, Keep writing, Discard).
+    image.drawText(font, left, top + dialogH() - menuRowH, truncateText(font, content.hint, textMaxWidth()), HINT_VALUE);
   }
 }
 
-/**
- * Draw one line of text at stereo depth: rendered into its own image (sized
- * to the font's ink, which can overshoot the line box) and replayed at depth.
- */
-function drawDepthText(image: GrayImage, font: UiFont, text: string, x: number, y: number, value: number, depth: number): void {
-  const ink = textInkBounds(font);
-  const above = Math.max(0, -ink.top);
-  const source = new GrayImage(Math.ceil(font.measureText(text)) + 2, above + Math.max(font.lineHeight, ink.bottom));
-  source.drawText(font, 0, above, text, value);
-  image.drawDepthImage(source, x, y - above, depth);
-}

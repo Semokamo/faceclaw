@@ -175,12 +175,18 @@ export class NeuralBandRemote implements HandwritingSource {
     // the screen went off within two minutes, else the home screen. (With band
     // standby on, only the middle finger reaches the band at all.)
     if (!shell.isScreenOn()) {
-      if (gesture !== "double-tap" || !this.takesInput()) return;
+      if (gesture !== "double-tap" || finger !== NEURAL_BAND_MIDDLE_FINGER || !this.takesInput()) return;
       this.wakeFromBand();
       return;
     }
     if (gesture === "hold" && finger === NEURAL_BAND_MIDDLE_FINGER) {
-      // A middle-finger hold opens (or closes) the system menu at once.
+      // A middle-finger hold opens (or closes) the system menu at once; the
+      // Handwriting dialog takes it instead (it switches the language).
+      if (this.handwritingListener?.middleHold) {
+        const listener = this.handwritingListener;
+        this.runOnShell(() => { listener.middleHold?.(); return true; }, "handwriting language");
+        return;
+      }
       if (this.takesInput()) this.runOnShell(() => shell.toggleMenu(), "menu");
       return;
     }
@@ -246,13 +252,12 @@ export class NeuralBandRemote implements HandwritingSource {
       noteBandGesture(`${middle ? "middle" : "index"}-${gesture === "tap" ? "tap" : "double-tap"}`);
     }
     if (kind === "menu") this.runOnShell(() => shell.toggleMenu(), "menu");
-    // Middle double tap: to the home screen, and from the home screen, screen off.
-    else if (kind === "screen-off") {
+    // Middle double tap: the hub.
+    else if (kind === "home") {
       this.runOnShell(() => {
-        if (!shell.isHomeInFront() && shell.goHome()) return true;
-        shell.sleepKeepingPlace();
+        if (!shell.isHomeInFront()) shell.goHome();
         return true;
-      }, "screen off");
+      }, "home");
     }
     else this.inject(kind);
   }
