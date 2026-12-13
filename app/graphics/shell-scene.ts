@@ -49,11 +49,15 @@ export function encodeShellScene(planes: readonly Plane[], screenDepth = 0): Uin
     // One glasses image holds at most 64 KiB: a taller surface (a big dialog in
     // the taller window) goes as horizontal bands, each under its own key.
     const bandRows = Math.max(1, Math.floor((MAX_SURFACE_BYTES - SURFACE_HEADER_BYTES) / Math.ceil(w / 2)))
+    // Selections (menu highlights) go with the last band: each band is opaque and is drawn
+    // after the ones above it, so one attached to an earlier band was covered where it
+    // reached into a later one (a dialog's bottom menu rows lost their highlight).
+    const bandCount = Math.ceil(h / bandRows)
     for (let band = 0, bandTop = 0; bandTop < h; band++, bandTop += bandRows) {
       if (band >= MAX_SURFACE_BANDS) throw new Error(`Shell surface ${plane.shellKey} is too large (${w}×${h})`)
       const rows = Math.min(bandRows, h - bandTop)
       const cropped = shellCrop(image, left, top + bandTop, w, rows, plane.shellKey!)
-      layers.push({ depth: plane.depth ?? 0, selections: band === 0 ? selections : [], image: cropped.image, x: plane.x + left, y: plane.y + top + bandTop,
+      layers.push({ depth: plane.depth ?? 0, selections: band === bandCount - 1 ? selections : [], image: cropped.image, x: plane.x + left, y: plane.y + top + bandTop,
         key: plane.shellKey! + band * SHELL_KEY_BAND_STRIDE, dim: Math.round((plane.dimUnderneath ?? 1) * 256) })
     }
   }

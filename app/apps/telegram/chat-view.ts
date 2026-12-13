@@ -14,6 +14,8 @@ const BUBBLE_PAD_X = 8;
 const BUBBLE_PAD_Y = 4;
 const BUBBLE_GAP = 6;
 const BUBBLE_RADIUS = 8;
+/** Opening on the first unread loads at most this many messages back to find it. */
+const UNREAD_JUMP_LIMIT = 45;
 /** A scroll inside a message taller than the view moves this share of the view's height. */
 const PAGE_SHARE = 0.75;
 /** Gap under the sender's name, and above the time. */
@@ -141,6 +143,12 @@ export class ChatView {
         this.placed = false;
         this.unreadAfter = null;
       } else if (!first) {
+        this.unreadAfter = null;
+      } else if (messages.length >= UNREAD_JUMP_LIMIT) {
+        // Many unread (or a channel never read, whose read point is 0): start at the
+        // oldest of the pages loaded instead of loading on and on toward the first unread.
+        this.selectedId = messages[0]!.id;
+        this.placed = false;
         this.unreadAfter = null;
       } else {
         // The first unread is older than what is loaded: hold the oldest so more load.

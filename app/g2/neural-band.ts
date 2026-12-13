@@ -175,25 +175,24 @@ export class NeuralBandRemote implements HandwritingSource {
     // the screen went off within two minutes, else the home screen. (With band
     // standby on, only the middle finger reaches the band at all.)
     if (!shell.isScreenOn()) {
-      if (gesture !== "double-tap" || finger !== NEURAL_BAND_MIDDLE_FINGER || !this.takesInput()) return;
+      if (gesture !== "double-tap" || !this.takesInput()) return;
       this.wakeFromBand();
       return;
     }
     if (gesture === "hold" && finger === NEURAL_BAND_MIDDLE_FINGER) {
-      // A middle-finger hold opens (or closes) the system menu at once; the
+      // A middle-finger hold turns the screen off (keeping the app in place); the
       // Handwriting dialog takes it instead (it switches the language).
       if (this.handwritingListener?.middleHold) {
         const listener = this.handwritingListener;
         this.runOnShell(() => { listener.middleHold?.(); return true; }, "handwriting language");
         return;
       }
-      if (this.takesInput()) this.runOnShell(() => shell.toggleMenu(), "menu");
+      if (this.takesInput()) this.runOnShell(() => { shell.sleepKeepingPlace(); return true; }, "screen off");
       return;
     }
     if (gesture === "hold" && finger !== undefined) {
-      if (!this.takesInput()) return;
-      this.holding.add(finger);
-      this.inject("long-press-start");
+      // An index hold opens (or closes) the system menu at once.
+      if (this.takesInput()) this.runOnShell(() => shell.toggleMenu(), "menu");
       return;
     }
     if (gesture === "release") {

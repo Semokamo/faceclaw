@@ -18,7 +18,7 @@ import { shell } from "../../ui/shell/shell";
 import { WINDOW_MENU_LAYOUT } from "../../ui/window-menu";
 import { FACECLAW_VERSION } from "../../version";
 import { loadIconImage } from "../../native/icon-image";
-import { playAudioFile, readFileBytes, writeCacheFile, type AudioPlayback } from "../../native/audio-file-player";
+import { headphonesConnected, playAudioFile, readFileBytes, writeCacheFile, type AudioPlayback } from "../../native/audio-file-player";
 import { ChatView } from "./chat-view";
 import { favoriteChatIds, onFavoritesChanged, takeTelegramFavoritesRequest } from "./telegram-favorites";
 import { oggOpusToCaf } from "./ogg-opus";
@@ -134,6 +134,17 @@ const KIND_ROWS: ReadonlyArray<{ kind: TelegramChatKind; label: string; icon: Ic
   { kind: "group", label: "Groups", icon: "users" },
   { kind: "channel", label: "Channels", icon: "megaphone" },
 ];
+
+/** Rows above and below the selected chat whose changes repaint the list (about a screenful each way). */
+const SIGNATURE_ROWS = 8;
+/** Ids for message arrays, so a signature notices a new array without comparing its contents. */
+const arrayIds = new WeakMap<object, number>();
+let nextArrayId = 0;
+function arrayId(array: object): number {
+  let id = arrayIds.get(array);
+  if (id === undefined) arrayIds.set(array, id = ++nextArrayId);
+  return id;
+}
 
 class TelegramLayer implements Layer {
   private view: "kinds" | "chats" | "favorites" | "chat" = "kinds";
@@ -328,6 +339,31 @@ class TelegramLayer implements Layer {
     this.chatView.paint(image, { x: area.x, y: top, width: area.width, height: messagesBottom - top }, ctx.stack.isFocused());
   }
 
+  /**
+   * What the current screen shows, as one string: a Telegram change that leaves it the same
+   * (another chat's message, typing, a chat off screen) needs no repaint. Busy groups send
+   * many such updates a second, and each repaint slowed scrolling down.
+   */
+  viewSignature(): string {
+    const client = this.client;
+    const head = `${client.state}|${this.view}|${this.sendError}|${this.replyTo?.id ?? ""}`;
+    const row = (chat: TelegramChat | undefined) => chat ? `${chat.id}\u0001${chat.title}\u0001${chat.unread}\u0001${chat.lastSender}\u0001${chat.lastText}` : "";
+    if (this.view === "chat") {
+      const chatId = client.openChat;
+      const chat = chatId === null ? undefined : client.chat(chatId);
+      return `${head}|${chatId}|${arrayId(client.messages())}|${client.messagesLoading}|${client.messagesComplete}|${chat?.lastReadOutbox}|${chat?.title}|${client.quotedCount}`;
+    }
+    if (this.view === "favorites") return `${head}|${favoriteChatIds().map((id) => row(client.chat(id))).join("\u0002")}`;
+    if (this.view === "chats") {
+      const chats = client.chatList(this.kind);
+      const selected = this.list.selectedIndex ?? 0;
+      const near = chats.slice(Math.max(0, selected - SIGNATURE_ROWS), selected + SIGNATURE_ROWS + 1);
+      return `${head}|${this.kind}|${chats.length}|${client.chatsComplete}|${client.chatsLoadingNow}|${near.map(row).join("\u0002")}`;
+    }
+    // The kinds menu shows each kind's unread total.
+    return `${head}|${(["chat", "group", "channel"] as const).map((kind) => client.chatList(kind).reduce((sum, chat) => sum + chat.unread, 0)).join()}`;
+  }
+
   /** Whether the open chat takes messages: not a channel (only its admins post, from Telegram itself). */
   private canWrite(): boolean {
     const chatId = this.client.openChat;
@@ -350,11 +386,18 @@ class TelegramLayer implements Layer {
       this.voice = null;
       return;
     }
+    // Only into AirPods or other headphones: a voice message is for the wearer alone.
+    if (!headphonesConnected()) {
+      this.sendError = "Connect AirPods to play voice messages";
+      this.client.touch();
+      return;
+    }
     this.sendError = "Loading voice message...";
     this.client.downloadFile(fileId)
       .then((path) => {
         const bytes = readFileBytes(path);
         const caf = bytes ? oggOpusToCaf(bytes) : null;
+        if (!bytes || !caf) console.warn(`telegram voice: ${bytes ? "conversion to CAF failed" : `can't read ${path}`}`);
         const playable = caf ? writeCacheFile(`voice-${fileId}.caf`, caf) : path;
         this.voice = playable ? playAudioFile(playable, () => { this.voice = null; this.client.touch(); }) : null;
         this.sendError = this.voice ? "" : "Can't play this voice message";
@@ -624,7 +667,11 @@ export function createTelegramAppWindow(options: InProcessAppOptions): InProcess
   // WINDOW_REDRAW_MS: busy groups send many updates a second, and one frame shows them all.
   let redrawTimer: ReturnType<typeof setTimeout> | null = null;
   let lastRedrawMs = 0;
+  let shown = "";
   const offChange = client.onChange(() => {
+    const now = layer.viewSignature();
+    if (now === shown) return;
+    shown = now;
     if (redrawTimer !== null) return;
     const wait = WINDOW_REDRAW_MS - (Date.now() - lastRedrawMs);
     const redraw = () => { redrawTimer = null; lastRedrawMs = Date.now(); app.requestRender(); };

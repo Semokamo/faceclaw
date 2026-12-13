@@ -7,7 +7,7 @@ import { createInProcessWindow, YieldAtRootLayer, type InProcessAppOptions, type
 import { BOARD_SIZE, FuseBoard, GOAL_LEVEL, type Direction } from "./fuse-board";
 
 export const FUSE_WINDOW_ID = "fuse";
-export const FUSE_SURFACE_ID = "fuse";
+export const FUSE_SURFACE_ID = `window:${FUSE_WINDOW_ID}`;
 
 const BEST_KEY = "fuse.best";
 const CELL_GAP = 6;

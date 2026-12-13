@@ -28,9 +28,10 @@ export type NeuralBandInputKind =
  *   index double tap           -> nothing (a double tap is not Back)
  *   middle tap                 -> double-click (back)
  *   middle double tap          -> home (the hub)
- *   middle hold                -> menu (the shell's menu, whose first entry is the app's own)
- * While the screen is off NeuralBandRemote handles the middle double tap itself: it wakes
- * the screen.
+ *   index hold                 -> menu (the shell's menu, whose first entry is the app's own)
+ *   middle hold                -> screen off (Handwriting: switch language)
+ * Holds and, while the screen is off, double taps of either finger (which wake it) are
+ * handled by NeuralBandRemote itself.
  *   thumb swipe                -> swipe-up/down/left/right
  *   index pinch-and-twist      -> scroll-up/down
  */

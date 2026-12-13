@@ -12,7 +12,7 @@ import { WINDOW_MENU_LAYOUT } from "../../ui/window-menu";
 import { addNote, appendToNote, deleteNote, listNotes, onNotesChanged, type Note } from "./notes-store";
 
 export const NOTES_WINDOW_ID = "notes";
-export const NOTES_SURFACE_ID = "notes";
+export const NOTES_SURFACE_ID = `window:${NOTES_WINDOW_ID}`;
 
 const LIST_LAYOUT = { page: true } as const;
 const TEXT_VALUE = 230;

@@ -10,7 +10,7 @@ import { shell } from "../../ui/shell/shell";
 import { WINDOW_MENU_LAYOUT } from "../../ui/window-menu";
 
 export const CANVAS_WINDOW_ID = "canvas";
-export const CANVAS_SURFACE_ID = "canvas";
+export const CANVAS_SURFACE_ID = `window:${CANVAS_WINDOW_ID}`;
 
 /**
  * Draw with the hand: the Neural Band's pointer mode turns wrist rotation into a cursor,

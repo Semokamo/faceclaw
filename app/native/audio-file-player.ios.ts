@@ -17,15 +17,36 @@ class PlaybackDelegate extends NSObject implements AVAudioPlayerDelegate {
   }
 }
 
+/** Outputs that only the wearer hears: AirPods and other Bluetooth or wired headphones. */
+const PRIVATE_OUTPUTS = new Set<string>([
+  AVAudioSessionPortBluetoothA2DP, AVAudioSessionPortBluetoothHFP, AVAudioSessionPortBluetoothLE,
+  AVAudioSessionPortHeadphones,
+]);
+
+/** Whether headphones (AirPods or others) are the phone's audio output now. */
+export function headphonesConnected(): boolean {
+  const outputs = AVAudioSession.sharedInstance().currentRoute.outputs;
+  for (let index = 0; index < outputs.count; index++) {
+    if (PRIVATE_OUTPUTS.has(outputs.objectAtIndex(index).portType)) return true;
+  }
+  return false;
+}
+
 export function playAudioFile(path: string, onEnded: () => void): AudioPlayback | null {
   current?.stop();
   try {
     const session = AVAudioSession.sharedInstance();
-    // Playback (not the voice-chat route): follows the wearer's headphones.
-    session.setCategoryModeOptionsError(AVAudioSessionCategoryPlayback, AVAudioSessionModeSpokenAudio, AVAudioSessionCategoryOptions.DuckOthers);
+    // While the microphone is in use (wake word, dictation) the session is already set
+    // for playing and recording: switching it would cut the microphone off, or fail.
+    if (session.category !== AVAudioSessionCategoryPlayAndRecord) {
+      session.setCategoryModeOptionsError(AVAudioSessionCategoryPlayback, AVAudioSessionModeSpokenAudio, AVAudioSessionCategoryOptions.DuckOthers);
+    }
     session.setActiveError(true);
     const player = AVAudioPlayer.alloc().initWithContentsOfURLError(NSURL.fileURLWithPath(path));
-    if (!player) return null;
+    if (!player) {
+      console.warn(`playAudioFile: can't open ${path}`);
+      return null;
+    }
     const delegate = PlaybackDelegate.new() as PlaybackDelegate;
     delegate.onEnded = () => {
       if (current === player) {
@@ -35,7 +56,10 @@ export function playAudioFile(path: string, onEnded: () => void): AudioPlayback 
       onEnded();
     };
     player.delegate = delegate;
-    if (!player.play()) return null;
+    if (!player.play()) {
+      console.warn("playAudioFile: play() refused");
+      return null;
+    }
     current = player;
     _currentDelegate = delegate;
     return {

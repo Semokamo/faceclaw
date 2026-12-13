@@ -300,20 +300,28 @@ export function getTerminalFontConfig(): TerminalFontConfig {
 const RTL_FACE_FILE = "Vazirmatn-Regular.ttf";
 /** Smallest pixel size tried when fitting the face to a line height. */
 const RTL_FACE_MIN_SIZE = 6;
+/**
+ * How much taller than the line Vazirmatn's own line may be. Its ascent and descent leave
+ * room for stacked marks that ordinary text rarely has (1.56 em against Roboto's 1.17), so
+ * fitting it into the line drew Persian about a quarter smaller than the Latin beside it,
+ * thin enough to read as one joined stroke. It shares the line's baseline (drawText).
+ */
+const RTL_FACE_LINE_SHARE = 1.3;
 
 const rtlFaces = new Map<number, RtlFace | null>();
 
-/** Vazirmatn at the largest size whose line fits `lineHeight`, so it sits in the same rows. */
+/** Vazirmatn at the largest size whose line fits RTL_FACE_LINE_SHARE of `lineHeight`. */
 function rtlFaceFor(lineHeight: number): RtlFace | null {
   const cached = rtlFaces.get(lineHeight);
   if (cached !== undefined) return cached;
   let face: RtlFace | null = null;
   if (global.isAndroid || global.isIOS) {
     const path = bundledFontPath(RTL_FACE_FILE);
-    for (let size = lineHeight; size >= RTL_FACE_MIN_SIZE && !face; size--) {
+    const room = Math.floor(lineHeight * RTL_FACE_LINE_SHARE);
+    for (let size = room; size >= RTL_FACE_MIN_SIZE && !face; size--) {
       const font = TtfFont.load(path, size);
       if (!font) break; // missing file or no renderer: no size will load
-      if (font.lineHeight <= lineHeight) {
+      if (font.lineHeight <= room) {
         face = {
           ascent: font.ascent,
           lineHeight: font.lineHeight,

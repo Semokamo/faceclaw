@@ -382,6 +382,11 @@ export class TelegramClient {
     return this.historyComplete;
   }
 
+  /** How many quoted (replied-to) messages are loaded: a new one changes a bubble. */
+  get quotedCount(): number {
+    return this.quoted.size;
+  }
+
   get messagesLoading(): boolean {
     return this.historyLoading;
   }
@@ -415,6 +420,9 @@ export class TelegramClient {
   async loadOlderMessages(): Promise<void> {
     const chatId = this.openChatId;
     if (chatId === null || this.historyLoading || this.historyComplete) return;
+    // At the kept limit an older page would only push the newest messages out, and the
+    // next load would fetch the same page again (a loop that ran until the app crashed).
+    if (this.historyFresh && this.openMessages.length >= MAX_KEPT_MESSAGES) return;
     this.historyLoading = true;
     this.changed();
     try {
