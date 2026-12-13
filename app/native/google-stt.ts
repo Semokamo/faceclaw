@@ -87,7 +87,8 @@ export class GoogleSttClient extends WhisperServerSttClient {
       body,
       timeoutMs: Math.min(timeoutMs, REQUEST_TIMEOUT_MS),
     });
-    if (response.status === 401 || response.status === 403) {
+    // 400 too: Google answers a bad key with 400 API_KEY_INVALID, which retrying won't fix.
+    if (response.status === 400 || response.status === 401 || response.status === 403) {
       let message = "";
       try { message = String(JSON.parse(response.text)?.error?.message ?? ""); } catch { /* plain text */ }
       throw new WhisperAuthError(`Google refused the key for speech${message ? `: ${message.split("\n")[0]}` : " (turn on Cloud Speech-to-Text API for it)"}`);

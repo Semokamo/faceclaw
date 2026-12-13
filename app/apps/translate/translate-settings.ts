@@ -47,28 +47,8 @@ export const translateProviderSetting = new ConfigSettingEnum<TranslateProvider>
  * form every multilingual provider accepts), in picker order.
  */
 const SPOKEN_LANGUAGES = {
-  ar: "Arabic",
-  zh: "Chinese",
-  nl: "Dutch",
-  fr: "French",
-  de: "German",
-  el: "Greek",
   fa: "Farsi",
-  he: "Hebrew",
-  hi: "Hindi",
-  id: "Indonesian",
-  it: "Italian",
-  ja: "Japanese",
-  ko: "Korean",
-  pl: "Polish",
-  pt: "Portuguese",
-  ru: "Russian",
-  es: "Spanish",
-  sv: "Swedish",
-  th: "Thai",
-  tr: "Turkish",
-  uk: "Ukrainian",
-  vi: "Vietnamese",
+  fr: "French",
 } as const;
 
 export type SpokenLanguage = keyof typeof SPOKEN_LANGUAGES;

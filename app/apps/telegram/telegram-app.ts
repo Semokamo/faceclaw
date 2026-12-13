@@ -20,6 +20,7 @@ import { FACECLAW_VERSION } from "../../version";
 import { loadIconImage } from "../../native/icon-image";
 import { headphonesConnected, lastPlaybackError, playAudioFile, readFileBytes, writeCacheFile, type AudioPlayback } from "../../native/audio-file-player";
 import { ChatView } from "./chat-view";
+import { VoicePlaybackLayer } from "./voice-playback-layer";
 import { ReactionPickerLayer } from "./reaction-picker";
 import { favoriteChatIds, onFavoritesChanged, takeTelegramFavoritesRequest } from "./telegram-favorites";
 import { audioKind, headHex, oggOpusToCaf } from "./ogg-opus";
@@ -423,7 +424,7 @@ class TelegramLayer implements Layer {
   }
 
   /** Play a voice message on the phone (headphones when connected), or stop the one playing. */
-  private toggleVoice(messageId: number, knownFileId: number): void {
+  private toggleVoice(messageId: number, knownFileId: number, stack?: LayerContext["stack"], sender = ""): void {
     if (this.voice?.playing) {
       this.voice.stop();
       this.voice = null;
@@ -457,6 +458,11 @@ class TelegramLayer implements Layer {
           : !playable ? "Ogg but not Opus"
           : !copy ? "couldn't save a copy" : `${kind}: ${lastPlaybackError()}`;
         if (!this.voice) this.voice = playAudioFile(path, ended);
+        // While it plays, a card nearer the eyes shows it; Back stops it.
+        if (this.voice && stack) {
+          const card = new VoicePlaybackLayer(this.voice, sender, () => { this.voice = null; this.client.touch(); });
+          stack.push(card);
+        }
         this.sendError = this.voice ? "" : `Can't play: ${problem}; original: ${lastPlaybackError()}`;
         if (!this.voice) console.warn(`telegram voice ${fileId}: ${this.sendError}`);
       })
@@ -493,16 +499,18 @@ class TelegramLayer implements Layer {
         });
       }));
     } });
-    if (message.voiceFileId !== null) {
-      const fileId = message.voiceFileId;
-      items.push({ label: this.voice?.playing ? "Stop playing" : "Play voice message", onSelect: (menu) => { menu.stack.pop(); this.toggleVoice(message.id, fileId); } });
-    }
     if (this.chatView.selectedIsTruncated(this.chatWidth)) {
       items.push({ label: "Read full message", onSelect: (menu) => { menu.stack.pop(); menu.stack.push(new FullMessageLayer(message)); } });
     }
+    // A voice message's first option, and the one selected, is playing it.
+    const playsVoice = message.voiceFileId !== null;
+    if (playsVoice) {
+      const fileId = message.voiceFileId!;
+      items.unshift({ label: this.voice?.playing ? "Stop playing" : "Play voice message", onSelect: (menu) => { menu.stack.pop(); this.toggleVoice(message.id, fileId, menu.stack, message.outgoing ? "You" : message.sender); } });
+    }
     if (!items.length) return;
     const layer = new MessageOptionsLayer(items, () => { if (canWrite) this.write(null); });
-    layer.selectItem(replyIndex);
+    layer.selectItem(playsVoice ? 0 : replyIndex);
     ctx.stack.push(layer);
   }
 

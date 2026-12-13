@@ -493,7 +493,8 @@ export class TelegramClient {
       const oldestFetched = fetched.length ? Math.min(...fetched) : Infinity;
       for (const message of this.openMessages) {
         if (fresh && message.id >= oldestFetched && !byId.has(message.id)) continue;
-        byId.set(message.id, message);
+        // A freshly fetched copy wins: saved ones have no photo (its file number goes stale).
+        if (!byId.has(message.id)) byId.set(message.id, message);
       }
       if (fresh) {
         this.historyFresh = true;

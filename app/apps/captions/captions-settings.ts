@@ -6,7 +6,8 @@ export type CaptionLanguage = (typeof CAPTION_LANGUAGES)[number];
 
 /** What can be spoken: a language, or "auto" for the recognizer to tell. */
 export type SpokenLanguage = CaptionLanguage | "auto";
-export const SPOKEN_LANGUAGES: readonly SpokenLanguage[] = ["auto", ...CAPTION_LANGUAGES];
+/** Offered as the spoken language: only the ones the wearer speaks or hears. */
+export const SPOKEN_LANGUAGES: readonly SpokenLanguage[] = ["auto", "fa", "en", "fr"];
 
 const LANGUAGE_NAMES: Record<SpokenLanguage, string> = {
   auto: "Auto", en: "English", fa: "Farsi", fr: "Français", de: "Deutsch", es: "Español", ar: "العربية", tr: "Türkçe", it: "Italiano",

@@ -3,7 +3,7 @@ import { wrapText, truncateText } from "../../graphics/textwrap";
 import { getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { Menu, type MenuDrawArgs } from "../menu-core";
 import { listRowHeight } from "../metrics";
-import { minWindowHeight, minWindowTop, screenWidth } from "./geometry";
+import { minWindowHeight, minWindowTop, screenHeight, screenWidth } from "./geometry";
 
 /**
  * The shared look of the shell's text dialogs (voice input, phone keyboard
@@ -64,7 +64,19 @@ export type InputDialogContent<T extends InputDialogRow = InputDialogRow> = {
   menu: Menu<T> | null;
   /** Gesture hint drawn along the bottom edge when there is no menu. */
   hint?: string;
+  /**
+   * Low and compact (handwriting): only as tall as LOW_TEXT_LINES of text and the rows
+   * need, near the bottom of the screen, below where the eyes rest.
+   */
+  low?: boolean;
 };
+
+/** Lines of text a low dialog shows (the latest ones). */
+const LOW_TEXT_LINES = 3;
+/** A low dialog's gap above the screen's bottom edge. */
+const LOW_BOTTOM_MARGIN = 6;
+/** Pitch of the dialog's text lines. */
+const TEXT_LINE_PITCH = 16;
 
 /**
  * A wrapping menu of dialog rows, laid out and drawn the way paintInputDialog
@@ -93,12 +105,18 @@ function drawMenuRow({ image, item, x, y, selected }: MenuDrawArgs<InputDialogRo
 export function paintInputDialog<T extends InputDialogRow>(image: GrayImage, content: InputDialogContent<T>): void {
   const font = getDefaultSmallFont();
   const menuRowH = listRowHeight(font);
-  const top = dialogY();
+  const menu = content.menu;
+  const rowCount = menu?.items.length ?? 0;
+  // Reserve space for the actual number of rows this menu has, or one row for the hint.
+  const reservedRows = rowCount > 0 ? rowCount : content.hint ? 1 : 0;
+  const lowHeight = 12 + font.lineHeight + 12 + LOW_TEXT_LINES * TEXT_LINE_PITCH + reservedRows * menuRowH + 8;
+  const height = content.low ? Math.min(dialogH(), lowHeight) : dialogH();
+  const top = content.low ? screenHeight() - height - LOW_BOTTOM_MARGIN : dialogY();
 
   // Solid dialog box over the underlying UI. Fill 1, not 0: identical after
   // 4bpp quantization, but 0 is transparent on the color-key shell surface.
-  image.fillRect(DIALOG_X, top, dialogW(), dialogH(), 1);
-  image.drawRect(DIALOG_X, top, dialogW(), dialogH(), 90);
+  image.fillRect(DIALOG_X, top, dialogW(), height, 1);
+  image.drawRect(DIALOG_X, top, dialogW(), height, 90);
 
   // Title and status share one header line, the status in the space after the title.
   const left = TEXT_LEFT;
@@ -108,31 +126,27 @@ export function paintInputDialog<T extends InputDialogRow>(image: GrayImage, con
   const statusWidth = TEXT_LEFT + textMaxWidth() - statusLeft;
   image.drawText(font, statusLeft, headerY, truncateText(font, content.status, statusWidth), content.statusValue ?? 130);
 
-  const menu = content.menu;
-  const rowCount = menu?.items.length ?? 0;
-  // Reserve space for the actual number of rows this menu has, or one row for the hint.
-  const reservedRows = rowCount > 0 ? rowCount : content.hint ? 1 : 0;
-  const textBottom = top + dialogH() - reservedRows * menuRowH - 8;
+  const textBottom = top + height - reservedRows * menuRowH - 8;
   const textTop = headerY + font.lineHeight + 12;
-  const maxLines = Math.max(1, ((textBottom - textTop) / 16) | 0);
+  const maxLines = Math.max(1, ((textBottom - textTop) / TEXT_LINE_PITCH) | 0);
 
   // The tail of a long message stays in view: it is what was said last (or
   // where the phone keyboard is typing).
   const wrapped = wrapText(font, content.text, textMaxWidth());
   const firstLine = Math.max(0, wrapped.length - maxLines);
   for (let index = firstLine; index < wrapped.length; index++) {
-    image.drawText(font, left, textTop + (index - firstLine) * 16, wrapped[index]!, 235);
+    image.drawText(font, left, textTop + (index - firstLine) * TEXT_LINE_PITCH, wrapped[index]!, 235);
   }
 
   if (menu && rowCount > 0) {
     // Row boxes are one pitch apart, the last ending 6px above the dialog's bottom edge.
-    const menuTop = top + dialogH() - rowCount * menuRowH - 4;
+    const menuTop = top + height - rowCount * menuRowH - 4;
     menu.paint(image, { x: MENU_X, y: menuTop, width: menuW(), height: rowCount * menuRowH - MENU_ROW_GAP }, true);
   } else if (content.hint) {
     // On the line the last menu row's label would occupy. Drawn flat: as its own
     // floating (depth) object it stayed on the glasses when the menu replaced it,
     // covering the selected bottom rows (Follow-up, Keep writing, Discard).
-    image.drawText(font, left, top + dialogH() - menuRowH, truncateText(font, content.hint, textMaxWidth()), HINT_VALUE);
+    image.drawText(font, left, top + height - menuRowH, truncateText(font, content.hint, textMaxWidth()), HINT_VALUE);
   }
 }
 

@@ -134,7 +134,8 @@ export class ReconnectingSttClient implements CloudSttClient {
       return;
     }
     const delay = Math.min(1000 * 2 ** Math.min(this.attempt++, 5), 30000);
-    this.options.onStatus(`Connection lost. Reconnecting in ${delay / 1000}s...`);
+    // Say why: a reason that repeats on every attempt (a refused key or request) is the clue.
+    this.options.onStatus(`${message.replace(/[.\s]+$/, "")}. Reconnecting in ${delay / 1000}s...`);
     this.retry = setTimeout(() => {
       this.retry = null;
       this.start();

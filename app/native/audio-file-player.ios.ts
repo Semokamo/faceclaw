@@ -1,7 +1,13 @@
 import { knownFolders, path as joinPath } from "@nativescript/core";
 
 /** Playing a sound file through the phone's audio output: AirPods or other headphones when connected. */
-export type AudioPlayback = { stop(): void; readonly playing: boolean };
+export type AudioPlayback = {
+  stop(): void;
+  readonly playing: boolean;
+  /** Seconds played, and the whole length. */
+  readonly position: number;
+  readonly duration: number;
+};
 
 let current: AVAudioPlayer | null = null;
 /** Kept so the player's (weak) delegate lives while it plays. */
@@ -117,6 +123,12 @@ export function playAudioFile(path: string, onEnded: () => void): AudioPlayback 
       },
       get playing() {
         return player.playing;
+      },
+      get position() {
+        return Number(player.currentTime) || 0;
+      },
+      get duration() {
+        return Number(player.duration) || 0;
       },
     };
   } catch (error) {

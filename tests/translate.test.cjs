@@ -243,9 +243,9 @@ test('the spoken language defaults to auto-detect and resolves to an ISO 639-1 c
   const settings = settingsHarness();
   assert.equal(settings.resolveTranslateLanguage(), '');
   assert.equal(settings.translateLanguageSetting.displayValue('auto'), 'Auto-detect');
-  settings.translateLanguageSetting.set('ja');
-  assert.equal(settings.resolveTranslateLanguage(), 'ja');
-  assert.equal(settings.spokenLanguageName('ja'), 'Japanese');
+  settings.translateLanguageSetting.set('fr');
+  assert.equal(settings.resolveTranslateLanguage(), 'fr');
+  assert.equal(settings.spokenLanguageName('fr'), 'French');
   assert.equal(settings.translateLanguageSetting.values[0], 'auto');
   assert.ok(settings.translateLanguageSetting.values.slice(1).every(code => /^[a-z]{2}$/.test(code)));
   assert.equal(settings.translateLanguageSetting.values.includes('en'), false, 'English is the target, not a source');

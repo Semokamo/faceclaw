@@ -9,6 +9,8 @@ const COLON_COLUMNS = 1;
 const GLYPH_SPACING = 1;
 /** The dark seam around each pixel that gives the blocky look. */
 const PIXEL_SEAM = 1;
+/** Each glyph pixel is drawn as this many smaller pixels across and down (2: four to a pixel). */
+const SUBPIXELS = 2;
 /** Pixel size bounds: below the minimum the seams swallow the digits. */
 const MIN_PIXEL = 3;
 const MAX_PIXEL = 16;
@@ -78,9 +80,26 @@ export function drawPixelClock(image: GrayImage, time: string, x: number, y: num
       const line = glyph[row]!;
       for (let column = 0; column < line.length; column++) {
         if (line[column] !== "#") continue;
-        image.fillRect(left + column * pixel.width, y + row * pixel.height, pixel.width - PIXEL_SEAM, pixel.height - PIXEL_SEAM, LIT_VALUE);
+        drawPixel(image, left + column * pixel.width, y + row * pixel.height, pixel);
       }
     }
     left += ((glyph === COLON ? COLON_COLUMNS : GLYPH_COLUMNS) + GLYPH_SPACING) * pixel.width;
+  }
+}
+
+/**
+ * One glyph pixel as SUBPIXELS x SUBPIXELS smaller pixels, each with its seam (one solid
+ * block when it's too small to split without the seams swallowing it).
+ */
+function drawPixel(image: GrayImage, x: number, y: number, pixel: ClockPixel): void {
+  const parts = Math.min(pixel.width, pixel.height) >= SUBPIXELS * MIN_PIXEL ? SUBPIXELS : 1;
+  for (let i = 0; i < parts; i++) {
+    const left = x + Math.round(i * pixel.width / parts);
+    const width = x + Math.round((i + 1) * pixel.width / parts) - left;
+    for (let j = 0; j < parts; j++) {
+      const top = y + Math.round(j * pixel.height / parts);
+      const height = y + Math.round((j + 1) * pixel.height / parts) - top;
+      image.fillRect(left, top, width - PIXEL_SEAM, height - PIXEL_SEAM, LIT_VALUE);
+    }
   }
 }

@@ -23,6 +23,8 @@ const FINAL_WAIT_MS = 4000;
 const FINAL_SETTLE_MS = 600;
 /** Google's codes for the short ones the language settings use. */
 const LOCALES: Record<string, string> = { en: "en-US", fa: "fa-IR", fr: "fr-FR", de: "de-DE", es: "es-ES", ar: "ar-SA", tr: "tr-TR", it: "it-IT" };
+/** Close codes for a refused request: 1007 (invalid argument, as for a bad key) and 1008 (policy). */
+const REFUSED_CLOSE_CODES = new Set([1007, 1008]);
 /** With no language set: English and Farsi (Gemini still recognizes others, and code-switching). */
 const DEFAULT_LANGUAGES = ["en", "fa"];
 
@@ -52,6 +54,8 @@ export class GeminiSttClient implements CloudSttClient {
   private ws: SocketConnection | null = null;
   /** Set up and accepting audio. */
   private ready = false;
+  /** The session was set up at some point (a later close is a drop, worth reconnecting). */
+  private wasReady = false;
   private closed = false;
   private readonly pending: Uint8Array[] = [];
   private buffered = new Uint8Array(0);
@@ -76,8 +80,10 @@ export class GeminiSttClient implements CloudSttClient {
         onClosed: (code: number, reason: string) => {
           if (this.closed) return;
           this.ready = false;
-          // 1008: the key was refused (or the model isn't available to it).
-          if (Number(code) === 1008) this.options.onError(`Gemini refused the key: ${String(reason || "check it has the Gemini API")}`);
+          // 1007/1008: the request or key was refused (a bad key, the Gemini API not on for it,
+          // an unknown model). Trying again won't help: stop and say why.
+          // So is any close before the session was set up (e.g. 1011 "prepayment credits are depleted").
+          if (REFUSED_CLOSE_CODES.has(Number(code)) || !this.wasReady) this.options.onError(`Gemini: ${String(reason || "refused (is the Generative Language API on for the key?)")}`);
           else this.options.onDisconnected?.(`Gemini session ended${reason ? `: ${String(reason)}` : ""}.`);
         },
         onFailure: (message: string) => {
@@ -129,6 +135,7 @@ export class GeminiSttClient implements CloudSttClient {
     }
     if (message?.setupComplete !== undefined) {
       this.ready = true;
+      this.wasReady = true;
       for (const pcm of this.pending.splice(0)) this.queue(pcm);
       if (this.finishing) this.endAudio();
       this.options.onStatus("Listening (Gemini)...");

@@ -152,6 +152,9 @@ export class HandwritingComposer {
   }
 
   /** One symbol from the band. */
+  /** The next written letter comes out a capital (the writer chose Capital letter). */
+  capitalNext = false;
+
   addSymbol(index: number, symbol: string, odds: readonly number[] | null): void {
     if (index === HandwritingSymbol.BACKSPACE) return this.backspace();
     if (index === HandwritingSymbol.ENTER) return this.newLine();
@@ -159,7 +162,10 @@ export class HandwritingComposer {
     if (IGNORED.has(index) || !symbol) return;
     const inWord = this.open !== null && this.open.offset > 0;
     const ch = index === HandwritingSymbol.ZERO && inWord ? "o" : symbol;
-    if (/^[a-z]$/i.test(ch)) this.addLetter({ ch, odds });
+    if (/^[a-z]$/i.test(ch)) {
+      this.addLetter({ ch: this.capitalNext ? ch.toUpperCase() : ch, odds });
+      this.capitalNext = false;
+    }
     else this.addSeparator(this.farsi ? PERSIAN_PUNCTUATION[ch] ?? ch : ch);
     this.trim();
   }

@@ -47,7 +47,18 @@
     [_task receiveMessageWithCompletionHandler:^(NSURLSessionWebSocketMessage *message, NSError *error) {
         FaceclawSocket *owner = weakSelf; if (!owner) return;
         @synchronized(owner) { if (owner.ended) return; }
-        if (error) { [owner enqueue:@{@"kind": @"error", @"text": error.localizedDescription}]; [owner close]; return; }
+        if (error) {
+            // A server's close often fails the pending receive before didCloseWithCode
+            // arrives: report the close (code and reason) rather than a bare error.
+            NSURLSessionWebSocketTask *task = owner.task;
+            if (task.closeCode != NSURLSessionWebSocketCloseCodeInvalid) {
+                NSString *reason = task.closeReason ? ([[NSString alloc] initWithData:task.closeReason encoding:NSUTF8StringEncoding] ?: @"") : @"";
+                [owner enqueue:@{@"kind": @"closed", @"code": @(task.closeCode), @"text": reason}];
+            } else {
+                [owner enqueue:@{@"kind": @"error", @"text": error.localizedDescription}];
+            }
+            [owner close]; return;
+        }
         if (message.type == NSURLSessionWebSocketMessageTypeString)
             [owner enqueue:@{@"kind": @"text", @"text": message.string}];
         else if (message.type == NSURLSessionWebSocketMessageTypeData) {

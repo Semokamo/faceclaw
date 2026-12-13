@@ -64,3 +64,17 @@ test('push-to-talk ends the audio stream and delivers what was heard as one fina
   await new Promise((resolve) => setTimeout(resolve, 700));
   assert.deepEqual(events.at(-1), { text: 'one two', isFinal: true });
 });
+
+test('a close before setup (no credits, refused key) stops with the reason; a later close reconnects', () => {
+  const refused = harness();
+  refused.client.start();
+  refused.server().onOpen();
+  refused.server().onClosed(1011, 'Your prepayment credits are depleted.');
+  assert.deepEqual(refused.events, [{ error: 'Gemini: Your prepayment credits are depleted.' }]);
+  const dropped = harness();
+  dropped.client.start();
+  dropped.server().onOpen();
+  dropped.server().onTextMessage(JSON.stringify({ setupComplete: {} }));
+  dropped.server().onClosed(1011, 'Internal error');
+  assert.match(dropped.events[0].disconnected, /Internal error/);
+});
