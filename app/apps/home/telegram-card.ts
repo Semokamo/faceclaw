@@ -5,6 +5,7 @@ import { lineStep } from "../../ui/metrics";
 import { glanceFont } from "../glanceboard/glance-font";
 import { type GlanceWidget } from "../glanceboard/widget";
 import { telegramClient } from "../telegram/telegram-app";
+import { telegramStats } from "../telegram/telegram-client";
 import { favoriteChatIds, onFavoritesChanged } from "../telegram/telegram-favorites";
 
 const PAD = 6;
@@ -17,6 +18,10 @@ const RULE_VALUE = 40;
 const BADGE_PAD_X = 5;
 const BADGE_RADIUS = 6;
 const BADGE_VALUE = 200;
+/** Redraws at most this often: busy groups send many updates a second. */
+const MIN_REDRAW_MS = 1_500;
+/** States where there is nothing to show but how to sign in (saved chats show otherwise). */
+const SIGN_IN_STATES = new Set(["unsupported", "needs-keys", "needs-phone", "needs-code", "needs-password"]);
 
 /**
  * The home screen's Telegram card: the favourite chats chosen on the phone,
@@ -24,16 +29,48 @@ const BADGE_VALUE = 200;
  */
 export class TelegramCard implements GlanceWidget {
   private unsubscribe: Array<() => void> = [];
+  /** What the card last showed, to skip changes elsewhere in Telegram (other chats, typing...). */
+  private shown = "";
+  private lastRedrawMs = 0;
+  private redrawTimer: ReturnType<typeof setTimeout> | null = null;
 
   start(requestRender: () => void): void {
     this.stop();
     const client = telegramClient();
-    this.unsubscribe = [client.onChange(requestRender), onFavoritesChanged(requestRender)];
+    const redraw = () => {
+      this.lastRedrawMs = Date.now();
+      telegramStats.cardRedraws++;
+      requestRender();
+    };
+    const onChange = () => {
+      const now = this.signature();
+      if (now === this.shown) return;
+      this.shown = now;
+      if (this.redrawTimer !== null) return;
+      const wait = MIN_REDRAW_MS - (Date.now() - this.lastRedrawMs);
+      if (wait <= 0) redraw();
+      else this.redrawTimer = setTimeout(() => { this.redrawTimer = null; redraw(); }, wait);
+    };
+    this.shown = this.signature();
+    this.unsubscribe = [client.onChange(onChange), onFavoritesChanged(onChange)];
   }
 
   stop(): void {
     for (const off of this.unsubscribe) off();
     this.unsubscribe = [];
+    if (this.redrawTimer !== null) clearTimeout(this.redrawTimer);
+    this.redrawTimer = null;
+  }
+
+  /** Everything the card draws, as one string. */
+  private signature(): string {
+    const client = telegramClient();
+    const parts: string[] = [SIGN_IN_STATES.has(client.state) ? client.state : "ok"];
+    for (const id of favoriteChatIds()) {
+      const chat = client.chat(id);
+      parts.push(chat ? `${chat.title}\u0001${chat.unread}\u0001${chat.lastText}` : `?${id}`);
+    }
+    return parts.join("\u0002");
   }
 
   paint(image: GrayImage): void {
@@ -48,7 +85,8 @@ export class TelegramCard implements GlanceWidget {
         y += lineStep(small);
       }
     };
-    if (client.state !== "ready") return message("Open Telegram to sign in.");
+    // Saved chats show while Telegram starts; only signing in has nothing to show.
+    if (SIGN_IN_STATES.has(client.state)) return message("Open Telegram to sign in.");
     const ids = favoriteChatIds();
     if (!ids.length) return message("Choose favourite chats on the phone: Settings > Telegram favourites.");
     let y = PAD;

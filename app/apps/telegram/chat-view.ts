@@ -1,4 +1,4 @@
-import { type GrayImage, type UiFont } from "../../graphics/image";
+import { GrayImage, type UiFont } from "../../graphics/image";
 import { containsRtl, isRtlParagraph } from "../../graphics/rtl-text";
 import { truncateText, wrapText } from "../../graphics/textwrap";
 import { getDefaultLargeFont, getDefaultSmallFont } from "../../graphics/ui-fonts";
@@ -14,8 +14,8 @@ const BUBBLE_PAD_X = 8;
 const BUBBLE_PAD_Y = 4;
 const BUBBLE_GAP = 6;
 const BUBBLE_RADIUS = 8;
-/** Lines of a message shown in its bubble; the rest is under "Read full message". */
-export const MAX_BUBBLE_LINES = 6;
+/** A scroll inside a message taller than the view moves this share of the view's height. */
+const PAGE_SHARE = 0.75;
 /** Gap under the sender's name, and above the time. */
 const NAME_GAP = 2;
 /** Older messages start loading when the selection is this close to the oldest loaded. */
@@ -87,8 +87,19 @@ type Bubble = {
 export class ChatView {
   /** The selected message, or null for the newest. */
   private selectedId: number | null = null;
-  /** The message at the bottom of the view. */
-  private bottomId: number | null = null;
+  /**
+   * Where the view is: how many pixels its bottom edge sits above the newest message's
+   * bottom (0 = at the end). Messages crossing the view's top or bottom edge are drawn cut.
+   */
+  private viewEnd = 0;
+  /** The newest message when viewEnd was last right: newer ones push the content up. */
+  private endId: number | null = null;
+  /** False when the selection was set from outside (opening on unread) and is not yet in view. */
+  private placed = true;
+  /** The last painted area: scrolling needs the bubbles' sizes. */
+  private lastArea: ChatArea | null = null;
+  /** Laid-out bubbles by message id, while the message, width and the one before stay the same. */
+  private readonly bubbles = new Map<number, { message: TelegramMessage; width: number; previousId: number | null; quote: string; bubble: Bubble }>();
   /** The newest message last painted: a newer incoming one brings the view to the bottom. */
   private newestId: number | null = null;
   /**
@@ -101,7 +112,10 @@ export class ChatView {
 
   reset(): void {
     this.selectedId = null;
-    this.bottomId = null;
+    this.viewEnd = 0;
+    this.endId = null;
+    this.placed = true;
+    this.bubbles.clear();
     this.newestId = null;
     this.unreadAfter = null;
   }
@@ -124,12 +138,14 @@ export class ChatView {
       const first = messages.find((message) => !message.outgoing && message.id > after);
       if (first && (messages[0]!.id <= after || this.client.messagesComplete)) {
         this.selectedId = first === newest ? null : first.id;
+        this.placed = false;
         this.unreadAfter = null;
       } else if (!first) {
         this.unreadAfter = null;
       } else {
         // The first unread is older than what is loaded: hold the oldest so more load.
         this.selectedId = messages[0]!.id;
+        this.placed = false;
       }
     } else if (this.newestId !== null && newest.id !== this.newestId && !newest.outgoing) {
       this.selectedId = null;
@@ -148,13 +164,81 @@ export class ChatView {
     return messages[this.selectedIndex(messages)] ?? null;
   }
 
-  /** Select the next older (-1) or newer (+1) message. */
+  /**
+   * Scroll toward older (-1) or newer (+1): through a message taller than the view a page
+   * at a time, else to the next message, which comes fully into view.
+   */
   move(delta: -1 | 1): void {
     const messages = this.client.messages();
     if (!messages.length) return;
-    const index = Math.max(0, Math.min(messages.length - 1, this.selectedIndex(messages) + delta));
-    this.selectedId = index === messages.length - 1 ? null : messages[index]!.id;
+    const selected = this.selectedIndex(messages);
+    const area = this.lastArea;
+    if (area) {
+      const bottom = this.bottomOf(messages, selected, area.width);
+      const top = bottom + this.bubbleAt(messages, selected, area.width).height;
+      const page = Math.max(1, Math.floor(area.height * PAGE_SHARE));
+      const pin = () => { this.selectedId = messages[selected]!.id; this.endId = messages.at(-1)!.id; };
+      if (delta < 0 && top > this.viewEnd + area.height) {
+        this.viewEnd = Math.min(top - area.height, this.viewEnd + page);
+        pin();
+        return;
+      }
+      if (delta > 0 && bottom < this.viewEnd) {
+        this.viewEnd = Math.max(bottom, this.viewEnd - page);
+        pin();
+        return;
+      }
+    }
+    const index = Math.max(0, Math.min(messages.length - 1, selected + delta));
     if (index < MESSAGE_PRELOAD) void this.client.loadOlderMessages().catch(() => {});
+    if (index === selected) return;
+    this.selectedId = messages[index]!.id;
+    if (area) {
+      this.reveal(messages, index, area, delta < 0);
+      this.endId = messages.at(-1)!.id;
+      // Back at the newest message, fully in view: follow new messages again.
+      if (index === messages.length - 1 && this.viewEnd === 0) this.selectedId = null;
+    }
+    // Not painted yet: the first paint brings the selection into view.
+    this.placed = area !== null;
+  }
+
+  /**
+   * Bring message `index` into view. One that fits is shown whole, moving the view as
+   * little as possible; a taller one shows the end it was reached from (its bottom when
+   * scrolling up to it, its top when scrolling down).
+   */
+  private reveal(messages: readonly TelegramMessage[], index: number, area: ChatArea, fromBelow: boolean): void {
+    const bottom = this.bottomOf(messages, index, area.width);
+    const top = bottom + this.bubbleAt(messages, index, area.width).height;
+    if (top - bottom <= area.height) {
+      if (top > this.viewEnd + area.height) this.viewEnd = top - area.height;
+      if (bottom < this.viewEnd) this.viewEnd = bottom;
+    } else {
+      this.viewEnd = fromBelow ? bottom : top - area.height;
+    }
+    this.viewEnd = Math.max(0, this.viewEnd);
+  }
+
+  /** Pixels from the newest message's bottom up to message `index`'s bottom. */
+  private bottomOf(messages: readonly TelegramMessage[], index: number, width: number): number {
+    let y = 0;
+    for (let i = messages.length - 1; i > index; i--) y += this.bubbleAt(messages, i, width).height + BUBBLE_GAP;
+    return y;
+  }
+
+  private bubbleAt(messages: readonly TelegramMessage[], index: number, width: number): Bubble {
+    const message = messages[index]!;
+    const previous = messages[index - 1] ?? null;
+    const quote = message.replyToId ? quoteText(this.client.messageById(message.replyToId)) : "";
+    const cached = this.bubbles.get(message.id);
+    if (cached && cached.message === message && cached.width === width && cached.previousId === (previous?.id ?? null) && cached.quote === quote) {
+      return cached.bubble;
+    }
+    const bubble = this.bubble(message, width, previous);
+    if (this.bubbles.size > 2 * messages.length + MESSAGE_PRELOAD) this.bubbles.clear();
+    this.bubbles.set(message.id, { message, width, previousId: previous?.id ?? null, quote, bubble });
+    return bubble;
   }
 
   /** Whether the selected message is cut short in its bubble. */
@@ -172,66 +256,65 @@ export class ChatView {
       return;
     }
     this.follow(messages);
+    this.lastArea = area;
     const selected = this.selectedIndex(messages);
     if (selected < MESSAGE_PRELOAD) void this.client.loadOlderMessages().catch(() => {});
-    const bubbles = new Map<number, Bubble>();
-    const bubbleAt = (index: number): Bubble => {
-      let bubble = bubbles.get(index);
-      if (!bubble) {
-        bubble = this.bubble(messages[index]!, area.width, messages[index - 1] ?? null);
-        bubbles.set(index, bubble);
+    const newest = messages.at(-1)!;
+    if (this.selectedId === null) {
+      this.viewEnd = 0;
+    } else {
+      // Newer messages arrived below a view scrolled up: keep it on the same messages.
+      if (this.endId !== null && newest.id !== this.endId) {
+        for (let index = messages.length - 1; index >= 0 && messages[index]!.id > this.endId; index--) {
+          this.viewEnd += this.bubbleAt(messages, index, area.width).height + BUBBLE_GAP;
+        }
       }
-      return bubble;
-    };
-    // Which messages fit above (and including) `bottom`.
-    const fitUpFrom = (bottom: number): number[] => {
-      const shown: number[] = [];
-      let used = 0;
-      for (let index = bottom; index >= 0; index--) {
-        const height = bubbleAt(index).height + (shown.length ? BUBBLE_GAP : 0);
-        if (used + height > area.height && shown.length) break;
-        shown.push(index);
-        used += height;
+      if (!this.placed) {
+        this.reveal(messages, selected, area, false);
+        this.placed = true;
       }
-      return shown;
-    };
-    let bottom = this.selectedId === null ? messages.length - 1 : messages.findIndex((message) => message.id === this.bottomId);
-    if (bottom < 0) bottom = messages.length - 1;
-    if (selected > bottom) bottom = selected;
-    let shown = fitUpFrom(bottom);
-    if (selected < shown[shown.length - 1]!) {
-      // The selection went above the view: it becomes the top message.
-      let used = 0;
-      bottom = selected;
-      for (let index = selected; index < messages.length; index++) {
-        const height = bubbleAt(index).height + (index > selected ? BUBBLE_GAP : 0);
-        if (used + height > area.height && index > selected) break;
-        used += height;
-        bottom = index;
-      }
-      shown = fitUpFrom(bottom);
     }
-    this.bottomId = messages[bottom]!.id;
-    // Room left above the oldest loaded message: load more to fill the view.
-    if (shown[shown.length - 1] === 0 && !this.client.messagesComplete) void this.client.loadOlderMessages().catch(() => {});
+    this.endId = newest.id;
 
-    let y = area.y + area.height;
-    for (const index of shown) {
-      const bubble = bubbleAt(index);
-      y -= bubble.height;
-      this.drawBubble(image, bubble, area, y, focused && index === selected);
-      y -= BUBBLE_GAP;
+    let bottom = 0;
+    let oldestShown = messages.length;
+    for (let index = messages.length - 1; index >= 0; index--) {
+      const bubble = this.bubbleAt(messages, index, area.width);
+      const top = bottom + bubble.height;
+      if (bottom >= this.viewEnd + area.height) break;
+      if (top > this.viewEnd) {
+        const screenTop = area.y + area.height - (top - this.viewEnd);
+        const isSelected = focused && index === selected;
+        if (screenTop >= area.y && screenTop + bubble.height <= area.y + area.height) {
+          this.drawBubble(image, bubble, area, screenTop, isSelected);
+        } else {
+          this.drawCut(image, bubble, area, screenTop, isSelected);
+        }
+        oldestShown = index;
+      }
+      bottom = top + BUBBLE_GAP;
     }
+    // Room left above the oldest loaded message: load more to fill the view.
+    if (oldestShown === 0 && !this.client.messagesComplete) void this.client.loadOlderMessages().catch(() => {});
+  }
+
+  /** A bubble crossing the view's top or bottom edge: drawn whole off-screen, then the part inside copied. */
+  private drawCut(image: GrayImage, bubble: Bubble, area: ChatArea, screenTop: number, selected: boolean): void {
+    const scratch = new GrayImage(area.width, bubble.height, 0);
+    this.drawBubble(scratch, bubble, { x: 0, y: 0, width: area.width, height: bubble.height }, 0, selected);
+    const from = Math.max(0, area.y - screenTop);
+    const to = Math.min(bubble.height, area.y + area.height - screenTop);
+    if (to <= from) return;
+    image.bitBlt(scratch.withDrawsBaked(), area.x, screenTop + from, { sy: from, height: to - from, transparentZero: true });
   }
 
   private bubble(message: TelegramMessage, areaWidth: number, previous: TelegramMessage | null): Bubble {
     const body = getDefaultLargeFont();
     const small = getDefaultSmallFont();
     const inner = Math.floor(areaWidth * BUBBLE_WIDTH_SHARE) - 2 * BUBBLE_PAD_X;
-    const all = (message.text || " ").split("\n").flatMap((part) => wrapText(body, part, inner));
-    const truncated = all.length > MAX_BUBBLE_LINES;
-    const lines = all.slice(0, MAX_BUBBLE_LINES);
-    if (truncated) lines[lines.length - 1] = truncateText(body, `${lines[lines.length - 1]}…`, inner);
+    // The whole message: a long one scrolls a page at a time (see move).
+    const lines = (message.text || " ").split("\n").flatMap((part) => wrapText(body, part, inner));
+    const truncated = false;
     // Names only where there are several people (groups); not on my own messages.
     const chat = this.client.chat(message.chatId);
     const name = !message.outgoing && chat?.kind === "group" ? truncateText(small, message.sender, inner) : "";

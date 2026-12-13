@@ -28,6 +28,9 @@ export type TelegramEnvironment = {
   clearInterval(handle: unknown): void;
   deviceModel: string;
   applicationVersion: string;
+  /** The saved snapshot (see TelegramClient's cache), or null; absent in tests. */
+  readCache?(): string | null;
+  writeCache?(text: string): void;
 };
 
 export type TelegramAuthState =
@@ -81,6 +84,19 @@ export type TelegramMessage = {
 
 /** How often TDLib's queue is drained, and the most responses taken per drain. */
 export const POLL_INTERVAL_MS = 100;
+/** How often the update and redraw counts are logged (to tell what makes Telegram heavy). */
+const STATS_INTERVAL_MS = 60_000;
+
+/** Counts since the last log line: TDLib updates handled, and the hub card's redraws. */
+export const telegramStats = { updates: 0, changes: 0, cardRedraws: 0 };
+/** The snapshot keeps this many chats (most recent first)... */
+const CACHE_CHATS = 100;
+/** ...and the newest messages of this many recently opened chats, this many each. */
+const CACHE_CHATS_WITH_MESSAGES = 30;
+const CACHE_MESSAGES_PER_CHAT = 40;
+/** A change is saved after this long without another (TDLib sends bursts). */
+const CACHE_SAVE_DELAY_MS = 5_000;
+const CACHE_VERSION = 1;
 const MAX_RESPONSES_PER_POLL = 200;
 /**
  * Chats and messages load a page at a time, as the list or chat scrolls
@@ -135,9 +151,89 @@ export class TelegramClient {
   private allChatsLoaded = false;
   private historyLoading = false;
   private historyComplete = false;
+  /** The open chat's newest page has been fetched (until then it may show saved messages). */
+  private historyFresh = false;
+  /** Saved newest messages per chat, most recently opened last (the snapshot's). */
+  private readonly cachedMessages = new Map<number, TelegramMessage[]>();
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly env: TelegramEnvironment) {
     this.authState = env.tdjson ? "needs-keys" : "unsupported";
+    this.restoreCache();
+  }
+
+  /**
+   * The saved snapshot: the chat list and recent chats' newest messages as they last were,
+   * so every screen shows something at once and updates in place when TDLib catches up.
+   */
+  private restoreCache(): void {
+    let text: string | null = null;
+    try {
+      text = this.env.readCache?.() ?? null;
+    } catch {
+      text = null;
+    }
+    if (!text) return;
+    try {
+      const saved = JSON.parse(text);
+      if (saved?.version !== CACHE_VERSION) return;
+      for (const chat of Array.isArray(saved.chats) ? saved.chats : []) {
+        if (typeof chat?.id === "number" && !this.chats.has(chat.id)) this.chats.set(chat.id, chat as TelegramChat);
+      }
+      for (const [id, messages] of Object.entries(saved.messages ?? {})) {
+        if (Array.isArray(messages)) this.cachedMessages.set(Number(id), messages as TelegramMessage[]);
+      }
+    } catch {
+      // A damaged snapshot is just ignored; the next save replaces it.
+    }
+  }
+
+  private scheduleSave(): void {
+    if (!this.env.writeCache || this.saveTimer !== null) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      this.saveCache();
+    }, CACHE_SAVE_DELAY_MS);
+  }
+
+  private saveCache(): void {
+    if (!this.env.writeCache) return;
+    if (this.openChatId !== null && this.openMessages.length) this.rememberMessages(this.openChatId, this.openMessages);
+    const chats = this.chatList().slice(0, CACHE_CHATS);
+    const messages: Record<string, TelegramMessage[]> = {};
+    for (const [id, list] of this.cachedMessages) messages[String(id)] = list;
+    try {
+      this.env.writeCache(JSON.stringify({ version: CACHE_VERSION, chats, messages }));
+    } catch (error) {
+      console.warn("telegram: saving the cache failed", error);
+    }
+  }
+
+  /** Keep a chat's newest messages for next time, as the most recently opened. */
+  private rememberMessages(chatId: number, list: readonly TelegramMessage[]): void {
+    this.cachedMessages.delete(chatId);
+    this.cachedMessages.set(chatId, list.slice(-CACHE_MESSAGES_PER_CHAT));
+    while (this.cachedMessages.size > CACHE_CHATS_WITH_MESSAGES) {
+      this.cachedMessages.delete(this.cachedMessages.keys().next().value!);
+    }
+  }
+
+  /**
+   * Forget the saved snapshot and TDLib's downloaded files (photos, voice notes); chats and
+   * messages load again from Telegram.
+   */
+  clearCache(): void {
+    this.cachedMessages.clear();
+    if (this.saveTimer !== null) clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    try {
+      this.env.writeCache?.("");
+    } catch {
+      // Nothing saved to clear.
+    }
+    if (this.authState === "ready") {
+      this.request({ "@type": "optimizeStorage", size: 0, ttl: 0, count: 0, immunity_delay: 0 }).catch(() => {});
+    }
   }
 
   get state(): TelegramAuthState {
@@ -170,7 +266,13 @@ export class TelegramClient {
       this.setState("starting");
       // The first request starts the client; its updates then drive sign-in.
       this.send({ "@type": "getOption", name: "version" });
-      if (this.timer === null) this.timer = this.env.setInterval(() => this.poll(), POLL_INTERVAL_MS);
+      if (this.timer === null) {
+        this.timer = this.env.setInterval(() => this.poll(), POLL_INTERVAL_MS);
+        this.env.setInterval(() => {
+          console.log(`telegram: per minute: ${telegramStats.updates} updates, ${telegramStats.changes} changes, ${telegramStats.cardRedraws} hub card redraws`);
+          telegramStats.updates = telegramStats.changes = telegramStats.cardRedraws = 0;
+        }, STATS_INTERVAL_MS);
+      }
     } catch (error) {
       this.fail(error);
     }
@@ -296,11 +398,13 @@ export class TelegramClient {
   async openChatById(chatId: number): Promise<void> {
     if (this.openChatId !== null && this.openChatId !== chatId) this.closeOpenChat();
     this.openChatId = chatId;
-    this.openMessages = [];
+    // What it showed last time, at once; the newest page replaces it below.
+    this.openMessages = [...(this.cachedMessages.get(chatId) ?? [])];
     this.quoted.clear();
     this.quoteRequests.clear();
     this.historyComplete = false;
     this.historyLoading = false;
+    this.historyFresh = false;
     this.changed();
     this.send({ "@type": "openChat", chat_id: chatId });
     await this.loadOlderMessages();
@@ -315,7 +419,9 @@ export class TelegramClient {
     this.changed();
     try {
       const byId = new Map<number, TelegramMessage>();
-      let fromId = this.openMessages[0]?.id ?? 0;
+      // The first load after opening fetches the newest page, even over saved messages.
+      const fresh = !this.historyFresh;
+      let fromId = fresh ? 0 : this.openMessages[0]?.id ?? 0;
       for (let attempt = 0; attempt < HISTORY_TRIES && byId.size < MESSAGE_PAGE_SIZE; attempt++) {
         const result = await this.request({
           "@type": "getChatHistory", chat_id: chatId, from_message_id: fromId, offset: 0,
@@ -330,8 +436,23 @@ export class TelegramClient {
         for (const raw of batch) byId.set(raw.id, this.toMessage(raw));
         fromId = batch[batch.length - 1].id;
       }
-      // Keep anything that arrived while the page loaded.
-      for (const message of this.openMessages) byId.set(message.id, message);
+      // Keep anything that arrived while the page loaded; saved messages only where they
+      // still join up with the fresh page and weren't deleted inside its range.
+      const fetched = Array.from(byId.keys());
+      const oldestFetched = fetched.length ? Math.min(...fetched) : Infinity;
+      for (const message of this.openMessages) {
+        if (fresh && message.id >= oldestFetched && !byId.has(message.id)) continue;
+        byId.set(message.id, message);
+      }
+      if (fresh) {
+        this.historyFresh = true;
+        // Saved messages older than the fresh page join up only if the page reached back to
+        // the newest saved one (or there were no newer ones); otherwise there would be a hole.
+        const saved = this.openMessages.filter((message) => message.id < oldestFetched);
+        const newestSaved = this.openMessages.reduce((max, message) => Math.max(max, message.id), 0);
+        const joined = this.historyComplete || fetched.includes(newestSaved) || newestSaved < oldestFetched && fetched.length < MESSAGE_PAGE_SIZE;
+        if (!joined) for (const message of saved) byId.delete(message.id);
+      }
       this.openMessages = Array.from(byId.values()).sort((a, b) => a.id - b.id).slice(-MAX_KEPT_MESSAGES);
     } finally {
       if (this.openChatId === chatId) this.historyLoading = false;
@@ -342,6 +463,7 @@ export class TelegramClient {
   closeOpenChat(): void {
     if (this.openChatId === null) return;
     this.send({ "@type": "closeChat", chat_id: this.openChatId });
+    if (this.openMessages.length) this.rememberMessages(this.openChatId, this.openMessages);
     this.openChatId = null;
     this.openMessages = [];
     this.changed();
@@ -489,6 +611,7 @@ export class TelegramClient {
   }
 
   private handle(message: any): void {
+    telegramStats.updates++;
     const extra = message["@extra"];
     if (typeof extra === "string" && this.pending.has(extra)) {
       const pending = this.pending.get(extra)!;
@@ -718,11 +841,13 @@ export class TelegramClient {
 
   private changed(): void {
     this.listCache.clear();
+    this.scheduleSave();
     if (this.batching) this.batchChanged = true;
     else this.notify();
   }
 
   private notify(): void {
+    telegramStats.changes++;
     for (const listener of this.listeners) {
       try {
         listener();

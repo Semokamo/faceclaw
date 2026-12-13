@@ -68,6 +68,11 @@ let sharedClient: TelegramClient | null = null;
 const SPEECH_HINTS_SETTLE_MS = 10_000;
 
 /** The one Telegram session; it keeps running after the window closes so chats stay current. */
+/** The saved snapshot of chats and recent messages (TelegramClient.clearCache empties it). */
+const TELEGRAM_CACHE_FILE = "telegram-snapshot.json";
+/** The window redraws for Telegram changes at most this often. */
+const WINDOW_REDRAW_MS = 300;
+
 export function telegramClient(): TelegramClient {
   if (sharedClient) return sharedClient;
   const client = new TelegramClient({
@@ -79,6 +84,11 @@ export function telegramClient(): TelegramClient {
     clearInterval: (handle) => clearInterval(handle as ReturnType<typeof setInterval>),
     deviceModel: "Even G2 (Faceclaw)",
     applicationVersion: FACECLAW_VERSION,
+    readCache: () => {
+      const file = knownFolders.documents().getFile(TELEGRAM_CACHE_FILE);
+      return file.readTextSync() || null;
+    },
+    writeCache: (text) => knownFolders.documents().getFile(TELEGRAM_CACHE_FILE).writeTextSync(text),
   });
   // A one-shot entry typed on the phone goes to Telegram, then is cleared.
   const consume = (entry: ConfigSettingString, submit: (value: string) => void): void => {
@@ -318,6 +328,12 @@ class TelegramLayer implements Layer {
     this.chatView.paint(image, { x: area.x, y: top, width: area.width, height: messagesBottom - top }, ctx.stack.isFocused());
   }
 
+  /** Whether the open chat takes messages: not a channel (only its admins post, from Telegram itself). */
+  private canWrite(): boolean {
+    const chatId = this.client.openChat;
+    return chatId === null || this.client.chat(chatId)?.kind !== "channel";
+  }
+
   /** Handwriting for a new message or a reply (voice when there is no band). */
   private write(replyTo: TelegramMessage | null, voice = false): void {
     this.replyTo = replyTo;
@@ -350,14 +366,15 @@ class TelegramLayer implements Layer {
   private openMessageOptions(ctx: LayerContext): void {
     const message = this.chatView.selected();
     if (!message) return;
-    // New message first, then replies; the cursor starts on Reply.
-    const items: MenuItem[] = [
+    // New message first, then replies; the cursor starts on Reply. A channel takes none.
+    const canWrite = this.canWrite();
+    const items: MenuItem[] = canWrite ? [
       { label: "Send voice", onSelect: (menu) => { menu.stack.pop(); this.write(null, true); } },
       { label: "Handwrite", onSelect: (menu) => { menu.stack.pop(); this.write(null); } },
       { label: "Reply", onSelect: (menu) => { menu.stack.pop(); this.write(message); } },
       { label: "Reply by voice", onSelect: (menu) => { menu.stack.pop(); this.write(message, true); } },
-    ];
-    const replyIndex = 2;
+    ] : [];
+    const replyIndex = canWrite ? 2 : 0;
     if (message.photoFileId !== null) {
       const fileId = message.photoFileId;
       items.push({ label: "View photo", onSelect: (menu) => { menu.stack.pop(); menu.stack.push(new PhotoLayer(this.client, fileId)); } });
@@ -369,7 +386,8 @@ class TelegramLayer implements Layer {
     if (this.chatView.selectedIsTruncated(this.chatWidth)) {
       items.push({ label: "Read full message", onSelect: (menu) => { menu.stack.pop(); menu.stack.push(new FullMessageLayer(message)); } });
     }
-    const layer = new MessageOptionsLayer(items, () => this.write(null));
+    if (!items.length) return;
+    const layer = new MessageOptionsLayer(items, () => { if (canWrite) this.write(null); });
     layer.selectItem(replyIndex);
     ctx.stack.push(layer);
   }
@@ -378,8 +396,9 @@ class TelegramLayer implements Layer {
     const state = this.client.state;
     if (event.type === "double-click") {
       if (this.view === "chat" && isIndexDoubleTap(event)) {
-        // In a chat the band's index double tap writes a message; back is the middle tap.
-        this.write(null);
+        // In a chat the band's index double tap writes a message (not in a channel);
+        // back is the middle tap.
+        if (this.canWrite()) this.write(null);
         return;
       }
       if (this.view === "chat") {
@@ -535,6 +554,16 @@ function drawLine(image: GrayImage, font: UiFont, x: number, y: number, width: n
 
 function telegramMenuItems(client: TelegramClient): MenuItem[] {
   const items: MenuItem[] = [textSettingMenuItem(telegramApiIdSetting), textSettingMenuItem(telegramApiHashSetting)];
+  items.push({
+    label: "Clear Telegram cache",
+    onSelect: (ctx) => {
+      ctx.stack.pop();
+      ctx.stack.push(new MenuLayer("Clear saved chats, messages and downloads?", [
+        { label: "Clear", onSelect: (confirm) => { confirm.stack.pop(); client.clearCache(); shell.showAlert("Telegram cache cleared."); } },
+        { label: "Cancel", onSelect: (confirm) => confirm.stack.pop() },
+      ], WINDOW_MENU_LAYOUT));
+    },
+  });
   if (client.state === "ready") {
     items.push({
       label: "Sign out",
@@ -591,11 +620,21 @@ export function createTelegramAppWindow(options: InProcessAppOptions): InProcess
       options.onClosed();
     },
   });
-  // A new message, read state or chat order repaints the window.
-  const offChange = client.onChange(() => app.requestRender());
+  // A new message, read state or chat order repaints the window, at most every
+  // WINDOW_REDRAW_MS: busy groups send many updates a second, and one frame shows them all.
+  let redrawTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastRedrawMs = 0;
+  const offChange = client.onChange(() => {
+    if (redrawTimer !== null) return;
+    const wait = WINDOW_REDRAW_MS - (Date.now() - lastRedrawMs);
+    const redraw = () => { redrawTimer = null; lastRedrawMs = Date.now(); app.requestRender(); };
+    if (wait <= 0) redraw();
+    else redrawTimer = setTimeout(redraw, wait);
+  });
   const offFavorites = onFavoritesChanged(() => app.requestRender());
   const unsubscribe = (): void => {
     offChange();
+    if (redrawTimer !== null) clearTimeout(redrawTimer);
     offFavorites();
   };
   client.start();
