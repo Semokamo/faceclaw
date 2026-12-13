@@ -158,7 +158,7 @@ test('iOS assistant runs the on-device model through the shared tool loop, resum
     callTool: async (name, args) => { calls.push({ name, args }); return { ok: true, content: 'Timer set' }; },
   };
   const mocks = {
-    './bridge-client': { assistantBridge: {} }, './tool-registry': { toolRegistry: registry },
+    './bridge-client': { assistantBridge: {} }, './tool-relevance': { relevantTools: (specs) => specs }, './tool-registry': { toolRegistry: registry },
     '../prompts': { ASSISTANT_SYSTEM_PROMPT_BASE: 'base prompt', buildAssistantSystemPrompt: () => 'cloud prompt', describeAssistantContext: () => 'Context: now' },
   };
   const load = loader({ global: { isIOS: true, isAndroid: false }, FaceclawSystemLanguageModel: native.cls, setTimeout, clearTimeout }, mocks);

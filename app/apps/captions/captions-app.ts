@@ -12,8 +12,7 @@ import {
   createInProcessWindow,
   YieldAtRootLayer,
   type InProcessAppOptions,
-  type InProcessWindow,
-} from "../../ui/shell/in-process-window";
+  type InProcessWindow, LISTENING_APP_BACKGROUND_MS } from "../../ui/shell/in-process-window";
 import { captionLanguageName, captionsProvider, captionsSpokenLanguageSetting, guessCaptionLanguage, liveTranslateTargetSetting, spokenLanguageCode } from "./captions-settings";
 
 export const CAPTIONS_WINDOW_ID = "captions";
@@ -176,6 +175,8 @@ export function createCaptionsAppWindow(options: CaptionsAppOptions): InProcessW
     else options.stopContinuousVoiceCapture();
   });
   const app = createInProcessWindow({
+    // Leaving Captions for good stops the microphone.
+    closeAfterBackgroundMs: LISTENING_APP_BACKGROUND_MS,
     appId: windowId,
     windowId,
     title: options.translate ? "Live Translate" : "Captions",

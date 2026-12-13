@@ -64,18 +64,6 @@ test('brightness controls snap manual levels and restore the manual value after 
   assert.equal(h.brightness(), '2');
 });
 
-test('display-mode picker preserves cancellation and applies the selected mode', async () => {
-  const h = fixture();
-  h.pick('Cancel'); await h.model.onDisplayModeTap();
-  assert.equal(h.mode(), 'small');
-  // Unavailable modes (Full Screen beside a side strip) are not offered.
-  h.pick('Huge'); await h.model.onDisplayModeTap();
-  assert.equal(h.mode(), 'small');
-  h.pick('Large'); await h.model.onDisplayModeTap();
-  assert.equal(h.mode(), 'large');
-  assert.equal(h.model.displayModeLabel, 'Large ▾');
-});
-
 test('Phone input style picks the pad, marks the chosen button and explains it', () => {
   const h = fixture();
   assert.match(h.model.watchStyleClass, /segment-button-selected/);
@@ -103,7 +91,6 @@ test('the page follows changes made on the glasses only while it is on screen', 
   assert.equal(changed.brightnessAuto, true);
   assert.equal(changed.brightnessSliderEnabled, false);
   assert.match(changed.ringStyleClass, /segment-button-selected/);
-  assert.ok('displayModeLabel' in changed);
   h.model.detach();
   assert.equal(h.settingListeners.size, 0); assert.equal(h.batteryListeners.size, 0);
   // Coming back (an app resume, or returning to the page) catches up.
@@ -175,16 +162,18 @@ test('the back arrow pops the settings page', () => {
   assert.deepEqual(h.back, [true]);
 });
 
-test('the settings page binds every row the view model serves and is registered for iOS', () => {
+test('the settings page builds its rows from the view model and is registered for iOS', () => {
   const fs = require('node:fs'), path = require('node:path');
   const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   const xml = read('app/phone-ui/settings-page.xml');
-  // The Apple Watch row is gone: the watch remote isn't offered.
-  assert.equal(xml.includes('watchAppRowVisibility'), false);
-  for (const binding of ['displayModeLabel', 'onDisplayModeTap', 'brightnessAuto', 'onBrightnessAutoChange', 'brightnessPercent',
-    'onBrightnessChange', 'brightnessSliderEnabled', 'watchStyleClass', 'ringStyleClass', 'onWatchStyleTap', 'onRingStyleTap',
-    'phoneInputStyleHint', 'telegramFavoritesLine', 'onTelegramFavoritesTap', 'batteryLine', 'batteryLineVisibility', 'onBackTap']) {
-    assert.ok(xml.includes(`{{ ${binding} }}`), `settings-page.xml binds ${binding}`);
+  for (const hook of ['navigatingTo="navigatingTo"', 'loaded="loaded"', 'unloaded="unloaded"', '{{ onBackTap }}']) {
+    assert.ok(xml.includes(hook), `settings-page.xml has ${hook}`);
+  }
+  // The rows are built in code from the view model, in grouped sections.
+  const pages = read('app/phone-ui/settings-pages.ts');
+  for (const used of ['brightnessAuto', 'onBrightnessAutoChange', 'brightnessPercent', 'onBrightnessChange',
+    'phoneInputStyleHint', 'batteryLine', 'openAiServerPage', 'healthShortcutSection']) {
+    assert.ok(pages.includes(used), `settings-pages.ts uses ${used}`);
   }
   // iOS skips webpack's automatic page discovery, and loads app.ios.css instead of app.css.
   const register = read('app/phone-ui/onboarding-register.ios.ts');

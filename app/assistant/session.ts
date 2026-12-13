@@ -7,7 +7,8 @@ import { assistantBridge } from "./bridge-client";
 import { DirectAssistantBackend } from "./direct-backend";
 import type { LlmMessage, LlmToolDefinition } from "./llm-protocol";
 import type { ResolvedAssistantModel } from "./models";
-import { toolRegistry, type ToolRegistry } from "./tool-registry";
+import { toolRegistry, type ToolRegistry, type ToolSpec } from "./tool-registry";
+import { relevantTools } from "./tool-relevance";
 import type {
   AssistantBridgeConfig,
   AssistantContext,
@@ -203,9 +204,15 @@ export class AssistantSession {
       system: llm.provider === "hermes" ? HERMES_SYSTEM_PROMPT
         : isLocal ? ASSISTANT_SYSTEM_PROMPT_BASE : buildAssistantSystemPrompt(ctx),
       messages: turnMessages,
-      buildTools: () => this.buildToolDefinitions(),
+      // Your own server's model is usually small: it gets only the tools this request is about.
+      buildTools: () => this.buildToolDefinitions(llm.provider === "openai-compatible"
+        ? (specs) => relevantTools(specs, text, ctx.foregroundApp, this.usedTools) : undefined),
       registry: this.registry,
-      resolveToolName: (apiName) => this.toolNameMap.get(apiName) ?? apiName,
+      resolveToolName: (apiName) => {
+        const name = this.toolNameMap.get(apiName) ?? apiName;
+        this.usedTools.add(name);
+        return name;
+      },
       callbacks: {
         ...wrappedCallbacks,
         onTurnDone: (result) => {
@@ -237,9 +244,13 @@ export class AssistantSession {
     this.changed();
   }
 
-  private buildToolDefinitions(): LlmToolDefinition[] {
+  /** Tools called in this conversation: a follow-up keeps them on offer (tool-relevance.ts). */
+  private readonly usedTools = new Set<string>();
+
+  private buildToolDefinitions(filter?: (specs: ToolSpec[]) => ToolSpec[]): LlmToolDefinition[] {
     this.toolNameMap.clear();
-    return this.registry.listTools().map((spec) => {
+    const specs = this.registry.listTools();
+    return (filter ? filter(specs) : specs).map((spec) => {
       const apiName = this.toApiToolName(spec.name);
       this.toolNameMap.set(apiName, spec.name);
       return { name: apiName, description: spec.description, input_schema: spec.inputSchema };

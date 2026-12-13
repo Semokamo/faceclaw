@@ -178,6 +178,12 @@ class AiChatLayer implements Layer {
     const external = assistantBackendSetting.get() === "external";
     const submenu = (ctx: LayerContext, title: string, items: MenuItem[]) => ctx.stack.push(new WindowMenuLayer(title, items, true));
     return [
+      // The same as a tap in the chat: listen, then the next tap sends.
+      { label: "Talk", disabled: () => busy(), onSelect: (ctx) => {
+        ctx.stack.clearToBase();
+        if (!shell.isAssistantAvailable()) { shell.showAlert(shell.assistantSetupHint()); return; }
+        setTimeout(() => { void this.draft.start(); }, 0);
+      } },
       { label: "Handwrite", disabled: () => busy(), onSelect: (ctx) => {
         ctx.stack.clearToBase();
         // Once the menu's gesture has finished routing; the text arrives as receiveTextInput.

@@ -16,6 +16,25 @@ export function photoFileId(content: any): number | null {
   return pick ? pick.photo.id : null;
 }
 
+/** Width of the photo size shown inside a message's bubble (a small download). */
+const PREVIEW_TARGET_WIDTH = 320;
+
+/** A small size of a photo message's picture, for its bubble: file and size, or null. */
+export function photoPreview(content: any): { fileId: number; width: number; height: number } | null {
+  if (content?.["@type"] !== "messagePhoto") return null;
+  const sizes: any[] = Array.isArray(content?.photo?.sizes) ? content.photo.sizes : [];
+  const usable = sizes
+    .filter((size) => typeof size?.photo?.id === "number" && Number(size.width) > 0 && Number(size.height) > 0)
+    .sort((a, b) => Number(a.width) - Number(b.width));
+  const pick = usable.find((size) => Number(size.width) >= PREVIEW_TARGET_WIDTH) ?? usable[usable.length - 1];
+  return pick ? { fileId: pick.photo.id, width: Number(pick.width), height: Number(pick.height) } : null;
+}
+
+/** A photo message's caption ("" for none). */
+export function photoCaption(content: any): string {
+  return String(content?.caption?.text ?? "").trim();
+}
+
 /** The audio file of a voice message, or null. */
 export function voiceFileId(content: any): number | null {
   if (content?.["@type"] !== "messageVoiceNote") return null;

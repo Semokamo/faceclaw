@@ -10,6 +10,11 @@ export const GOAL_LEVEL = 11;
 const LEVEL_TWO_CHANCE = 0.1;
 const START_TILES = 2;
 
+/** The number a tile shows: 2 for level 1, doubling with each level (2048 at the goal). */
+export function tileValue(level: number): number {
+  return 2 ** level;
+}
+
 export type Direction = "up" | "down" | "left" | "right";
 /** Cells row by row; 0 is empty, else the tile's level. */
 export type Cells = number[];
@@ -87,7 +92,7 @@ function lineIndexes(direction: Direction, line: number): number[] {
 
 /**
  * Pack a line toward its start, fusing each pair of equal neighbours once. A fused tile
- * scores its new level squared, so higher fusions count for much more.
+ * scores the number it shows (tileValue).
  */
 export function fuseLine(line: readonly number[]): { after: number[]; gained: number } {
   const tiles = line.filter((level) => level !== 0);
@@ -97,7 +102,7 @@ export function fuseLine(line: readonly number[]): { after: number[]; gained: nu
     if (i + 1 < tiles.length && tiles[i] === tiles[i + 1]) {
       const level = tiles[i]! + 1;
       after.push(level);
-      gained += level * level;
+      gained += tileValue(level);
       i++;
     } else after.push(tiles[i]!);
   }

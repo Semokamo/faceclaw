@@ -14,6 +14,15 @@ const BUBBLE_PAD_X = 8;
 const BUBBLE_PAD_Y = 4;
 const BUBBLE_GAP = 6;
 const BUBBLE_RADIUS = 8;
+/** A photo in a bubble is at most this tall (and as wide as the bubble's text). */
+const PHOTO_MAX_HEIGHT = 110;
+const PHOTO_GAP = 4;
+const PHOTO_PLACEHOLDER = 60;
+const PHOTO_LABEL = "Photo";
+
+/** A message's picture for its bubble at that size: the image once loaded, else null (it starts loading). */
+export type PhotoLoader = (fileId: number, width: number, height: number) => GrayImage | null;
+
 /** Opening on the first unread loads at most this many messages back to find it. */
 const UNREAD_JUMP_LIMIT = 45;
 /** A scroll inside a message taller than the view moves this share of the view's height. */
@@ -77,6 +86,8 @@ type Bubble = {
   timeInline: boolean;
   /** The day label above this bubble ("" when it is the same day as the one before). */
   day: string;
+  /** Room for the message's photo, above its caption; null without one. */
+  photo: { width: number; height: number } | null;
   width: number;
   height: number;
 };
@@ -110,7 +121,7 @@ export class ChatView {
    */
   private unreadAfter: number | null = null;
 
-  constructor(private readonly client: TelegramClient) {}
+  constructor(private readonly client: TelegramClient, private readonly loadPhoto: PhotoLoader = () => null) {}
 
   reset(): void {
     this.selectedId = null;
@@ -320,8 +331,11 @@ export class ChatView {
     const body = getDefaultLargeFont();
     const small = getDefaultSmallFont();
     const inner = Math.floor(areaWidth * BUBBLE_WIDTH_SHARE) - 2 * BUBBLE_PAD_X;
-    // The whole message: a long one scrolls a page at a time (see move).
-    const lines = (message.text || " ").split("\n").flatMap((part) => wrapText(body, part, inner));
+    // The whole message: a long one scrolls a page at a time (see move). A photo shows as
+    // itself, with its caption (if any) under it.
+    const text = message.photo ? message.caption : message.text || " ";
+    const lines = text ? text.split("\n").flatMap((part) => wrapText(body, part, inner)) : [];
+    const photo = message.photo ? photoBox(message.photo, inner) : null;
     const truncated = false;
     // Names only where there are several people (groups); not on my own messages.
     const chat = this.client.chat(message.chatId);
@@ -337,9 +351,10 @@ export class ChatView {
     // Arabic line is right-aligned, where the time would be drawn over it.
     const lastLine = lines[lines.length - 1] ?? "";
     const rightToLeft = containsRtl(lastLine) && isRtlParagraph(lastLine);
-    const timeInline = !reactions.length && !rightToLeft && lastWidth + META_GAP + metaWidth <= inner;
+    const timeInline = lines.length > 0 && !reactions.length && !rightToLeft && lastWidth + META_GAP + metaWidth <= inner;
     const metaRow = reactions.length ? reactionsWidth + metaWidth : timeInline ? 0 : metaWidth;
     const contentWidth = Math.max(
+      photo?.width ?? 0,
       ...lines.map((line) => body.measureText(line)),
       timeInline ? lastWidth + META_GAP + metaWidth : 0,
       name ? small.measureText(name) : 0,
@@ -351,9 +366,10 @@ export class ChatView {
       + (day ? small.lineHeight + 2 * DAY_PAD_Y + 2 * DAY_GAP : 0)
       + (name ? small.lineHeight + NAME_GAP : 0)
       + (quote ? small.lineHeight + NAME_GAP : 0)
+      + (photo ? photo.height + (lines.length ? PHOTO_GAP : 0) : 0)
       + lines.length * lineStep(body)
       + (timeInline || (!time && !reactions.length) ? 0 : small.lineHeight + 2 * NAME_GAP);
-    return { message, name, quote, lines, truncated, time, ticks, reactions, timeInline, day, width: Math.ceil(contentWidth) + 2 * BUBBLE_PAD_X, height };
+    return { message, name, quote, lines, truncated, time, ticks, reactions, timeInline, day, photo, width: Math.ceil(contentWidth) + 2 * BUBBLE_PAD_X, height };
   }
 
   private drawBubble(image: GrayImage, bubble: Bubble, area: ChatArea, top: number, selected: boolean): void {
@@ -386,6 +402,17 @@ export class ChatView {
       image.fillRect(innerX, y, QUOTE_BAR_WIDTH, small.lineHeight, QUOTE_VALUE);
       image.drawText(small, innerX + QUOTE_BAR_WIDTH + QUOTE_GAP, y, bubble.quote, QUOTE_VALUE);
       y += small.lineHeight + NAME_GAP;
+    }
+    const photo = bubble.message.photo;
+    if (bubble.photo && photo) {
+      const picture = this.loadPhoto(photo.fileId, bubble.photo.width, bubble.photo.height);
+      if (picture) {
+        image.drawImage(picture, innerX + Math.floor((bubble.photo.width - picture.width) / 2), y + Math.floor((bubble.photo.height - picture.height) / 2));
+      } else {
+        image.drawRoundedRect(innerX, y, bubble.photo.width, bubble.photo.height, THEIR_BORDER, BUBBLE_RADIUS);
+        image.drawText(small, innerX + Math.floor((bubble.photo.width - small.measureText(PHOTO_LABEL)) / 2), y + Math.floor((bubble.photo.height - small.lineHeight) / 2), PHOTO_LABEL, QUOTE_VALUE);
+      }
+      y += bubble.photo.height + (bubble.lines.length ? PHOTO_GAP : 0);
     }
     for (const line of bubble.lines) {
       drawAligned(image, body, innerX, y, innerWidth, line, TEXT_VALUE);
@@ -452,4 +479,11 @@ function quoteText(message: TelegramMessage | null): string {
   if (!message) return "…";
   const text = message.text.replace(/\s+/g, " ");
   return message.outgoing ? text : message.sender ? `${message.sender}: ${text}` : text;
+}
+
+/** The box a photo takes in a bubble: its shape, fitted to the text width and PHOTO_MAX_HEIGHT. */
+function photoBox(photo: { width: number; height: number }, maxWidth: number): { width: number; height: number } {
+  if (photo.width <= 0 || photo.height <= 0) return { width: Math.min(maxWidth, PHOTO_PLACEHOLDER), height: PHOTO_PLACEHOLDER };
+  const scale = Math.min(maxWidth / photo.width, PHOTO_MAX_HEIGHT / photo.height);
+  return { width: Math.max(1, Math.floor(photo.width * scale)), height: Math.max(1, Math.floor(photo.height * scale)) };
 }

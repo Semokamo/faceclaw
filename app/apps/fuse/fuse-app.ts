@@ -4,7 +4,7 @@ import { getDefaultLargeFont, getDefaultSmallFont } from "../../graphics/ui-font
 import { type InputEvent } from "../../ui/gestures";
 import { type Layer, type LayerContext } from "../../ui/layers";
 import { createInProcessWindow, YieldAtRootLayer, type InProcessAppOptions, type InProcessWindow } from "../../ui/shell/in-process-window";
-import { BOARD_SIZE, FuseBoard, GOAL_LEVEL, type Direction } from "./fuse-board";
+import { BOARD_SIZE, FuseBoard, GOAL_LEVEL, tileValue, type Direction } from "./fuse-board";
 
 export const FUSE_WINDOW_ID = "fuse";
 export const FUSE_SURFACE_ID = `window:${FUSE_WINDOW_ID}`;
@@ -13,6 +13,8 @@ const BEST_KEY = "fuse.best";
 const CELL_GAP = 6;
 const CELL_RADIUS = 5;
 const SIDE_GAP = 16;
+/** Space kept between a tile's number and its edges. */
+const LABEL_INSET = 4;
 const EMPTY_OUTLINE = 45;
 /** Tile fill rises with level from the first to the goal, so higher tiles stand out. */
 const TILE_FILL_MIN = 30;
@@ -24,16 +26,13 @@ const VALUE_VALUE = 230;
 const MESSAGE_VALUE = 240;
 
 /**
- * Fuse, in the Games folder. A swipe (band thumb or watch) slides the tiles; with only
- * a ring, scrolling slides up and down and a tap slides left. When the board is stuck
- * a tap starts again.
+ * Fuse, in the Games folder. The four swipes (band thumb or watch) slide the tiles; New
+ * game is in the app's menu.
  */
 class FuseLayer implements Layer {
   readonly acceptsDirectional = true;
   private readonly board = new FuseBoard();
   private best = Number(getStringSetting(BEST_KEY, "0")) || 0;
-  /** A ring tap slides left, the next one right, so both are reachable. */
-  private tapRight = false;
 
   paint(ctx: LayerContext): GrayImage {
     const { width, height, padding } = ctx.stack.getBaseSize();
@@ -57,8 +56,10 @@ class FuseLayer implements Layer {
         const share = Math.min(1, (level - 1) / (GOAL_LEVEL - 1));
         image.fillRoundedRect(x, y, cell, cell, Math.round(TILE_FILL_MIN + share * (TILE_FILL_MAX - TILE_FILL_MIN)), CELL_RADIUS);
         if (level >= GOAL_LEVEL) image.drawRoundedRect(x, y, cell, cell, TILE_OUTLINE, CELL_RADIUS);
-        const label = String(level);
-        image.drawText(large, x + Math.floor((cell - large.measureText(label)) / 2), y + Math.floor((cell - large.lineHeight) / 2), label, TILE_TEXT);
+        const label = String(tileValue(level));
+        // Four digits may not fit the large face: the small one then.
+        const font = large.measureText(label) <= cell - 2 * LABEL_INSET ? large : small;
+        image.drawText(font, x + Math.floor((cell - font.measureText(label)) / 2), y + Math.floor((cell - font.lineHeight) / 2), label, TILE_TEXT);
       }
     }
     // The side panel: score, best, and the game's state.
@@ -72,21 +73,18 @@ class FuseLayer implements Layer {
     };
     stat("Score", String(this.board.score));
     stat("Best", String(Math.max(this.best, this.board.score)));
-    stat("Highest", `${this.board.highest()} / ${GOAL_LEVEL}`);
-    const message = this.board.isOver() ? "Stuck. Tap: new game" : this.board.won ? `Level ${GOAL_LEVEL} reached!` : "";
+    stat("Highest", String(tileValue(this.board.highest())));
+    const message = this.board.isOver() ? "No moves left. Menu: New game" : this.board.won ? `${tileValue(GOAL_LEVEL)} reached!` : "";
     if (message) image.drawText(small, sideX, y, message, MESSAGE_VALUE);
     return image;
   }
 
+  newGame(): void {
+    this.board.reset();
+  }
+
   handleInput(event: InputEvent): void {
-    if (this.board.isOver()) {
-      if (event.type === "click") this.board.reset();
-      return;
-    }
-    const direction = directionOf(event, () => {
-      this.tapRight = !this.tapRight;
-      return this.tapRight ? "left" : "right";
-    });
+    const direction = directionOf(event);
     if (!direction || !this.board.slide(direction)) return;
     if (this.board.score > this.best) {
       this.best = this.board.score;
@@ -95,19 +93,19 @@ class FuseLayer implements Layer {
   }
 }
 
-function directionOf(event: InputEvent, tap: () => Direction): Direction | null {
+function directionOf(event: InputEvent): Direction | null {
   switch (event.type) {
-    case "swipe-up": case "scroll-up": return "up";
-    case "swipe-down": case "scroll-down": return "down";
+    case "swipe-up": return "up";
+    case "swipe-down": return "down";
     case "swipe-left": return "left";
     case "swipe-right": return "right";
-    case "click": return tap();
     default: return null;
   }
 }
 
 export function createFuseAppWindow(options: InProcessAppOptions): InProcessWindow {
-  return createInProcessWindow({
+  const layer = new FuseLayer();
+  const app: InProcessWindow = createInProcessWindow({
     appId: "fuse",
     windowId: FUSE_WINDOW_ID,
     title: "Fuse",
@@ -115,10 +113,19 @@ export function createFuseAppWindow(options: InProcessAppOptions): InProcessWind
     icon: "layout-grid",
     closeable: true,
     actions: options.actions,
-    baseLayer: new YieldAtRootLayer(new FuseLayer()),
+    menuItems: () => [{
+      label: "New game",
+      onSelect: (ctx) => {
+        ctx.stack.pop();
+        layer.newGame();
+        app.requestRender();
+      },
+    }],
+    baseLayer: new YieldAtRootLayer(layer),
     submitFrame: options.submitFrame,
     setSurfaceVisible: options.setSurfaceVisible,
     removeSurface: options.removeSurface,
     onClosed: options.onClosed,
   });
+  return app;
 }

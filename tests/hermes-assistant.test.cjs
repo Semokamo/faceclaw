@@ -92,7 +92,7 @@ test('a restored conversation keeps its Hermes session, and Hermes turns get a l
       return request;
     } },
     '../native/local-llm': { streamLocalModel: () => assert.fail('no local model') },
-    './bridge-client': { assistantBridge: {} }, './tool-registry': { toolRegistry: {} },
+    './bridge-client': { assistantBridge: {} }, './tool-relevance': { relevantTools: (specs) => specs }, './tool-registry': { toolRegistry: {} },
     '../prompts': { ASSISTANT_SYSTEM_PROMPT_BASE: '', buildAssistantSystemPrompt: () => '', describeAssistantContext: () => '' },
   });
   const { AssistantSession } = load('app/assistant/session.ts');

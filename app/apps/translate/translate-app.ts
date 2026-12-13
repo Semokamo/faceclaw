@@ -17,8 +17,7 @@ import {
   createInProcessWindow,
   YieldAtRootLayer,
   type InProcessAppOptions,
-  type InProcessWindow,
-} from "../../ui/shell/in-process-window";
+  type InProcessWindow, LISTENING_APP_BACKGROUND_MS } from "../../ui/shell/in-process-window";
 import { shell } from "../../ui/shell/shell";
 
 export const TRANSLATE_WINDOW_ID = "translate";
@@ -72,6 +71,8 @@ export function createTranslateAppWindow(options: TranslateAppOptions): InProces
   const app = createInProcessWindow({
     appId: "translate",
     windowId: TRANSLATE_WINDOW_ID,
+    // Leaving Translate for good stops the microphone.
+    closeAfterBackgroundMs: LISTENING_APP_BACKGROUND_MS,
     title: "Translate",
     iconLetter: "Tl",
     icon: "languages",

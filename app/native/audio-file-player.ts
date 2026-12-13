@@ -6,6 +6,10 @@ export function headphonesConnected(): boolean {
   return false;
 }
 
+export function lastPlaybackError(): string {
+  return "not supported on this phone";
+}
+
 export function playAudioFile(_path: string, _onEnded: () => void): AudioPlayback | null {
   return null;
 }

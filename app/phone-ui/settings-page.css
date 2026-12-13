@@ -97,3 +97,75 @@
   background-color: #e2e2e2;
   color: #222222;
 }
+
+/* ---- Grouped settings lists (settings-list.ts), in the style of iOS Settings ---- */
+.settings-page {
+  background-color: #f2f2f7;
+}
+.settings-list {
+  padding: 8 16 32 16;
+}
+.settings-section-header {
+  font-size: 13;
+  color: #6d6d72;
+  margin: 22 16 6 16;
+}
+.settings-section-footer {
+  font-size: 13;
+  color: #6d6d72;
+  margin: 6 16 0 16;
+}
+.settings-group {
+  background-color: #ffffff;
+  border-radius: 10;
+}
+.settings-row {
+  padding: 11 16;
+  min-height: 44;
+}
+.settings-separator {
+  height: 1;
+  margin-left: 16;
+  background-color: #e5e5ea;
+}
+.settings-row-label {
+  font-size: 17;
+  color: #000000;
+}
+.settings-row-action {
+  color: #007aff;
+}
+.settings-row-destructive {
+  color: #ff3b30;
+}
+.settings-row-value {
+  font-size: 17;
+  color: #8e8e93;
+  margin-left: 8;
+  text-align: right;
+}
+.settings-row-info {
+  font-size: 15;
+}
+.settings-row-chevron {
+  font-size: 22;
+  color: #c7c7cc;
+  margin-left: 8;
+}
+.settings-row-check {
+  font-size: 17;
+  color: #007aff;
+  margin-left: 8;
+}
+.settings-list .settings-switch {
+  margin: 0;
+}
+.settings-list .settings-slider {
+  margin: 0;
+}
+.settings-list .settings-text-field {
+  font-size: 17;
+  border-width: 0;
+  padding: 0;
+  margin: 0;
+}

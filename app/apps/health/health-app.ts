@@ -19,6 +19,7 @@
  */
 
 import { onAppleStepsChanged, withAppleSteps } from "../../health/apple-steps";
+import { importShortcutHealth } from "../../health/health-shortcut-files";
 import { getDefaultLargeFont, getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { GrayImage } from "../../graphics/image";
 import { type InputEvent } from "../../ui/gestures";
@@ -81,6 +82,10 @@ class HealthLayer implements Layer {
       // On iPhone, Apple Health is the source: never sample data, and a sync on each open.
       purgeFixtureData();
       void syncAppleHealth().then((stored) => {
+        if (stored) this.reload();
+      });
+      // And whatever an iOS Shortcut saved into Faceclaw's folder (health-shortcut-files.ts).
+      void importShortcutHealth().then((stored) => {
         if (stored) this.reload();
       });
     } else {

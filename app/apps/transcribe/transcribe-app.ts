@@ -10,8 +10,7 @@ import {
   createInProcessWindow,
   YieldAtRootLayer,
   type InProcessAppOptions,
-  type InProcessWindow,
-} from "../../ui/shell/in-process-window";
+  type InProcessWindow, LISTENING_APP_BACKGROUND_MS } from "../../ui/shell/in-process-window";
 import { shell } from "../../ui/shell/shell";
 
 export const TRANSCRIBE_WINDOW_ID = "transcribe";
@@ -67,6 +66,8 @@ export function createTranscribeAppWindow(options: TranscribeAppOptions): InProc
   const startCapture = () =>
     options.startContinuousVoiceCapture({ recordAs: `transcribe-${stamp}`, mics: transcribeMicCount() });
   const app = createInProcessWindow({
+    // Leaving Transcribe for good stops the microphone (and the recording).
+    closeAfterBackgroundMs: LISTENING_APP_BACKGROUND_MS,
     appId: "transcribe",
     windowId: TRANSCRIBE_WINDOW_ID,
     title: "Transcribe",

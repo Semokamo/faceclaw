@@ -18,7 +18,7 @@ test('a line packs toward its start and fuses each equal pair once', () => {
   assert.equal(fuseLine([1, 1, 1, 1]).after.join(), '2,2,0,0');
   assert.equal(fuseLine([0, 2, 0, 2]).after.join(), '3,0,0,0');
   assert.equal(fuseLine([2, 1, 1, 0]).after.join(), '2,2,0,0');
-  assert.equal(fuseLine([1, 1, 1, 1]).gained, 8);
+  assert.equal(fuseLine([1, 1, 1, 1]).gained, 8); // two 4s
 });
 
 test('a slide that moves nothing adds no tile; a stuck board is over', () => {

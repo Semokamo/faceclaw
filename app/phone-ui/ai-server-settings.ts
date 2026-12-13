@@ -1,5 +1,7 @@
-import { Dialogs, isIOS, Utils } from '@nativescript/core';
+import { Frame } from '@nativescript/core';
+import { openChoicePage, openSettingsPage, openTextPage, type SettingsSection } from './settings-list';
 import {
+  onAnySettingChanged,
   assistantModelSetting,
   assistantOpenAiCompatibleKeySetting,
   assistantOpenAiCompatibleModelSetting,
@@ -29,50 +31,6 @@ const TRANSCRIPTION_DEFAULT = 'onboard';
 const MODELS_TIMEOUT_MS = 8_000;
 const TYPE_MODEL = 'Type a model id…';
 const NO_MODEL = '(server default)';
-/** iOS's alert dismissal animation, which must finish before the next dialog shows. */
-const DIALOG_DISMISS_MS = 450;
-/** How often, and at most how long, to keep waiting while an alert is still on screen. */
-const DIALOG_SETTLE_POLL_MS = 50;
-const DIALOG_SETTLE_MAX_MS = 1_500;
-
-/** The alert on top of the app's window, if one is still presented. */
-function presentedAlert(): unknown {
-  const window = Utils.getWindow?.() as any;
-  let controller = window?.rootViewController;
-  while (controller?.presentedViewController) controller = controller.presentedViewController;
-  const alertClass = (globalThis as any).UIAlertController;
-  return alertClass && controller?.isKindOfClass?.(alertClass) ? controller : null;
-}
-
-/**
- * iOS refuses to show a dialog while the previous one is still animating away (the
- * new one silently never appears and its promise never settles), so every dialog
- * here first waits out the dismissal, then until no alert is presented any more.
- */
-async function dialogSettled(): Promise<void> {
-  if (!isIOS) return;
-  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-  await sleep(DIALOG_DISMISS_MS);
-  const deadline = Date.now() + DIALOG_SETTLE_MAX_MS;
-  while (presentedAlert() && Date.now() < deadline) await sleep(DIALOG_SETTLE_POLL_MS);
-}
-
-/** Dialogs, each shown only once the previous one has gone (see dialogSettled). */
-const dialogs = {
-  async action(options: Parameters<typeof Dialogs.action>[0]): Promise<string> {
-    await dialogSettled();
-    return Dialogs.action(options);
-  },
-  async prompt(options: Parameters<typeof Dialogs.prompt>[0]): ReturnType<typeof Dialogs.prompt> {
-    await dialogSettled();
-    return Dialogs.prompt(options);
-  },
-  async alert(options: Parameters<typeof Dialogs.alert>[0]): Promise<void> {
-    await dialogSettled();
-    return Dialogs.alert(options);
-  },
-};
-
 /** The main server's API root (the assistant's; transcription shares it unless it has its own). */
 function serverUrl(): string {
   return assistantOpenAiCompatibleUrlSetting.get().trim() || whisperServerUrlSetting.get().trim();
@@ -146,116 +104,133 @@ async function listModels(url: string, key: string): Promise<string[]> {
   }
 }
 
-/** Pick a model from the server's list, or type one; null when cancelled. */
-async function pickModel(title: string, current: string, allowDefault: boolean, url: string, key: string): Promise<string | null> {
-  const models = await listModels(url, key);
-  const actions = [...models, ...(allowDefault ? [NO_MODEL] : []), TYPE_MODEL];
-  const message = models.length
-    ? `Now: ${current || NO_MODEL}`
-    : `${listError || "The server listed no models."} Now: ${current || NO_MODEL}`;
-  const picked = await dialogs.action({ title, message, cancelButtonText: 'Back', actions });
-  if (picked === NO_MODEL) return '';
-  if (picked === TYPE_MODEL) {
-    const answer = await dialogs.prompt({ title, okButtonText: 'Save', cancelButtonText: 'Cancel', defaultText: current });
-    return answer.result ? answer.text.trim() : null;
-  }
-  return models.includes(picked) ? picked : null;
+/** Pick a model from the server's list (a checkmark page), or type one. */
+function openModelPage(options: { title: string; current: () => string; allowDefault: boolean; url: string; key: string; set: (model: string) => void }): void {
+  openChoicePage<string>({
+    title: options.title,
+    current: options.current,
+    load: async () => {
+      const models = await listModels(options.url, options.key);
+      const choices = models.map((model) => ({ value: model, label: model }));
+      // The current model stays choosable even when the server doesn't list it.
+      const current = options.current();
+      if (current && !models.includes(current)) choices.unshift({ value: current, label: current });
+      if (options.allowDefault) choices.push({ value: "", label: NO_MODEL });
+      return { options: choices, error: models.length ? "" : listError || "The server listed no models." };
+    },
+    choose: options.set,
+    more: [{
+      kind: "nav",
+      label: TYPE_MODEL,
+      open: () => openTextPage({
+        title: options.title,
+        value: options.current(),
+        hint: "Model id",
+        save: (text) => {
+          options.set(text.trim());
+          // Back past the model list too, to the server page.
+          setTimeout(() => Frame.topmost()?.goBack(), 0);
+        },
+      }),
+    }],
+  });
 }
 
-/** The editor: a list of the server's settings; each row edits or switches one. */
-export async function editAiServer(): Promise<void> {
-  for (;;) {
-    const url = serverUrl();
-    const rows = {
-      address: `Address: ${url || '(not set)'}`,
-      key: `Key: ${serverKey() ? 'set' : '(none)'}`,
-      speechAddress: `Transcription address: ${separateTranscriptionUrl() || 'same server'}`,
-      chat: `Assistant model: ${assistantOpenAiCompatibleModelSetting.get() || '(not set)'}`,
-      speech: `Transcription model: ${whisperServerModelSetting.get() || NO_MODEL}`,
-      languages: `Speech languages: ${whisperServerLanguageSetting.get() || 'any'}`,
-      useChat: `Use for the assistant: ${usedForAssistant() ? 'On' : 'Off'}`,
-      useSpeech: `Use for transcription and Captions: ${usedForTranscription() ? 'On' : 'Off'}`,
-      search: `Server web search: ${veniceWebSearchSetting.get() ? 'On' : 'Off'}`,
-    };
-    const actions = url ? Object.values(rows) : [rows.address, rows.key];
-    const picked = await dialogs.action({
-      title: 'AI server',
-      message: 'An OpenAI-compatible server (a local LLM...). Pick a row to change it.',
-      cancelButtonText: 'Done',
-      actions,
-    });
-    if (picked === rows.address) {
-      const answer = await dialogs.prompt({
-        title: 'Server address',
-        message: 'Its API root, e.g. http://192.168.1.20:1234/v1',
-        okButtonText: 'Save',
-        cancelButtonText: 'Cancel',
-        defaultText: url,
+/** Save an address typed on its page; an error when it isn't http(s). */
+function saveAddress(text: string, set: (url: string) => void): string | null {
+  const normalized = normalizeServerUrl(text);
+  if (text.trim() && !normalized) return "Enter an http:// or https:// address.";
+  set(normalized);
+  return null;
+}
+
+/** The AI server page: its address and key, each use's model, and what it is used for. */
+export function openAiServerPage(): void {
+  openSettingsPage({
+    title: "AI server",
+    watch: (refresh) => onAnySettingChanged(refresh),
+    sections: () => {
+      const url = serverUrl();
+      const sections: SettingsSection[] = [{
+        header: "Server",
+        footer: "An OpenAI-compatible server (LM Studio, Ollama, vLLM, a local Whisper…).",
+        rows: [
+          {
+            kind: "nav", label: "Address", value: url.replace(/^https?:\/\//, "") || "Not set",
+            open: () => openTextPage({
+              title: "Server address", value: url, hint: "http://192.168.1.20:1234/v1", keyboard: "url",
+              footer: "Its API root, e.g. http://192.168.1.20:1234/v1",
+              save: (text) => saveAddress(text, (normalized) => {
+                const ownTranscription = separateTranscriptionUrl();
+                assistantOpenAiCompatibleUrlSetting.set(normalized);
+                if (!ownTranscription) whisperServerUrlSetting.set(normalized);
+              }),
+            }),
+          },
+          {
+            kind: "nav", label: "Key", value: serverKey() ? "Set" : "None",
+            open: () => openTextPage({
+              title: "Server key", value: serverKey(), secure: true, footer: "Leave empty if the server needs none.",
+              save: (text) => {
+                assistantOpenAiCompatibleKeySetting.set(text.trim());
+                if (!separateTranscriptionUrl()) whisperServerApiKeySetting.set(text.trim());
+              },
+            }),
+          },
+        ],
+      }];
+      if (!url) return sections;
+      sections.push({
+        header: "Assistant",
+        rows: [
+          { kind: "switch", label: "Use for the assistant", on: usedForAssistant(), set: (on) => assistantModelSetting.set(on ? ASSISTANT_MODEL : ASSISTANT_DEFAULT) },
+          {
+            kind: "nav", label: "Model", value: assistantOpenAiCompatibleModelSetting.get() || "Not set",
+            open: () => openModelPage({
+              title: "Assistant model", current: () => assistantOpenAiCompatibleModelSetting.get(), allowDefault: false, url, key: serverKey(),
+              set: (model) => assistantOpenAiCompatibleModelSetting.set(model),
+            }),
+          },
+          { kind: "switch", label: "Server web search", on: veniceWebSearchSetting.get(), set: (on) => veniceWebSearchSetting.set(on) },
+        ],
+      }, {
+        header: "Transcription",
+        footer: "Voice input, Captions, Transcribe and Translate. Languages: codes the server may hear, e.g. en,fa (empty: any).",
+        rows: [
+          { kind: "switch", label: "Use for transcription", on: usedForTranscription(), set: (on) => voiceProviderSetting.set(on ? TRANSCRIPTION_PROVIDER : TRANSCRIPTION_DEFAULT) },
+          {
+            kind: "nav", label: "Model", value: whisperServerModelSetting.get() || NO_MODEL,
+            open: () => openModelPage({
+              title: "Transcription model", current: () => whisperServerModelSetting.get(), allowDefault: true,
+              url: whisperServerUrlSetting.get().trim() || url,
+              key: separateTranscriptionUrl() ? whisperServerApiKeySetting.get().trim() : serverKey(),
+              set: (model) => whisperServerModelSetting.set(model),
+            }),
+          },
+          {
+            kind: "nav", label: "Languages", value: whisperServerLanguageSetting.get() || "Any",
+            open: () => openTextPage({
+              title: "Speech languages", value: whisperServerLanguageSetting.get(), hint: "en,fa",
+              footer: "Language codes the speech server may hear, e.g. en,fa. Empty: any language.",
+              save: (text) => {
+                const error = whisperServerLanguageSetting.validationError(text);
+                if (error) return error;
+                whisperServerLanguageSetting.set(text.trim().toLowerCase().replace(/\s+/g, ""));
+                return null;
+              },
+            }),
+          },
+          {
+            kind: "nav", label: "Separate address", value: separateTranscriptionUrl().replace(/^https?:\/\//, "") || "Same server",
+            open: () => openTextPage({
+              title: "Transcription address", value: separateTranscriptionUrl(), hint: "http://192.168.1.20:8000/v1", keyboard: "url",
+              footer: "A separate speech server (e.g. faster-whisper on another port). Leave empty to use the main server.",
+              save: (text) => saveAddress(text, (normalized) => whisperServerUrlSetting.set(normalized || url)),
+            }),
+          },
+        ],
       });
-      if (!answer.result) continue;
-      const normalized = normalizeServerUrl(answer.text);
-      if (answer.text.trim() && !normalized) {
-        await dialogs.alert({ title: 'Server address', message: 'Enter an http:// or https:// address.', okButtonText: 'OK' });
-        continue;
-      }
-      const ownTranscription = separateTranscriptionUrl();
-      assistantOpenAiCompatibleUrlSetting.set(normalized);
-      if (!ownTranscription) whisperServerUrlSetting.set(normalized);
-    } else if (picked === rows.speechAddress) {
-      const answer = await dialogs.prompt({
-        title: 'Transcription address',
-        message: 'A separate speech server (e.g. faster-whisper on another port). Leave empty to use the main server.',
-        okButtonText: 'Save',
-        cancelButtonText: 'Cancel',
-        defaultText: separateTranscriptionUrl(),
-      });
-      if (!answer.result) continue;
-      const normalized = normalizeServerUrl(answer.text);
-      if (answer.text.trim() && !normalized) {
-        await dialogs.alert({ title: 'Transcription address', message: 'Enter an http:// or https:// address.', okButtonText: 'OK' });
-        continue;
-      }
-      whisperServerUrlSetting.set(normalized || url);
-    } else if (picked === rows.key) {
-      const answer = await dialogs.prompt({
-        title: 'Server key',
-        message: 'Leave empty if the server needs none.',
-        okButtonText: 'Save',
-        cancelButtonText: 'Cancel',
-        defaultText: serverKey(),
-      });
-      if (!answer.result) continue;
-      assistantOpenAiCompatibleKeySetting.set(answer.text.trim());
-      if (!separateTranscriptionUrl()) whisperServerApiKeySetting.set(answer.text.trim());
-    } else if (picked === rows.chat) {
-      const model = await pickModel('Assistant model', assistantOpenAiCompatibleModelSetting.get(), false, url, serverKey());
-      if (model !== null) assistantOpenAiCompatibleModelSetting.set(model);
-    } else if (picked === rows.speech) {
-      const model = await pickModel('Transcription model', whisperServerModelSetting.get(), true, whisperServerUrlSetting.get().trim() || url, separateTranscriptionUrl() ? whisperServerApiKeySetting.get().trim() : serverKey());
-      if (model !== null) whisperServerModelSetting.set(model);
-    } else if (picked === rows.languages) {
-      const answer = await dialogs.prompt({
-        title: 'Speech languages',
-        message: 'Language codes the speech server may hear, e.g. en,fa. Empty: any language.',
-        okButtonText: 'Save',
-        cancelButtonText: 'Cancel',
-        defaultText: whisperServerLanguageSetting.get(),
-      });
-      if (!answer.result) continue;
-      const error = whisperServerLanguageSetting.validationError(answer.text);
-      if (error) {
-        await dialogs.alert({ title: 'Speech languages', message: error, okButtonText: 'OK' });
-        continue;
-      }
-      whisperServerLanguageSetting.set(answer.text.trim().toLowerCase().replace(/\s+/g, ''));
-    } else if (picked === rows.useChat) {
-      assistantModelSetting.set(usedForAssistant() ? ASSISTANT_DEFAULT : ASSISTANT_MODEL);
-    } else if (picked === rows.search) {
-      veniceWebSearchSetting.set(!veniceWebSearchSetting.get());
-    } else if (picked === rows.useSpeech) {
-      voiceProviderSetting.set(usedForTranscription() ? TRANSCRIPTION_DEFAULT : TRANSCRIPTION_PROVIDER);
-    } else {
-      return;
-    }
-  }
+      return sections;
+    },
+  });
 }

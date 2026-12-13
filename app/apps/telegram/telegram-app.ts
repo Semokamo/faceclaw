@@ -18,7 +18,7 @@ import { shell } from "../../ui/shell/shell";
 import { WINDOW_MENU_LAYOUT } from "../../ui/window-menu";
 import { FACECLAW_VERSION } from "../../version";
 import { loadIconImage } from "../../native/icon-image";
-import { headphonesConnected, playAudioFile, readFileBytes, writeCacheFile, type AudioPlayback } from "../../native/audio-file-player";
+import { headphonesConnected, lastPlaybackError, playAudioFile, readFileBytes, writeCacheFile, type AudioPlayback } from "../../native/audio-file-player";
 import { ChatView } from "./chat-view";
 import { favoriteChatIds, onFavoritesChanged, takeTelegramFavoritesRequest } from "./telegram-favorites";
 import { oggOpusToCaf } from "./ogg-opus";
@@ -135,6 +135,8 @@ const KIND_ROWS: ReadonlyArray<{ kind: TelegramChatKind; label: string; icon: Ic
   { kind: "channel", label: "Channels", icon: "megaphone" },
 ];
 
+/** Photos kept decoded for bubbles. */
+const MAX_CACHED_PHOTOS = 200;
 /** Rows above and below the selected chat whose changes repaint the list (about a screenful each way). */
 const SIGNATURE_ROWS = 8;
 /** Ids for message arrays, so a signature notices a new array without comparing its contents. */
@@ -191,7 +193,7 @@ class TelegramLayer implements Layer {
   });
 
   constructor(private readonly client: TelegramClient) {
-    this.chatView = new ChatView(client);
+    this.chatView = new ChatView(client, (fileId, width, height) => this.photo(fileId, width, height));
   }
 
   /** Text from voice input or handwriting: a message in the open chat (a reply, after Reply). */
@@ -351,7 +353,7 @@ class TelegramLayer implements Layer {
     if (this.view === "chat") {
       const chatId = client.openChat;
       const chat = chatId === null ? undefined : client.chat(chatId);
-      return `${head}|${chatId}|${arrayId(client.messages())}|${client.messagesLoading}|${client.messagesComplete}|${chat?.lastReadOutbox}|${chat?.title}|${client.quotedCount}`;
+      return `${head}|${chatId}|${arrayId(client.messages())}|${client.messagesLoading}|${client.messagesComplete}|${chat?.lastReadOutbox}|${chat?.title}|${client.quotedCount}|${client.mediaRevision}`;
     }
     if (this.view === "favorites") return `${head}|${favoriteChatIds().map((id) => row(client.chat(id))).join("\u0002")}`;
     if (this.view === "chats") {
@@ -362,6 +364,27 @@ class TelegramLayer implements Layer {
     }
     // The kinds menu shows each kind's unread total.
     return `${head}|${(["chat", "group", "channel"] as const).map((kind) => client.chatList(kind).reduce((sum, chat) => sum + chat.unread, 0)).join()}`;
+  }
+
+  /** Pictures for bubbles by file: the image, or null while it loads or when it failed. */
+  private readonly photos = new Map<number, GrayImage | null>();
+
+  /** A message's picture at its bubble's size; starts the download the first time. */
+  private photo(fileId: number, width: number, height: number): GrayImage | null {
+    if (this.photos.has(fileId)) return this.photos.get(fileId) ?? null;
+    this.photos.set(fileId, null);
+    // Many photos in a chat: keep the newest few hundred.
+    if (this.photos.size > MAX_CACHED_PHOTOS) this.photos.delete(this.photos.keys().next().value!);
+    this.client.downloadFile(fileId)
+      .then((path) => {
+        const image = loadIconImage(path, width, height);
+        if (image) {
+          this.photos.set(fileId, image);
+          this.client.noteMediaLoaded();
+        }
+      })
+      .catch((error) => console.warn(`telegram photo ${fileId}: ${String(error)}`));
+    return null;
   }
 
   /** Whether the open chat takes messages: not a channel (only its admins post, from Telegram itself). */
@@ -397,10 +420,14 @@ class TelegramLayer implements Layer {
       .then((path) => {
         const bytes = readFileBytes(path);
         const caf = bytes ? oggOpusToCaf(bytes) : null;
-        if (!bytes || !caf) console.warn(`telegram voice: ${bytes ? "conversion to CAF failed" : `can't read ${path}`}`);
-        const playable = caf ? writeCacheFile(`voice-${fileId}.caf`, caf) : path;
-        this.voice = playable ? playAudioFile(playable, () => { this.voice = null; this.client.touch(); }) : null;
-        this.sendError = this.voice ? "" : "Can't play this voice message";
+        const cafPath = caf ? writeCacheFile(`voice-${fileId}.caf`, caf) : null;
+        const ended = () => { this.voice = null; this.client.touch(); };
+        // The CAF rewrap first (iOS plays Opus in CAF); else the original file.
+        this.voice = cafPath ? playAudioFile(cafPath, ended) : null;
+        const cafProblem = !bytes ? "couldn't read the download" : !caf ? "not Ogg Opus" : !cafPath ? "couldn't save the converted file" : lastPlaybackError();
+        if (!this.voice) this.voice = playAudioFile(path, ended);
+        this.sendError = this.voice ? "" : `Can't play: ${cafProblem}; original: ${lastPlaybackError()}`;
+        if (!this.voice) console.warn(`telegram voice ${fileId}: ${this.sendError}`);
       })
       .catch((error) => { this.sendError = `Voice message: ${String((error as Error)?.message ?? error)}`; })
       .finally(() => this.client.touch());

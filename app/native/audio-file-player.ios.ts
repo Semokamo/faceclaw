@@ -32,8 +32,16 @@ export function headphonesConnected(): boolean {
   return false;
 }
 
+let lastError = "";
+
+/** Why the last playAudioFile returned null ("" after a success). */
+export function lastPlaybackError(): string {
+  return lastError;
+}
+
 export function playAudioFile(path: string, onEnded: () => void): AudioPlayback | null {
   current?.stop();
+  lastError = "";
   try {
     const session = AVAudioSession.sharedInstance();
     // While the microphone is in use (wake word, dictation) the session is already set
@@ -44,6 +52,7 @@ export function playAudioFile(path: string, onEnded: () => void): AudioPlayback 
     session.setActiveError(true);
     const player = AVAudioPlayer.alloc().initWithContentsOfURLError(NSURL.fileURLWithPath(path));
     if (!player) {
+      lastError = "the file didn't open";
       console.warn(`playAudioFile: can't open ${path}`);
       return null;
     }
@@ -57,6 +66,7 @@ export function playAudioFile(path: string, onEnded: () => void): AudioPlayback 
     };
     player.delegate = delegate;
     if (!player.play()) {
+      lastError = "playback refused";
       console.warn("playAudioFile: play() refused");
       return null;
     }
@@ -75,6 +85,7 @@ export function playAudioFile(path: string, onEnded: () => void): AudioPlayback 
       },
     };
   } catch (error) {
+    lastError = String((error as Error)?.message ?? error);
     console.warn(`playAudioFile failed: ${error}`);
     return null;
   }

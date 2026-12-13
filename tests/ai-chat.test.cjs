@@ -33,7 +33,7 @@ function sessions() {
       if (synchronousError) options.callbacks.onError('failed');
       return { cancel() { turn.cancelled = true; } };
     } } },
-    './tool-registry': { toolRegistry: { listTools: () => [] } },
+    './tool-relevance': { relevantTools: (specs) => specs }, './tool-registry': { toolRegistry: { listTools: () => [] } },
   });
   function done(text) {
     const turn = turns.at(-1);

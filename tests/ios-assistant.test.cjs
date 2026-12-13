@@ -13,7 +13,7 @@ function assistant(provider) {
       requests.push(request); return { cancel: () => { request.cancelled = true; } };
     } },
     '../native/local-llm': { streamLocalModel: () => assert.fail('cloud providers must not invoke the local LLM') },
-    './bridge-client': { assistantBridge: {} }, './tool-registry': { toolRegistry: registry },
+    './bridge-client': { assistantBridge: {} }, './tool-relevance': { relevantTools: (specs) => specs }, './tool-registry': { toolRegistry: registry },
     '../prompts': { ASSISTANT_SYSTEM_PROMPT_BASE: 'test', buildAssistantSystemPrompt: () => 'test', describeAssistantContext: () => '' },
   });
   const { AssistantSession } = load('app/assistant/session.ts');

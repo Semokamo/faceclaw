@@ -59,6 +59,12 @@ export type InProcessWindowOptions = {
   restoresApp?: boolean;
   /** The window came to or left the foreground (after its surface visibility follows). */
   onForegroundChanged?: (foreground: boolean) => void;
+  /**
+   * Close the window once it has been out of the foreground this long (apps that keep the
+   * microphone on: leaving them for good stops listening). A screen that is merely off
+   * doesn't count: the window is still in front.
+   */
+  closeAfterBackgroundMs?: number;
   /** Shared actions; requestRender is rebound to this window's render. */
   actions: LayerActions;
   /**
@@ -104,7 +110,12 @@ export type InProcessAppOptions = {
   onClosed: () => void;
 };
 
+const MS_PER_MINUTE = 60_000;
+/** How long a listening app (Translate, Captions, Transcribe) keeps the microphone once left. */
+export const LISTENING_APP_BACKGROUND_MS = 5 * MS_PER_MINUTE;
+
 export function createInProcessWindow(options: InProcessWindowOptions): InProcessWindow {
+  let backgroundTimer: ReturnType<typeof setTimeout> | null = null;
   /**
    * Repaint under a new frame. causeFrameId links it to the frame that made it
    * necessary (a stale-cache paint asking for a redo); 0 for an app-initiated
@@ -195,6 +206,8 @@ export function createInProcessWindow(options: InProcessWindowOptions): InProces
     hasAppMenu: () => appMenuItems().length > 0,
     close: () => {
       closed = true;
+      if (backgroundTimer !== null) clearTimeout(backgroundTimer);
+      backgroundTimer = null;
       setAppImmersive(options.appId, false);
       // Fire onRemoved for any pushed layers so they release resources (e.g. a
       // demo that enabled a hardware stream) even when closed from within.
@@ -252,6 +265,15 @@ export function createInProcessWindow(options: InProcessWindowOptions): InProces
     setForeground: (foreground) => {
       options.setSurfaceVisible(foreground);
       options.onForegroundChanged?.(foreground);
+      if (backgroundTimer !== null) clearTimeout(backgroundTimer);
+      backgroundTimer = null;
+      if (!foreground && options.closeAfterBackgroundMs !== undefined) {
+        backgroundTimer = setTimeout(() => {
+          backgroundTimer = null;
+          console.log(`${options.windowId}: closed after ${options.closeAfterBackgroundMs! / MS_PER_MINUTE} min in the background`);
+          shell.closeWindow(options.windowId);
+        }, options.closeAfterBackgroundMs);
+      }
     },
   };
   const resize = () => {

@@ -4,7 +4,7 @@
  * (the native TDLib, timers, folders, credentials) is injected, so this runs
  * unchanged under the node tests with a fake TDLib.
  */
-import { compareChatOrder, messageContentText, photoFileId, replyToMessageId, voiceFileId, normalizeLoginCode, normalizePhoneNumber, userDisplayName } from "./telegram-core";
+import { compareChatOrder, messageContentText, photoCaption, photoFileId, photoPreview, replyToMessageId, voiceFileId, normalizeLoginCode, normalizePhoneNumber, userDisplayName } from "./telegram-core";
 import { nameCloseness } from "./name-match";
 
 /** The native TDLib JSON client (FaceclawTelegram on iOS). */
@@ -78,6 +78,9 @@ export type TelegramMessage = {
   /** The message this one answers, in the same chat. */
   replyToId: number | null;
   photoFileId: number | null;
+  /** A small size of the photo, drawn in the bubble; its caption is `caption`. */
+  photo: { fileId: number; width: number; height: number } | null;
+  caption: string;
   voiceFileId: number | null;
   reactions: TelegramReaction[];
 };
@@ -386,6 +389,18 @@ export class TelegramClient {
   get quotedCount(): number {
     return this.quoted.size;
   }
+
+  /** Counts pictures that finished loading for bubbles: each one repaints the chat. */
+  get mediaRevision(): number {
+    return this.mediaLoads;
+  }
+
+  noteMediaLoaded(): void {
+    this.mediaLoads++;
+    this.changed();
+  }
+
+  private mediaLoads = 0;
 
   get messagesLoading(): boolean {
     return this.historyLoading;
@@ -820,6 +835,8 @@ export class TelegramClient {
       date: Number(raw?.date ?? 0),
       replyToId: replyToMessageId(raw),
       photoFileId: photoFileId(raw?.content),
+      photo: photoPreview(raw?.content),
+      caption: photoCaption(raw?.content),
       voiceFileId: voiceFileId(raw?.content),
       reactions: messageReactions(raw?.interaction_info),
     };

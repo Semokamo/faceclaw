@@ -23,7 +23,7 @@ function assistant({ apiKey = 'fixture-key', baseUrl = 'https://provider.example
     } },
     '../native/local-llm': { streamLocalModel: () => assert.fail('unexpected local model'), isLocalModelReady: () => false, isLocalModelSupported: () => true, LOCAL_MODEL: { id: 'qwen', label: 'Qwen' } },
     './bridge-client': { assistantBridge: {} },
-    './tool-registry': { toolRegistry: registry },
+    './tool-relevance': { relevantTools: (specs) => specs }, './tool-registry': { toolRegistry: registry },
     '../prompts': {
       ASSISTANT_SYSTEM_PROMPT_BASE: 'test',
       buildAssistantSystemPrompt: () => 'glasses system',
