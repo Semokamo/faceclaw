@@ -27,6 +27,7 @@ import compassApp from "./compass";
 import roamApp from "./roam";
 import blocksApp from "./blocks";
 import minesweeperApp from "./minesweeper";
+import fuseApp from "./fuse";
 import freecellApp from "./freecell";
 import pinballApp from "./pinball";
 import flappyApp from "./flappy";
@@ -91,6 +92,7 @@ const APPS_IN_ORDER: readonly AppDefinition[] = [
   roamApp,
   blocksApp,
   minesweeperApp,
+  fuseApp,
   freecellApp,
   pinballApp,
   flappyApp,

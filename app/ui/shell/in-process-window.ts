@@ -297,7 +297,9 @@ export class YieldAtRootLayer implements Layer {
   }
 
   async handleInput(event: InputEvent, ctx: LayerContext): Promise<void> {
-    if (event.type === "double-click") {
+    // Back leaves the app, unless the inner layer has a page of its own to close first.
+    const handlesBack = (this.inner as { handlesBack?: () => boolean }).handlesBack?.() ?? false;
+    if (event.type === "double-click" && !handlesBack) {
       shell.yieldFocusToSidebar();
       return;
     }

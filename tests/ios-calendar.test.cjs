@@ -156,7 +156,7 @@ function screenFixture() {
   class Image {
     constructor(width = 300, height = 288) { this.width = width; this.height = height; this.text = []; this.at = {}; this.boxes = []; }
     drawText(_font, x, y, text) { this.text.push(text); this.at[text] = [x, y]; }
-    fillRoundedRect(x, y, width, height) { this.boxes.push([x, y, width, height]); } drawRoundedRect() {}
+    fillRoundedRect() {} drawRoundedRect(x, y, width, height) { this.boxes.push([x, y, width, height]); } fillRect() {}
   }
   const common = {
     'graphics/image': { GrayImage: Image }, 'graphics/ui-fonts': { getDefaultSmallFont: () => font, getDefaultMediumFont: () => font },
@@ -194,16 +194,20 @@ test('Calendar and Glanceboard show permission, loading, error and event states 
   f.reads[1].done(JSON.stringify([f.event('event')]), null);
   assert.match(layer.paint(ctx).text.join(' '), /Meeting/);
   assert.match(paintWidget(), /Meeting/);
-  // Beside border lines the selection box keeps the suggested padding and the
-  // title lines up with row text; with nothing past the edges they run to them.
+  // Beside border lines the selection outline keeps the suggested padding; with nothing
+  // past the edges it runs to them. Titles and places sit after the time column and bar.
   const framed = layer.paint(ctx);
-  assert.deepEqual(framed.at.Calendar, [18, 10]);
-  assert.deepEqual(framed.boxes[0], [8, 54, 284, 32]);
-  assert.equal(framed.at.Office[0], 18);
+  assert.deepEqual([framed.boxes[0][0], framed.boxes[0][2]], [8, 284]);
+  assert.equal(framed.at.Meeting[0], framed.at.Office[0]);
+  assert.ok(framed.at.Meeting[0] > framed.boxes[0][0] + 60, 'after the time column');
   viewport = unbordered(300, 288);
   const bare = layer.paint(ctx);
-  assert.deepEqual(bare.at.Calendar, [10, 2]);
-  assert.deepEqual(bare.boxes[0], [0, 46, 300, 32]);
+  assert.deepEqual([bare.boxes[0][0], bare.boxes[0][2]], [0, 300]);
+  // A tap opens the event's details; a tap closes them.
+  layer.handleInput({ type: 'click' });
+  assert.match(layer.paint(ctx).text.join(' '), /Meeting.*back/);
+  layer.handleInput({ type: 'click' });
+  assert.ok(layer.paint(ctx).boxes.length > 0, 'back on the list');
   widget.stop(); const before = renders; f.bridge.changeHandler();
   assert.equal(renders, before); assert.equal(f.timers.size, 0);
 });
@@ -221,8 +225,8 @@ test('Calendar and Glanceboard list an event carried over from an earlier day un
     f.event('meeting', { title: 'Meeting', startMs: local(2026, 11, 19, 9), endMs: local(2026, 11, 19, 10), location: '' }),
   ]), null);
   const app = layer.paint(ctx).text;
-  assert.deepEqual(app.slice(app.indexOf('Today  Wed 18 Nov')), ['Today  Wed 18 Nov', 'All day  Office', 'Mon 16 – Wed 18 Nov',
-    'Until 02:00  Late shift', 'Tue 17 – Wed 18 Nov', 'Tomorrow  Thu 19 Nov', '09:00  Meeting']);
+  assert.deepEqual(app.slice(app.indexOf('Today  Wed 18 Nov')), ['Today  Wed 18 Nov', 'All day', 'Office', 'Mon 16 – Wed 18 Nov',
+    'Until 02:00', 'Late shift', 'Tue 17 – Wed 18 Nov', 'Tomorrow  Thu 19 Nov', '09:00', '10:00', 'Meeting']);
   const image = new f.Image(); widget.paint(image);
   // One block per event: title, then its time ("Now - " while it is on, "Tmr" for tomorrow).
   assert.deepEqual(image.text, ['Office', 'Mon 16 – Wed 18 Nov', 'Late shift', 'Now - 02:00', 'Meeting', 'Tmr 09:00 - 10:00']);
