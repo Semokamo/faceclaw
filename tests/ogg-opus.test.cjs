@@ -61,3 +61,15 @@ test('an Ogg Opus file becomes a CAF file of the same packets', () => {
   assert.equal(caf.length, data + 12 + 4 + 360);
   assert.equal(oggOpusToCaf(Buffer.from('not ogg at all, nope')), null);
 });
+
+test('voice downloads are recognised by their first bytes, whatever they are named', () => {
+  const { audioKind, headHex } = require('./helpers/load-typescript.cjs').loader({}, {})('app/apps/telegram/ogg-opus.ts');
+  const bytes = text => Uint8Array.from(text, ch => ch.charCodeAt(0));
+  assert.equal(audioKind(bytes('OggS\0\x02')), 'ogg');
+  assert.equal(audioKind(bytes('\0\0\0\x20ftypM4A ')), 'm4a');
+  assert.equal(audioKind(bytes('ID3\x04')), 'mp3');
+  assert.equal(audioKind(Uint8Array.of(0xff, 0xfb, 0x90)), 'mp3');
+  assert.equal(audioKind(bytes('RIFF....')), 'wav');
+  assert.equal(audioKind(Uint8Array.of(1, 2, 3, 4)), null);
+  assert.equal(headHex(Uint8Array.of(1, 0xab)), '01 ab');
+});

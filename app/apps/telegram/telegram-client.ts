@@ -611,8 +611,13 @@ export class TelegramClient {
       ...(replyToId ? { reply_to: { "@type": "inputMessageReplyToMessage", message_id: replyToId } } : {}),
       input_message_content: {
         "@type": "inputMessageVoiceNote",
-        voice_note: { "@type": "inputFileLocal", path },
-        duration: Math.max(1, Math.round(seconds)),
+        // TDLib 1.8.72 wraps the file and its length in an inputVoiceNote.
+        voice_note: {
+          "@type": "inputVoiceNote",
+          voice_note: { "@type": "inputFileLocal", path },
+          duration: Math.max(1, Math.round(seconds)),
+          waveform: "",
+        },
       },
     });
   }

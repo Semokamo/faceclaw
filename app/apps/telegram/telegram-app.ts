@@ -21,7 +21,7 @@ import { loadIconImage } from "../../native/icon-image";
 import { headphonesConnected, lastPlaybackError, playAudioFile, readFileBytes, writeCacheFile, type AudioPlayback } from "../../native/audio-file-player";
 import { ChatView } from "./chat-view";
 import { favoriteChatIds, onFavoritesChanged, takeTelegramFavoritesRequest } from "./telegram-favorites";
-import { oggOpusToCaf } from "./ogg-opus";
+import { audioKind, headHex, oggOpusToCaf } from "./ogg-opus";
 import { TelegramClient, type TelegramAuthState, type TelegramChat, type TelegramChatKind, type TelegramMessage } from "./telegram-client";
 import { nativeTdJson } from "./telegram-native";
 import {
@@ -419,14 +419,22 @@ class TelegramLayer implements Layer {
     this.client.downloadFile(fileId)
       .then((path) => {
         const bytes = readFileBytes(path);
-        const caf = bytes ? oggOpusToCaf(bytes) : null;
-        const cafPath = caf ? writeCacheFile(`voice-${fileId}.caf`, caf) : null;
         const ended = () => { this.voice = null; this.client.touch(); };
-        // The CAF rewrap first (iOS plays Opus in CAF); else the original file.
-        this.voice = cafPath ? playAudioFile(cafPath, ended) : null;
-        const cafProblem = !bytes ? "couldn't read the download" : !caf ? "not Ogg Opus" : !cafPath ? "couldn't save the converted file" : lastPlaybackError();
+        const kind = bytes?.length ? audioKind(bytes) : null;
+        // Ogg Opus is rewrapped as CAF (iOS plays Opus in CAF, never in Ogg); M4A and MP3
+        // are copied under their own extension, since iOS opens audio by its name.
+        const playable = !bytes?.length || !kind ? null
+          : kind === "ogg" ? oggOpusToCaf(bytes) : bytes;
+        const extension = kind === "ogg" ? "caf" : kind;
+        const copy = playable ? writeCacheFile(`voice-${fileId}.${extension}`, playable) : null;
+        this.voice = copy ? playAudioFile(copy, ended) : null;
+        const problem = !bytes ? "couldn't read the download"
+          : !bytes.length ? "the download is empty"
+          : !kind ? `unknown format (${headHex(bytes)})`
+          : !playable ? "Ogg but not Opus"
+          : !copy ? "couldn't save a copy" : `${kind}: ${lastPlaybackError()}`;
         if (!this.voice) this.voice = playAudioFile(path, ended);
-        this.sendError = this.voice ? "" : `Can't play: ${cafProblem}; original: ${lastPlaybackError()}`;
+        this.sendError = this.voice ? "" : `Can't play: ${problem}; original: ${lastPlaybackError()}`;
         if (!this.voice) console.warn(`telegram voice ${fileId}: ${this.sendError}`);
       })
       .catch((error) => { this.sendError = `Voice message: ${String((error as Error)?.message ?? error)}`; })

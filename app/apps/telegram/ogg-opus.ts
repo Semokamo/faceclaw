@@ -60,6 +60,31 @@ export function oggPackets(bytes: Uint8Array): Uint8Array[] {
   return packets;
 }
 
+/** File extensions iOS opens by, for the audio formats a voice message can arrive in. */
+export type AudioKind = "ogg" | "m4a" | "mp3" | "wav" | "caf";
+const FTYP_OFFSET = 4;
+const MP3_SYNC = 0xff;
+const MP3_SYNC_MASK = 0xe0;
+
+/**
+ * What a downloaded voice message really is, from its first bytes. Telegram saves every
+ * voice as ".oga", but other apps send M4A or MP3 too, and iOS won't open those by that name.
+ */
+export function audioKind(bytes: Uint8Array): AudioKind | null {
+  const head = ascii(bytes, 0, 4);
+  if (head === OGG_CAPTURE) return "ogg";
+  if (ascii(bytes, FTYP_OFFSET, 4) === "ftyp") return "m4a";
+  if (head.startsWith("ID3") || (bytes[0] === MP3_SYNC && ((bytes[1] ?? 0) & MP3_SYNC_MASK) === MP3_SYNC_MASK)) return "mp3";
+  if (head === "RIFF") return "wav";
+  if (head === "caff") return "caf";
+  return null;
+}
+
+/** The first bytes as hex, for an error message about a file nothing recognised. */
+export function headHex(bytes: Uint8Array, count = 8): string {
+  return Array.from(bytes.subarray(0, count), (byte) => byte.toString(16).padStart(2, "0")).join(" ");
+}
+
 /** The Ogg Opus file as a CAF file of the same packets, or null if it isn't Ogg Opus. */
 export function oggOpusToCaf(bytes: Uint8Array): Uint8Array | null {
   const packets = oggPackets(bytes);
