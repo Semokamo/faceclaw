@@ -26,14 +26,14 @@ test('the screen and the default UI font follow the paired glasses: 640x480 at 1
   const { fonts, screen, store, listeners } = fixture();
   assert.deepEqual([screen.screenWidth(), screen.screenHeight(), screen.isRayNeoIoConfigured()], [640, 480, false]);
   assert.equal(fonts.defaultUiFontSize(), 16);
-  assert.deepEqual({ ...fonts.getUiFontSelection() }, { kind: 'ttf', file: 'Roboto-Light.ttf', size: 16 });
+  assert.deepEqual({ ...fonts.getUiFontSelection() }, { kind: 'ttf', file: 'Roboto-Regular.ttf', size: 16 });
   assert.equal(fonts.getDefaultSmallFont().size, 16);
   // Pairing a RayNeo iO: the cached fonts re-resolve at its size.
   store.set(screen.GLASSES_TYPE_KEY, 'rayneo-io');
   for (const listener of listeners) listener(screen.GLASSES_TYPE_KEY);
   assert.deepEqual([screen.screenWidth(), screen.screenHeight(), screen.isRayNeoIoConfigured()], [540, 220, true]);
   assert.equal(fonts.defaultUiFontSize(), 14);
-  assert.deepEqual({ ...fonts.getUiFontSelection() }, { kind: 'ttf', file: 'Roboto-Light.ttf', size: 14 });
+  assert.deepEqual({ ...fonts.getUiFontSelection() }, { kind: 'ttf', file: 'Roboto-Regular.ttf', size: 14 });
   assert.equal(fonts.getDefaultSmallFont().size, 14);
 });
 

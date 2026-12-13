@@ -7,7 +7,7 @@ import { telegramClient } from "../apps/telegram/telegram-app";
 import { type TelegramChatKind } from "../apps/telegram/telegram-client";
 import { favoriteChatIds, MAX_FAVORITES, onFavoritesChanged, toggleFavoriteChat } from "../apps/telegram/telegram-favorites";
 import { appleHealthProblem, appleHealthSyncAvailable, connectAppleHealth } from "../health/apple-health-sync";
-import { bandHeightSetting, displayLayoutSetting, googleCloudApiKeySetting, googleCloudKey, googleMapsApiKeySetting, googleTranslateSetting, useGoogleTranslate, voiceProviderSetting, newNotificationDisplaySetting, screenTimeoutSetting, onAnySettingChanged, phoneInputStyleSetting, type PhoneInputStyle } from "../ui/dashboard-settings";
+import { bandHeightSetting, displayLayoutSetting, googleCloudApiKeySetting, googleCloudKey, googleMapsApiKeySetting, googleSpeechModelSetting, googleTranslateSetting, useGoogleTranslate, voiceProviderSetting, newNotificationDisplaySetting, screenTimeoutSetting, onAnySettingChanged, phoneInputStyleSetting, type PhoneInputStyle } from "../ui/dashboard-settings";
 import { aiServerLine, openAiServerPage } from "./ai-server-settings";
 import { healthShortcutSection } from "./health-shortcut";
 import { openChoicePage, openSettingsPage, openTextPage, type SettingsPageSpec, type SettingsRow, type SettingsSection } from "./settings-list";
@@ -144,7 +144,7 @@ function openGoogleSpeechPage(): void {
       const keySet = googleCloudKey().length > 0;
       return [
         {
-          footer: "Empty uses the Google Maps key. Either way, turn on Cloud Speech-to-Text API and Cloud Translation API for the key in Google Cloud.",
+          footer: "Empty uses the Google Maps key. Either way, turn on, for the key in Google Cloud: Generative Language API (Gemini), Cloud Speech-to-Text API and Cloud Translation API.",
           rows: [{
             kind: "nav", label: "Key", value: ownKey ? "Own key" : keySet ? "Maps key" : "Not set",
             open: () => openTextPage({
@@ -158,6 +158,7 @@ function openGoogleSpeechPage(): void {
           rows: [
             { kind: "switch", label: "Use for transcription", on: voiceProviderSetting.get() === "google",
               set: (on) => voiceProviderSetting.set(on ? "google" : "onboard") },
+            { kind: "nav", label: "Speech model", value: googleSpeechModelSetting.displayValue(), open: () => openEnumPage(googleSpeechModelSetting) },
             { kind: "switch", label: "Use for translation", on: googleTranslateSetting.get(), set: (on) => googleTranslateSetting.set(on) },
           ],
         },

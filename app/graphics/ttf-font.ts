@@ -31,11 +31,12 @@ declare const global: any;
 
 /**
  * Coverage-to-shade gamma (out = coverage^gamma). The native rasterizers emit
- * linear area coverage and the lenses are roughly linear in light, so 1.0;
- * part of the atlas identity, so changing it per-font is safe but changing it
+ * linear area coverage; below 1 lifts the half-covered edge pixels, so strokes
+ * read solid instead of breaking into dim steps on the 16-level display. Part
+ * of the atlas identity, so changing it per-font is safe but changing it
  * per-draw is not possible.
  */
-const DEFAULT_TTF_GAMMA = 1.0;
+const DEFAULT_TTF_GAMMA = 0.75;
 
 const loadedFonts = new Map<string, TtfFont | null>();
 

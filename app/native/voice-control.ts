@@ -57,6 +57,8 @@ export type PushToTalkOptions = {
   openAiApiKey: string;
   /** Google Speech-to-Text ("google"): its own key, else the Maps key. */
   googleApiKey?: string;
+  /** Which Google service: Gemini Transcribe Live (streaming) or Cloud Speech-to-Text. */
+  googleSpeechModel?: "gemini" | "cloud";
   sonioxApiKey: string;
   whisperServerUrl?: string;
   whisperServerModel?: string;

@@ -50,6 +50,11 @@
         if (error) { [owner enqueue:@{@"kind": @"error", @"text": error.localizedDescription}]; [owner close]; return; }
         if (message.type == NSURLSessionWebSocketMessageTypeString)
             [owner enqueue:@{@"kind": @"text", @"text": message.string}];
+        else if (message.type == NSURLSessionWebSocketMessageTypeData) {
+            // Some servers (Gemini Live) send their JSON in binary frames: pass it on as text.
+            NSString *text = [[NSString alloc] initWithData:message.data encoding:NSUTF8StringEncoding];
+            if (text) [owner enqueue:@{@"kind": @"text", @"text": text}];
+        }
         [owner receiveNext];
     }];
 }

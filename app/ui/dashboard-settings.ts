@@ -1315,6 +1315,19 @@ export const googleCloudApiKeySetting = new ConfigSettingString({
   description: "Google API key for Speech-to-Text and Translation. Empty uses the Google Maps key (turn both APIs on for it).",
 });
 
+export type GoogleSpeechModel = "gemini" | "cloud";
+
+/** Which Google service the "google" transcription provider uses. */
+export const googleSpeechModelSetting = new ConfigSettingEnum<GoogleSpeechModel>({
+  id: "google-speech-model",
+  label: "Google speech model",
+  storageKey: "voice.googleSpeechModel",
+  defaultValue: "gemini",
+  values: ["gemini", "cloud"],
+  formatValue: (value) => (value === "gemini" ? "Gemini Transcribe Live" : "Cloud Speech-to-Text"),
+  description: "Gemini Transcribe Live streams words as you speak (needs the Gemini API on the key); Cloud Speech-to-Text sends each phrase after a pause.",
+});
+
 /** The key for Google speech and translation: its own, else the Maps key. */
 export function googleCloudKey(): string {
   return googleCloudApiKeySetting.get().trim() || getStringSetting("maps.googleApiKey", "").trim();

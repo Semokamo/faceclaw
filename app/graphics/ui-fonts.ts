@@ -82,9 +82,9 @@ export function defaultUiFontSize(): number {
   return isRayNeoIoConfigured() ? 14 : 16;
 }
 
-/** Default UI font when the user has never picked one: Roboto Light at the default size. */
+/** Default UI font when the user has never picked one: Roboto Regular at the default size (Light's hairline strokes break up on the 16-level display). */
 function defaultUiFont(): UiFontSelection {
-  return { kind: "ttf", file: "Roboto-Light.ttf", size: defaultUiFontSize() };
+  return { kind: "ttf", file: "Roboto-Regular.ttf", size: defaultUiFontSize() };
 }
 
 export function getUiFontSelection(): UiFontSelection {

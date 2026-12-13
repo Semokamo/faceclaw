@@ -62,7 +62,7 @@ import { mirrorToPanelFraction, phonePreviewCrop } from './phone-preview-crop'
 import { onAnySettingChanged,
   previewColorSetting, lockScreenEnabledSetting, getBrightnessPreferences, getStringSettingById,
   nightscoutSiteUrlSetting, nightscoutApiTokenSetting, voiceProviderSetting, elevenLabsApiKeySetting,
-  openAiApiKeySetting, sonioxApiKeySetting, googleCloudKey, whisperServerApiKeySetting, whisperServerLanguageSetting,
+  openAiApiKeySetting, sonioxApiKeySetting, googleCloudKey, googleSpeechModelSetting, whisperServerApiKeySetting, whisperServerLanguageSetting,
   whisperServerModelSetting, whisperServerUrlSetting, effectiveRingConnectionMode, type RingConnectionMode, saveRecordingSetting, screenTimeoutSetting, screenTimeoutSettingToMs, neuralBandStandbySetting, glassesTypeSetting, glassesModelName, shouldPopUpNewNotification } from '../ui/dashboard-settings'
 import { transcriptionKey, type VoiceProviderSelection } from '../native/cloud-stt-provider'
 import type { PhoneGesture } from '../phone-ui/phone-gestures'
@@ -1379,7 +1379,7 @@ export class IosPreviewController {
     const choice = [...this.continuousClients.values()].find(options => options.transcription)?.transcription
     const provider = choice?.provider ?? voiceProviderSetting.get()
     return { provider, language: choice ? choice.language : provider === 'whisper-server' ? whisperServerLanguageSetting.get() : '',
-      elevenLabsApiKey: elevenLabsApiKeySetting.get(), openAiApiKey: openAiApiKeySetting.get(), sonioxApiKey: sonioxApiKeySetting.get(), googleApiKey: googleCloudKey(),
+      elevenLabsApiKey: elevenLabsApiKeySetting.get(), openAiApiKey: openAiApiKeySetting.get(), sonioxApiKey: sonioxApiKeySetting.get(), googleApiKey: googleCloudKey(), googleSpeechModel: googleSpeechModelSetting.get(),
       whisperServerUrl: whisperServerUrlSetting.get(), whisperServerModel: whisperServerModelSetting.get(),
       whisperServerApiKey: whisperServerApiKeySetting.get() }
   }

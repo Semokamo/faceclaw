@@ -74,6 +74,18 @@ constructor(url: String?, listener: FaceclawWebSocketListener?, headerName: Stri
                 }
             }
 
+            // Some servers (Gemini Live) send their JSON in binary frames: pass it on as text.
+            override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) {
+                val text = bytes.utf8()
+                callbackHandler.post {
+                    try {
+                        listener.onTextMessage(text)
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "listener onTextMessage failed", t)
+                    }
+                }
+            }
+
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 webSocket.close(code, reason)
             }
