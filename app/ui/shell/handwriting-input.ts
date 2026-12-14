@@ -78,8 +78,9 @@ const NO_WORD_LISTS: WordLists = { english: () => null, persian: () => null };
  *
  *   swipe left/right   move where the next letter goes (draw ← to erase)
  *   swipe down    new line     swipe up      undo the last autocorrect
- *   index tap     autocorrect on / off (after a moment, in case a double tap follows)
- *   index hold    options: send (to each target), English / Farsi, capital letter, discard
+ *   index tap     options: send (to each target), English / Farsi, capital letter, discard
+ *                 (after a moment, in case a double tap follows; a hold opens them at once)
+ *   index double tap   autocorrect on / off
  *   middle tap    close
  *   middle hold   English / Farsi (Finglish: Persian written in Latin letters)
  *
@@ -198,7 +199,7 @@ export class HandwritingInputLayer implements Layer {
   private hint(): string {
     const fix = this.usingSymbols ? this.composer.undoableFix : null;
     if (fix) return `Swipe up: back to "${fix.original}"`;
-    return "Tap: auto · Hold: options · Middle tap: close";
+    return "Tap: options · Double tap: auto · Middle tap: close";
   }
 
   paint(_ctx: LayerContext, paintBelow: () => GrayImage): GrayImage {
@@ -243,21 +244,24 @@ export class HandwritingInputLayer implements Layer {
         return;
       case "click":
         // The band can report a double tap's second tap late: wait a moment, and
-        // switch autocorrect only if no double tap follows.
+        // open the options only if no double tap follows (it would be both otherwise).
         this.cancelPendingTap();
         this.pendingTap = setTimeout(() => {
           this.pendingTap = null;
           if (this.closed || this.mode !== "writing") return;
-          this.composer.autocorrect = !this.composer.autocorrect;
-          this.savePreferences();
-          this.showFlash(`Auto ${this.composer.autocorrect ? "on" : "off"}`);
+          this.openOptions();
         }, DONE_TAP_WAIT_MS);
         return;
       case "double-click":
         this.cancelPendingTap();
-        // An index double pinch does nothing here (too easy to hit while writing);
-        // the middle pinch (which arrives as a double-click) closes.
-        if (isIndexDoubleTap(event)) return;
+        // An index double tap switches autocorrect; the middle pinch (which arrives as a
+        // double-click) closes.
+        if (isIndexDoubleTap(event)) {
+          this.composer.autocorrect = !this.composer.autocorrect;
+          this.savePreferences();
+          this.showFlash(`Auto ${this.composer.autocorrect ? "on" : "off"}`);
+          return;
+        }
         this.close();
         return;
       default:

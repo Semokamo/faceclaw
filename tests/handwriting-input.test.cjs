@@ -146,21 +146,23 @@ test('a middle tap closes; with nothing written the options start past the send 
   assert.match(empty.status().status, /Farsi/, 'the first live row is Write Farsi');
 });
 
-test('index tap switches autocorrect, middle hold switches English and Finglish; both are kept', () => {
+test('index double tap switches autocorrect, a tap opens the options, middle hold switches English and Finglish; all kept', () => {
   const h = fixture();
   h.phase('ready', '');
   h.hold();
   assert.equal(h.status().status, 'Farsi');
   assert.equal(h.status().title, 'Handwriting · Farsi · Auto');
-  h.input('click');
-  runTimers();
-  assert.equal(h.status().status, 'Auto off');
-  assert.deepEqual(h.savedPreferences.at(-1), { farsi: true, autocorrect: false });
-  // A tap followed by an index double tap is that double tap: nothing changes.
+  // A tap then an index double tap is that double tap: Auto switches, no options open.
   h.input('click');
   h.input('double-click', { index: true });
   runTimers();
+  assert.equal(h.status().status, 'Auto off');
   assert.equal(h.status().title, 'Handwriting · Farsi · Auto off');
+  assert.deepEqual(h.savedPreferences.at(-1), { farsi: true, autocorrect: false });
+  // A tap on its own opens the options.
+  h.input('click');
+  runTimers();
+  assert.equal(h.status().title, 'Options');
   assert.deepEqual(h.log, ['start']);
 });
 
