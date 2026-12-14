@@ -73,6 +73,8 @@ function saveMapping(mapping: Mapping): void {
 }
 
 class CanvasLayer implements Layer {
+  // Swipes: left undoes, right recenters (up and down do nothing).
+  readonly acceptsDirectional = true;
   private strokes: Point[][] = [];
   private cursor: Point | null = null;
   private pen = false;
@@ -178,6 +180,13 @@ class CanvasLayer implements Layer {
     this.requestRender();
   }
 
+  /** The cursor to the middle, and the hand (or head) as it is now becomes the start. */
+  private recenter(): void {
+    this.cursor = this.center();
+    this.tiltZero = this.tilt ? { ...this.tilt } : null;
+    neuralBand.restartPointer();
+  }
+
   private center(): Point {
     return { x: Math.round(this.size.width / 2), y: Math.round(this.size.height / 2) };
   }
@@ -219,7 +228,9 @@ class CanvasLayer implements Layer {
   handleInput(event: InputEvent, ctx: LayerContext): void {
     // A short pinch is a tap and a held one draws; only the middle finger (double-click) asks for the menu.
     if (event.type === "double-click") ctx.stack.push(new MenuLayer("Canvas", this.options(), WINDOW_MENU_LAYOUT));
-    else if (event.type === "scroll-up" || event.type === "scroll-down") return;
+    else if (event.type === "swipe-left") this.strokes.pop();
+    else if (event.type === "swipe-right") this.recenter();
+    else return;
     ctx.actions.requestRender();
   }
 
@@ -239,11 +250,7 @@ class CanvasLayer implements Layer {
       { label: "Clear", onSelect: (ctx) => done(ctx, () => { this.strokes = []; }) },
       {
         label: "Center cursor",
-        onSelect: (ctx) => done(ctx, () => {
-          this.cursor = this.center();
-          // Following the glasses: where the head is now becomes the centre.
-          this.tiltZero = this.tilt ? { ...this.tilt } : null;
-        }),
+        onSelect: (ctx) => done(ctx, () => this.recenter()),
       },
       {
         label: `Follow: ${this.mapping.follow === "band" ? "Band" : "Glasses"}`,

@@ -171,6 +171,9 @@ class NeuralBandBridge {
     return null;
   }
 
+  /** Pointer mode: the hand's position now is the start again (its twist, see the band side). */
+  restartPointer(): void {}
+
   /** Throws (from the native side) until the band is connected and has reported its wrist. */
   setHand(hand: "left" | "right"): void {
     this.getJava()?.setHand(hand === "left");

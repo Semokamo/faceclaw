@@ -312,6 +312,11 @@ class NeuralBandBridge {
     };
   }
 
+  /** Pointer mode: the hand's position now is the start again (its twist, see the band side). */
+  restartPointer(): void {
+    if (this.pointerListeners.size && this.phase === "live") this.native()?.setPointer(true);
+  }
+
   private emitPointer(event: BandPointerEvent): void {
     for (const listener of Array.from(this.pointerListeners)) listener(event);
   }
