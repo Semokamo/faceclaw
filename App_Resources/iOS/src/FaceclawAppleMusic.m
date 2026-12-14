@@ -287,8 +287,9 @@ static const NSInteger kAlbumIdBase = 100000;
 static NSString *const kSavedQueueKey = @"faceclaw.music.queue";
 
 - (void)saveQueue:(NSArray<MPMediaItem *> *)items {
-    NSMutableArray<NSNumber *> *ids = [NSMutableArray arrayWithCapacity:items.count];
-    for (MPMediaItem *item in items) [ids addObject:@(item.persistentID)];
+    // As text: persistent ids are unsigned 64-bit, past what a saved number keeps exactly.
+    NSMutableArray<NSString *> *ids = [NSMutableArray arrayWithCapacity:items.count];
+    for (MPMediaItem *item in items) [ids addObject:[NSString stringWithFormat:@"%llu", item.persistentID]];
     [NSUserDefaults.standardUserDefaults setObject:ids forKey:kSavedQueueKey];
 }
 
@@ -298,18 +299,20 @@ static NSString *const kSavedQueueKey = @"faceclaw.music.queue";
     self.queueRestored = YES;
     NSArray *ids = [NSUserDefaults.standardUserDefaults arrayForKey:kSavedQueueKey];
     if (!ids.count) return;
+    // One pass over the library, rather than a query per song.
+    NSMutableDictionary<NSNumber *, MPMediaItem *> *library = [NSMutableDictionary dictionary];
+    for (MPMediaItem *item in MPMediaQuery.songsQuery.items) library[@(item.persistentID)] = item;
     NSMutableArray<MPMediaItem *> *items = [NSMutableArray arrayWithCapacity:ids.count];
     for (id value in ids) {
-        if (![value isKindOfClass:NSNumber.class]) continue;
-        MPMediaQuery *query = [MPMediaQuery songsQuery];
-        [query addFilterPredicate:[MPMediaPropertyPredicate predicateWithValue:value forProperty:MPMediaItemPropertyPersistentID]];
-        MPMediaItem *item = query.items.firstObject;
+        if (![value isKindOfClass:NSString.class]) continue;
+        MPMediaItem *item = library[@(strtoull([value UTF8String], NULL, 10))];
         if (item) [items addObject:item];
     }
     if (!items.count) return;
     self.queueItems = items;
-    // Kept only if what's playing is in it (activeQueueIndex drops it otherwise).
-    self.queueConfirmed = YES;
+    // Kept if what's playing turns out to be in it (the player may not say for a moment).
+    self.queueConfirmed = NO;
+    self.queueSetAt = [NSDate date];
 }
 
 /** Index of the now-playing item in Faceclaw's queue; forgets the queue once the player has left it. */
@@ -334,6 +337,8 @@ static NSString *const kSavedQueueKey = @"faceclaw.music.queue";
         self.queueConfirmed = YES;
         return found;
     }
+    // Nothing reported as playing (just launched, or stopped): no reason to forget the queue.
+    if (!now) return -1;
     // Either the player hasn't switched over yet, or it has moved on to another queue.
     if (self.queueConfirmed || -[self.queueSetAt timeIntervalSinceNow] > kQueueConfirmSeconds) {
         self.queueItems = nil;
