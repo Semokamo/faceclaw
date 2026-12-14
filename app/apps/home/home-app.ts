@@ -2,9 +2,6 @@ import { GrayImage } from "../../graphics/image";
 import { renderIcon } from "../../graphics/icons";
 import { type InputEvent } from "../../ui/gestures";
 import { type Layer, type LayerContext } from "../../ui/layers";
-import { wantBandTwist } from "../../native/band-twist-demand";
-import { mediaControllerBridge } from "../../native/media-controller";
-import { stepBrightness } from "../../ui/shell/brightness-picker-layer";
 import { createInProcessWindow, type InProcessAppOptions, type InProcessWindow } from "../../ui/shell/in-process-window";
 import { shell } from "../../ui/shell/shell";
 import { HOME_WINDOW_ID, LAUNCHER_WINDOW_ID } from "../../ui/shell/window-ids";
@@ -262,21 +259,10 @@ export class HomeLayer implements Layer {
   }
 }
 
-/** Volume changes by this much a twist step. */
-const HUB_VOLUME_STEP = 5;
-
-function hubTwist(direction: 1 | -1): void {
-  const media = mediaControllerBridge.snapshot();
-  const volume = media.available && media.playbackState === "playing" ? mediaControllerBridge.getMediaVolumePercent() : -1;
-  if (volume >= 0) mediaControllerBridge.setMediaVolumePercent(Math.max(0, Math.min(100, volume + direction * HUB_VOLUME_STEP)));
-  else stepBrightness(direction);
-}
-
 export function createHomeWindow(options: InProcessAppOptions, launchApp: (appId: string) => void): InProcessWindow {
   let layer: HomeLayer | null = null;
   let foreground = false;
   let screenOn = true;
-  let releaseTwist: (() => void) | null = null;
   const sync = (): void => layer?.setActive(foreground && screenOn);
   const app = createInProcessWindow({
     appId: "home",
@@ -293,17 +279,12 @@ export function createHomeWindow(options: InProcessAppOptions, launchApp: (appId
     onForegroundChanged: (isForeground) => {
       foreground = isForeground;
       sync();
-      // In front, pinch-and-twist is the volume while music plays, else the brightness.
-      releaseTwist?.();
-      releaseTwist = isForeground ? wantBandTwist("home", hubTwist) : null;
     },
     setScreenOn: (on) => {
       screenOn = on;
       sync();
     },
     onClosed: () => {
-      releaseTwist?.();
-      releaseTwist = null;
       layer?.setActive(false);
       options.onClosed();
     },

@@ -941,7 +941,7 @@ export const neuralBandTwistScrollSetting = new ConfigSettingBoolean({
   storageKey: "neuralBand.twistScroll",
   defaultValue: false,
   description:
-    "Hold an index-finger pinch and turn your wrist to scroll, like the ring. The band then streams its gyroscope all the time, which costs band and phone battery.",
+    "Hold an index-finger pinch and turn your wrist to scroll, like the ring. Off, the twist changes the volume while music plays, else the brightness.",
 });
 
 export const neuralBandHapticsSetting = new ConfigSettingBoolean({
