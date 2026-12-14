@@ -413,6 +413,8 @@ function chatLayerEnv() {
     } },
     '../../ui/shell/shell': { shell: { getAssistantConversations: () => env.store, hasOverlay: () => false } },
     './voice-draft': { VoiceDraft: class { active = false; text = ''; status = ''; cancel() {} } },
+    './handwrite-draft': { HandwriteDraft: class { active = false; text = ''; status = ''; farsi = false; pause() {} clear() {} } },
+    '../../native/settings-store': { getStringSetting: (_key, fallback) => fallback, setStringSetting() {} },
   });
   createAiChatWindow({ actions: {}, setSurfaceVisible() {}, onClosed() {} });
   const layer = windowOptions.baseLayer;

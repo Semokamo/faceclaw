@@ -12,6 +12,8 @@ import { WindowMenuLayer } from "../../ui/window-menu";
 import { createInProcessWindow, type InProcessAppOptions, type InProcessWindow } from "../../ui/shell/in-process-window";
 import { shell } from "../../ui/shell/shell";
 import { VoiceDraft } from "./voice-draft";
+import { HandwriteDraft } from "./handwrite-draft";
+import { getStringSetting, setStringSetting } from "../../native/settings-store";
 
 /** The transcript's scrollbar, hugging the window's right padding, and the gap the text keeps from it. */
 const SCROLLBAR_WIDTH = 2;
@@ -36,6 +38,11 @@ const RULE_VALUE = 65;
 const SCROLLBAR_VALUE = 110;
 /** How often a held redraw checks whether the dialog over the chat has closed. */
 const OVERLAY_RECHECK_MS = 300;
+/** Talk or write by hand: the last one used, which a tap starts. */
+type InputMode = "talk" | "write";
+const INPUT_MODE_KEY = "aiChat.inputMode";
+/** Lines of the message being written shown under the conversation. */
+const WRITTEN_LINES = 3;
 
 class AiChatLayer implements Layer {
   readonly acceptsDirectional = true;
@@ -47,10 +54,112 @@ class AiChatLayer implements Layer {
     font: UiFont; width: number; text: string; lines: string[];
   }>();
   readonly draft: VoiceDraft;
+  readonly hand: HandwriteDraft;
+  /** What was said (finished captures) and not yet sent. */
+  private spoken = "";
+  private mode: InputMode = getStringSetting(INPUT_MODE_KEY, "talk") === "write" ? "write" : "talk";
+  /** The window's stack, from the last input, for the options a finished capture opens. */
+  private ctx: LayerContext | null = null;
+  /** Whether the options open when a capture finishes (a tap, or a pause); not after back. */
+  private optionsAfterCapture = true;
 
   constructor(private readonly conversations: AssistantConversations, options: InProcessAppOptions) {
     this.draft = new VoiceDraft(options.actions, () => shell.prepareChatVoiceCapture(),
-      () => this.requestRender(), (text) => this.send(text));
+      () => this.requestRender(), (text) => this.spokenDone(text));
+    this.hand = new HandwriteDraft(() => this.requestRender(), () => this.openOptions());
+  }
+
+  /** Talking or writing, or something said or written waiting to be sent. */
+  get composing(): boolean {
+    return this.draft.active || this.hand.active || Boolean(this.message());
+  }
+
+  /** Everything said and written so far. */
+  private message(): string {
+    return [this.spoken, this.hand.text].filter(Boolean).join(" ").trim();
+  }
+
+  private setMode(mode: InputMode): void {
+    this.mode = mode;
+    setStringSetting(INPUT_MODE_KEY, mode);
+  }
+
+  /** Start talking or writing (the last used way, or `mode`). */
+  private startInput(mode: InputMode = this.mode): void {
+    if (this.conversations.current().session?.isTurnActive()) return;
+    if (!shell.isAssistantAvailable()) { shell.showAlert(shell.assistantSetupHint()); return; }
+    if (mode === "write") {
+      const kit = shell.handwritingKit();
+      if (!kit) { shell.showAlert("Connect the Neural Band to write by hand."); return; }
+      this.setMode("write");
+      this.hand.start(kit);
+      return;
+    }
+    this.setMode("talk");
+    this.optionsAfterCapture = true;
+    void this.draft.start();
+  }
+
+  /** A capture finished: keep it, and offer to send. */
+  private spokenDone(text: string): void {
+    this.spoken = [this.spoken, text].filter(Boolean).join(" ");
+    if (this.optionsAfterCapture) this.openOptions();
+    this.requestRender();
+  }
+
+  /** Done for now: stop listening or writing, then the options (send, more, switch, discard). */
+  private finishInput(): void {
+    if (this.draft.active) {
+      // The options open once the last words are in (spokenDone).
+      this.draft.release();
+      return;
+    }
+    this.hand.pause();
+    this.openOptions();
+  }
+
+  private openOptions(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    this.hand.pause();
+    ctx.stack.clearToBase();
+    const empty = () => !this.message();
+    const items: MenuItem[] = [
+      { label: "Send", disabled: empty, onSelect: (menuCtx) => {
+        menuCtx.stack.clearToBase();
+        const text = this.message();
+        this.discard();
+        if (text) this.send(text);
+      } },
+      { label: this.mode === "write" ? "Keep writing" : "Talk more", onSelect: (menuCtx) => {
+        menuCtx.stack.clearToBase();
+        setTimeout(() => this.startInput(), 0);
+      } },
+      ...(this.mode === "write" ? [{ label: this.hand.farsi ? "Write English" : "Write Farsi", onSelect: (menuCtx: LayerContext) => {
+        menuCtx.stack.clearToBase();
+        this.hand.toggleLanguage();
+        setTimeout(() => this.startInput("write"), 0);
+      } }] : []),
+      { label: this.mode === "write" ? "Switch to talking" : "Switch to writing", onSelect: (menuCtx) => {
+        menuCtx.stack.clearToBase();
+        const next: InputMode = this.mode === "write" ? "talk" : "write";
+        setTimeout(() => this.startInput(next), 0);
+      } },
+      { label: "Discard", onSelect: (menuCtx) => {
+        menuCtx.stack.clearToBase();
+        this.discard();
+      } },
+    ];
+    ctx.stack.push(new WindowMenuLayer(null, items));
+    this.requestRender();
+  }
+
+  /** Forget what was said and written. */
+  discard(): void {
+    this.draft.cancel();
+    this.hand.clear();
+    this.spoken = "";
+    this.requestRender();
   }
   start(render: () => void): () => void {
     // While a shell dialog (the assistant's reply, voice input) is over the chat, hold the
@@ -102,8 +211,12 @@ class AiChatLayer implements Layer {
     image.drawText(font, left + width - modelWidth, padding.top, truncateText(font, model, modelWidth), MODEL_VALUE);
     image.drawText(font, left, padding.top, truncateText(font, this.conversations.title(), width - modelWidth - HEADER_GAP), TITLE_VALUE);
 
-    const state = this.draft.active ? this.draft.status : record.session?.status || this.draft.status;
-    const heard = this.draft.active && this.draft.text ? wrapText(font, this.draft.text, width).slice(-DRAFT_LINES) : [];
+    // What is being said or written goes under the conversation, as the next message.
+    const written = [this.message(), this.draft.active ? this.draft.text : ""].filter(Boolean).join(" ");
+    const state = this.draft.active ? this.draft.status
+      : this.hand.active ? this.hand.status
+      : record.session?.status || this.draft.status || this.hand.status || (written ? "Tap: send options" : "");
+    const heard = written ? wrapText(font, written, width).slice(-(this.hand.active || !this.draft.active ? WRITTEN_LINES : DRAFT_LINES)) : [];
     const activityRows = (state ? 1 : 0) + heard.length;
     const bottom = size.height - padding.bottom;
     const activityTop = bottom - activityRows * step;
@@ -125,7 +238,7 @@ class AiChatLayer implements Layer {
       lines.push({ text: "", color: 0, x: left });
     }
     if (lines.length) lines.pop();
-    else lines.push({ text: "Ask anything", color: EMPTY_VALUE, x: left });
+    else lines.push({ text: this.mode === "write" ? "Tap to write" : "Tap to talk", color: EMPTY_VALUE, x: left });
     this.maxFirstLine = Math.max(0, lines.length - visible);
     const first = this.firstLine === null ? this.maxFirstLine : Math.min(this.firstLine, this.maxFirstLine);
     for (let row = 0; row < visible; row++) {
@@ -145,7 +258,18 @@ class AiChatLayer implements Layer {
     }
     return image;
   }
-  handleInput(event: InputEvent): void {
+  handleInput(event: InputEvent, ctx: LayerContext): void {
+    this.ctx = ctx;
+    // Writing by hand: the thumb's swipes edit (move, new line, undo a fix).
+    if (this.hand.active) {
+      switch (event.type) {
+        case "swipe-left": this.hand.edit("left"); return;
+        case "swipe-right": this.hand.edit("right"); return;
+        case "swipe-down": this.hand.edit("newline"); return;
+        case "swipe-up": this.hand.edit("undo"); return;
+        default: break;
+      }
+    }
     switch (event.type) {
       case "scroll-up": case "swipe-up":
         this.firstLine = Math.max(0, (this.firstLine ?? this.maxFirstLine) - 3); return;
@@ -154,41 +278,39 @@ class AiChatLayer implements Layer {
         this.firstLine = next >= this.maxFirstLine ? null : next; return;
       }
       case "click":
-        // Tap to talk (the Neural Band has no hold-and-release): a tap starts
-        // listening, the next one sends.
-        if (this.draft.active) { this.draft.release(); return; }
-        if (!this.conversations.current().session?.isTurnActive()) {
-          if (!shell.isAssistantAvailable()) { shell.showAlert(shell.assistantSetupHint()); return; }
-          void this.draft.start();
-        }
+        // A tap starts talking or writing (the way used last); the next one stops and
+        // offers to send. Something waiting to be sent: its options again.
+        if (this.draft.active || this.hand.active) this.finishInput();
+        else if (this.message()) this.openOptions();
+        else this.startInput();
         return;
-      case "long-press":
-        if (!this.conversations.current().session?.isTurnActive()) {
-          if (!shell.isAssistantAvailable()) { shell.showAlert(shell.assistantSetupHint()); return; }
-          void this.draft.start();
+      case "double-click":
+        // Back: stop (keeping what was said or written), else leave.
+        if (this.draft.active || this.hand.active) {
+          this.optionsAfterCapture = false;
+          if (this.draft.active) this.draft.release();
+          this.hand.pause();
+          return;
         }
+        shell.yieldFocusToSidebar();
         return;
-      case "long-press-release": this.draft.release(); return;
-      case "double-click": this.draft.cancel(); shell.yieldFocusToSidebar(); return;
       default: return;
     }
   }
   menuItems(): MenuItem[] {
     const record = this.conversations.current();
-    const busy = () => this.draft.active || Boolean(record.session?.isTurnActive());
+    const busy = () => this.draft.active || this.hand.active || Boolean(record.session?.isTurnActive());
     const external = assistantBackendSetting.get() === "external";
     const submenu = (ctx: LayerContext, title: string, items: MenuItem[]) => ctx.stack.push(new WindowMenuLayer(title, items, true));
     return [
-      // The same as a tap in the chat: listen, then the next tap sends.
+      // The same as a tap in the chat, in that way (and it becomes the way a tap starts).
       { label: "Talk", disabled: () => busy(), onSelect: (ctx) => {
         ctx.stack.clearToBase();
-        if (!shell.isAssistantAvailable()) { shell.showAlert(shell.assistantSetupHint()); return; }
-        setTimeout(() => { void this.draft.start(); }, 0);
+        setTimeout(() => this.startInput("talk"), 0);
       } },
-      { label: "Handwrite", disabled: () => busy(), onSelect: (ctx) => {
+      { label: "Write by hand", disabled: () => busy(), onSelect: (ctx) => {
         ctx.stack.clearToBase();
-        // Once the menu's gesture has finished routing; the text arrives as receiveTextInput.
-        setTimeout(() => { if (!shell.startHandwritingInput()) shell.showAlert("Connect the Neural Band to handwrite."); }, 0);
+        setTimeout(() => this.startInput("write"), 0);
       } },
       ...(external ? [{ label: "Sessions and model managed by bridge", disabled: true, onSelect: () => {} }] : []),
       { label: "New session", disabled: () => external || busy(), onSelect: (ctx) => {
@@ -230,16 +352,22 @@ export function createAiChatWindow(options: InProcessAppOptions): InProcessWindo
   const app = createInProcessWindow({
     ...options,
     appId: "ai-chat", windowId: "ai-chat", title: "AI Chat", iconLetter: "AI", icon: "message-circle", closeable: true,
-    baseLayer: layer, holdToTalk: true,
+    // A tap is the chat's (talk or write, then send options); its menu is in the system
+    // menu (AI Chat options), reached with the band's hold.
+    baseLayer: layer,
     isVoiceCapturing: () => layer.draft.active,
     onSystemMenuOpened: () => layer.draft.cancel(),
     onAppMenuOpened: () => layer.draft.cancel(),
-    setScreenOn: (on) => { if (!on) layer.draft.cancel(); },
-    setSurfaceVisible: (visible) => { if (!visible) layer.draft.cancel(); options.setSurfaceVisible(visible); },
+    setScreenOn: (on) => { if (!on) layer.discard(); },
+    setSurfaceVisible: (visible) => { if (!visible) layer.discard(); options.setSurfaceVisible(visible); },
     menuItems: () => layer.menuItems(),
-    receiveTextInput: (text) => { if (!layer.draft.active) layer.send(text); },
-    onClosed: () => { unsubscribe(); layer.draft.cancel(); options.onClosed(); },
+    receiveTextInput: (text) => { if (!layer.composing) layer.send(text); },
+    onClosed: () => { unsubscribe(); layer.discard(); options.onClosed(); },
   });
+  // Opening the app starts a fresh chat; older ones are under Switch session.
+  const conversations = shell.getAssistantConversations();
+  const current = conversations.current();
+  if ((current.session?.transcript ?? current.history?.transcript ?? []).length > 0) conversations.create();
   unsubscribe = layer.start(app.requestRender);
   return app;
 }

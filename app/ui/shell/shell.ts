@@ -2013,6 +2013,13 @@ class Shell {
     return true;
   }
 
+  /** The band's recognizer and the writer's choices, for an app that writes by hand in its own window (AI Chat), or null. */
+  handwritingKit(): { source: HandwritingSource; wordLists: WordLists; preferences?: HandwritingPreferences } | null {
+    const source = this.config.handwritingSource?.();
+    if (!source || this.activeHandwritingLayer) return null;
+    return { source, wordLists: this.config.handwritingWordLists ?? { english: () => null, persian: () => null }, preferences: this.config.handwritingPreferences };
+  }
+
   /** Whether the system menu would offer Handwriting (a source is connected). */
   isHandwritingAvailable(): boolean {
     return this.config.handwritingSource?.() != null;
