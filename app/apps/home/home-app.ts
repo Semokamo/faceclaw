@@ -17,6 +17,7 @@ import { NotificationsCard } from "./notifications-card";
 import { WeatherCard } from "./weather-card";
 import { MusicCard } from "./music-card";
 import { requestTelegramFavorites } from "../telegram/telegram-favorites";
+import { onTodayStepsChanged, todaySteps } from "../../health/today-steps";
 import { HUB_CARDS, onHubCardsChanged, shownHubCardIds } from "./home-card-layout";
 import { formatClockDate, formatClockTime } from "../../ui/clock-format";
 
@@ -25,6 +26,28 @@ export const HOME_SURFACE_ID = "window:home";
 
 /** One card on the right half: its title, the app a tap opens, and its content. */
 type HomeCard = { title: string; appId: string; create: () => GlanceWidget };
+
+/** Gap between the steps icon and the count. */
+const STEPS_ICON_GAP = 4;
+const STEPS_VALUE = 200;
+
+/** Today's step count with a footprints icon, or null without a count. */
+function stepsBlock(): { width: number; height: number; draw: (image: GrayImage, left: number, top: number) => void } | null {
+  const steps = todaySteps();
+  if (steps === null) return null;
+  const font = glanceFont.medium();
+  const text = steps.toLocaleString("en-US");
+  const icon = renderIcon("footprints", font.lineHeight);
+  const iconWidth = icon ? icon.width + STEPS_ICON_GAP : 0;
+  return {
+    width: iconWidth + Math.ceil(font.measureText(text)),
+    height: font.lineHeight,
+    draw: (image, left, top) => {
+      if (icon) image.drawImage(icon, left, top);
+      image.drawText(font, left + iconWidth, top, text, STEPS_VALUE);
+    },
+  };
+}
 
 /** The Apps card: a tap opens the app grid. */
 class AppsCard implements GlanceWidget {
@@ -101,6 +124,7 @@ export class HomeLayer implements Layer {
   private readonly left = new SystemCardWidget({ hideClock: true });
   private card: GlanceWidget | null = null;
   private active = false;
+  private offSteps: (() => void) | null = null;
   private cards: HomeCard[] = homeCards();
 
   constructor(
@@ -123,9 +147,12 @@ export class HomeLayer implements Layer {
     this.active = active;
     if (active) {
       this.left.start(this.requestRender);
+      this.offSteps = onTodayStepsChanged(this.requestRender);
       this.startCard();
     } else {
       this.left.stop();
+      this.offSteps?.();
+      this.offSteps = null;
       this.card?.stop();
       this.card = null;
     }
@@ -193,7 +220,8 @@ export class HomeLayer implements Layer {
     const font = glanceFont.medium();
     const date = suffix ? `${suffix}  ${formatClockDate(now)}` : formatClockDate(now);
     const weather = systemWeatherBlock();
-    const below = font.lineHeight + (weather ? CLOCK_MARGIN + weather.height : 0);
+    const steps = stepsBlock();
+    const below = font.lineHeight + (weather ? CLOCK_MARGIN + weather.height : 0) + (steps ? CLOCK_MARGIN + steps.height : 0);
     const room = y + height - top - below - 2 * CLOCK_MARGIN;
     // Both rows at one size: the size "88" fits in half the room.
     const pixel = pixelClockPixel(WIDEST_ROW, width - 2 * CLOCK_MARGIN, (room - CLOCK_ROW_GAP) / 2, CLOCK_TALLNESS);
@@ -209,7 +237,12 @@ export class HomeLayer implements Layer {
       cursor += CLOCK_MARGIN - CLOCK_ROW_GAP;
     }
     image.drawText(font, x + Math.round((width - font.measureText(date)) / 2), cursor, date, DATE_VALUE);
-    if (weather) weather.draw(image, x + Math.round((width - weather.width) / 2), cursor + font.lineHeight + CLOCK_MARGIN);
+    cursor += font.lineHeight + CLOCK_MARGIN;
+    if (weather) {
+      weather.draw(image, x + Math.round((width - weather.width) / 2), cursor);
+      cursor += weather.height + CLOCK_MARGIN;
+    }
+    if (steps) steps.draw(image, x + Math.round((width - steps.width) / 2), cursor);
   }
 
   handleInput(event: InputEvent, ctx: LayerContext): void {
