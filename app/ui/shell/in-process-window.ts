@@ -237,7 +237,8 @@ export function createInProcessWindow(options: InProcessWindowOptions): InProces
       // it).
       if ((options.holdOpensMenu && event.type === "long-press" && stack.isAtBase()) ||
           (!options.holdToTalk && event.type === "short-then-long-press") ||
-          (options.holdToTalk && event.type === "click" && stack.isAtBase())) {
+          // While it listens, a tap is the app's (it sends what was said), not the menu.
+          (options.holdToTalk && event.type === "click" && stack.isAtBase() && !options.isVoiceCapturing?.())) {
         openWindowMenu();
         await render(frameId);
         return;
