@@ -6,7 +6,7 @@ const { dailySummary } = require("../.test-build/app/health/health-derive.js");
 function render(data) {
   const draws = [];
   const font = { lineHeight: 21, measureText: (text) => text.length * 10 };
-  const image = { width: 288, height: 144, drawText(font, x, y, text) {
+  const image = { width: 288, height: 144, drawRect() {}, fillRect() {}, drawImage() {}, drawText(font, x, y, text) {
     assert.ok(x >= 0 && x + font.measureText(text) <= 288, `horizontal overflow: ${text}`);
     assert.ok(y >= 0 && y + font.lineHeight <= 144, `vertical overflow: ${text}`);
     draws.push(text);

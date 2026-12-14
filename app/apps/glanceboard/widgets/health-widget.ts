@@ -1,4 +1,5 @@
 import { type GrayImage } from "../../../graphics/image";
+import { renderIcon } from "../../../graphics/icons";
 import { getDefaultMediumFont, getDefaultSmallFont } from "../../../graphics/ui-fonts";
 import { dailySummary, nextBucketStart } from "../../../health/health-derive";
 import { drawHealthCard, type HealthCardData } from "../../../health/health-card";
@@ -57,6 +58,6 @@ export class HealthWidget implements GlanceWidget {
   }
 
   paint(image: GrayImage): void {
-    drawHealthCard(image, this.data, getDefaultSmallFont(), getDefaultMediumFont());
+    drawHealthCard(image, this.data, getDefaultSmallFont(), getDefaultMediumFont(), renderIcon);
   }
 }
