@@ -105,6 +105,9 @@ jobs:
           npm ci
           npm install -g nativescript
 
+      - name: Stamp the build
+        run: echo "export const BUILD_STAMP = \"${GITHUB_SHA::8} $(date -u '+%Y-%m-%d %H:%M') UTC\";" > app/build-stamp.ts
+
       - name: Typecheck
         run: npx tsc --noEmit -p tsconfig.json
 

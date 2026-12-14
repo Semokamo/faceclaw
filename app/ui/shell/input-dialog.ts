@@ -1,8 +1,8 @@
 import { GrayImage } from "../../graphics/image";
 import { wrapText, truncateText } from "../../graphics/textwrap";
-import { getDefaultSmallFont } from "../../graphics/ui-fonts";
+import { getDefaultMediumFont, getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { Menu, type MenuDrawArgs } from "../menu-core";
-import { listRowHeight } from "../metrics";
+import { lineStep, listRowHeight } from "../metrics";
 import { minWindowHeight, minWindowTop, screenHeight, screenWidth } from "./geometry";
 
 /**
@@ -86,7 +86,6 @@ const LOW_TEXT_LINES = 3;
 /** A low dialog's gap above the screen's bottom edge. */
 const LOW_BOTTOM_MARGIN = 6;
 /** Pitch of the dialog's text lines. */
-const TEXT_LINE_PITCH = 16;
 
 /**
  * A wrapping menu of dialog rows, laid out and drawn the way paintInputDialog
@@ -114,12 +113,15 @@ function drawMenuRow({ image, item, x, y, selected }: MenuDrawArgs<InputDialogRo
 /** Paint the dialog onto `image` (an already-painted canvas of the layers below). */
 export function paintInputDialog<T extends InputDialogRow>(image: GrayImage, content: InputDialogContent<T>): number {
   const font = getDefaultSmallFont();
+  // The answer (and thinking) in the medium font, bigger than the header and menu.
+  const body = getDefaultMediumFont();
+  const linePitch = lineStep(body);
   const menuRowH = listRowHeight(font);
   const menu = content.menu;
   const rowCount = menu?.items.length ?? 0;
   // Reserve space for the actual number of rows this menu has, or one row for the hint.
   const reservedRows = rowCount > 0 ? rowCount : content.hint ? 1 : 0;
-  const lowHeight = 12 + font.lineHeight + 12 + LOW_TEXT_LINES * TEXT_LINE_PITCH + reservedRows * menuRowH + 8;
+  const lowHeight = 12 + font.lineHeight + 12 + LOW_TEXT_LINES * linePitch + reservedRows * menuRowH + 8;
   const height = content.low ? Math.min(dialogH(), lowHeight) : dialogH();
   const top = content.low ? screenHeight() - height - LOW_BOTTOM_MARGIN : dialogY();
 
@@ -138,24 +140,24 @@ export function paintInputDialog<T extends InputDialogRow>(image: GrayImage, con
 
   const textBottom = top + height - reservedRows * menuRowH - 8;
   const textTop = headerY + font.lineHeight + 12;
-  const maxLines = Math.max(1, ((textBottom - textTop) / TEXT_LINE_PITCH) | 0);
+  const maxLines = Math.max(1, ((textBottom - textTop) / linePitch) | 0);
 
   // The tail of a long message stays in view: it is what was said last (or
   // where the phone keyboard is typing). Scrolling back shows earlier lines.
   const thinking = content.thinking?.trim()
-    ? wrapText(font, content.thinking.trim(), textMaxWidth() - 2 * THINKING_INSET).map((text) => ({ text, thinking: true }))
+    ? wrapText(body, content.thinking.trim(), textMaxWidth() - 2 * THINKING_INSET).map((text) => ({ text, thinking: true }))
     : [];
-  const lines = [...thinking, ...wrapText(font, content.text, textMaxWidth()).map((text) => ({ text, thinking: false }))];
+  const lines = [...thinking, ...wrapText(body, content.text, textMaxWidth()).map((text) => ({ text, thinking: false }))];
   const maxScroll = Math.max(0, lines.length - maxLines);
   const firstLine = maxScroll - Math.min(maxScroll, Math.max(0, content.scrollBack ?? 0));
   const shown = lines.slice(firstLine, firstLine + maxLines);
   const boxRows = shown.filter((line) => line.thinking).length;
   if (boxRows) {
     const boxTop = textTop - 2;
-    image.drawRoundedRect(left - THINKING_INSET, boxTop, textMaxWidth() + THINKING_INSET, boxRows * TEXT_LINE_PITCH + 2, THINKING_BOX, THINKING_INSET);
+    image.drawRoundedRect(left - THINKING_INSET, boxTop, textMaxWidth() + THINKING_INSET, boxRows * linePitch + 2, THINKING_BOX, THINKING_INSET);
   }
   shown.forEach((line, index) => {
-    image.drawText(font, left, textTop + index * TEXT_LINE_PITCH, line.text, line.thinking ? THINKING_TEXT : 235);
+    image.drawText(body, left, textTop + index * linePitch, line.text, line.thinking ? THINKING_TEXT : 235);
   });
 
   if (menu && rowCount > 0) {

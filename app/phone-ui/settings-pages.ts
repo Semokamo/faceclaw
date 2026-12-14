@@ -5,6 +5,7 @@ import { launcherEntries } from "../apps/launcher";
 import { FOLDER_NAME_MAX_LENGTH, getFolderAssignments, getFolders, renameFolder, resolveFolderName, setAppFolder } from "../apps/launcher/launcher-folders";
 import { telegramClient } from "../apps/telegram/telegram-app";
 import { type TelegramChatKind } from "../apps/telegram/telegram-client";
+import { BUILD_STAMP } from "../build-stamp";
 import { openConversationsPage } from "./conversations-page";
 import { openDestinationsPage } from "./destinations-page";
 import { telegramAnonymousSetting } from "../apps/telegram/telegram-settings";
@@ -42,6 +43,8 @@ export function settingsRootSpec(model: SettingsViewModel): SettingsPageSpec {
     },
     sections: () => {
       const sections: SettingsSection[] = [
+        // Which build is installed.
+        { rows: [{ kind: "info", label: "Build", value: BUILD_STAMP }] },
         {
           header: "Glasses",
           rows: [

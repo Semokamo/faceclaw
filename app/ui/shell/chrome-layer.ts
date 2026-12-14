@@ -1264,6 +1264,11 @@ const AMBIENT_CARD_GAP = 4;
 const AMBIENT_CARD_PADDING_X = 8;
 const AMBIENT_CARD_PADDING_Y = 4;
 const AMBIENT_MAX_LINES_PER_CARD = 3;
+/** A card's level bar: its height, gap above it, and shades. */
+const AMBIENT_LEVEL_HEIGHT = 8;
+const AMBIENT_LEVEL_GAP = 4;
+const AMBIENT_LEVEL_BORDER = 90;
+const AMBIENT_LEVEL_FILL = 200;
 
 /**
  * Paint the active ambient cards bottom-up: the oldest card sits at the very
@@ -1284,7 +1289,8 @@ function drawAmbientCards(image: GrayImage, right: number, parts?: Plane[]): voi
   let bottom = bandBottom - AMBIENT_CARD_MARGIN;
   for (const card of cards) {
     const lines = [card.title, ...card.lines].slice(0, 1 + AMBIENT_MAX_LINES_PER_CARD);
-    const height = 2 * AMBIENT_CARD_PADDING_Y + lines.length * lineStep(font);
+    const levelRoom = card.level === undefined ? 0 : AMBIENT_LEVEL_GAP + AMBIENT_LEVEL_HEIGHT;
+    const height = 2 * AMBIENT_CARD_PADDING_Y + lines.length * lineStep(font) + levelRoom;
     const y = bottom - height;
     if (y < bandTop + windowHeaderHeight()) break;
     const target = parts ? new GrayImage(image.width, image.height, 0) : image;
@@ -1298,6 +1304,12 @@ function drawAmbientCards(image: GrayImage, right: number, parts?: Plane[]): voi
         truncateText(font, lines[index]!, textWidth),
         index === 0 ? 220 : 160,
       );
+    }
+    if (card.level !== undefined) {
+      const barY = y + AMBIENT_CARD_PADDING_Y + lines.length * lineStep(font) + AMBIENT_LEVEL_GAP;
+      const level = Math.max(0, Math.min(100, card.level));
+      target.drawRect(x + AMBIENT_CARD_PADDING_X, barY, textWidth, AMBIENT_LEVEL_HEIGHT, AMBIENT_LEVEL_BORDER);
+      target.fillRect(x + AMBIENT_CARD_PADDING_X + 1, barY + 1, Math.round((textWidth - 2) * level / 100), AMBIENT_LEVEL_HEIGHT - 2, AMBIENT_LEVEL_FILL);
     }
     if (parts) {
       let key = ambientKeys.get(card.id);

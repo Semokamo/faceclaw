@@ -1,6 +1,8 @@
 import { GrayImage } from "../../graphics/image";
 import { getDefaultSmallFont } from "../../graphics/ui-fonts";
-import { addImuListener, imuPitchDegrees, setImuReportEnabled, type ImuReading } from "../../native/imu";
+import { addCompassListener, setCompassEnabled } from "../../native/compass";
+import { addImuListener, imuPitchDegrees, setImuReportEnabled } from "../../native/imu";
+import { calibrateHeading, normalizeHeading } from "../compass/calibration";
 import { neuralBand, type BandPointerEvent } from "../../native/neural-band";
 import { getStringSetting, setStringSetting } from "../../native/settings-store";
 import { type InputEvent } from "../../ui/gestures";
@@ -33,7 +35,7 @@ const SPEEDS = { slow: 6, normal: 10, fast: 16 } as const;
 type Speed = keyof typeof SPEEDS;
 const SPEED_ORDER: readonly Speed[] = ["slow", "normal", "fast"];
 /** Which band axis moves the cursor sideways and which up/down, and their signs (tuned on the glasses). */
-/** What moves the cursor: the band (wrist rotation) or the glasses (head tilt). */
+/** What moves the cursor: the band (wrist rotation) or the glasses (the head looking around). */
 type Follow = "band" | "glasses";
 type Mapping = { horizontalAxis: number; verticalAxis: number; flipX: boolean; flipY: boolean; speed: Speed; follow: Follow };
 /**
@@ -47,13 +49,19 @@ const AXES = 3;
 /** Shown when the band sends no movement this long after Canvas opens. */
 const NO_MOTION_MS = 3000;
 /**
- * Following the glasses: their accelerometer gives the head's tilt only (no turning left and
- * right), so looking up/down moves the cursor up/down and tilting toward a shoulder sideways.
- * Cursor pixels per degree of tilt, by speed (Speed), and the stream's pace code.
+ * Following the glasses: looking up/down (their accelerometer) moves the cursor up/down, and
+ * turning the head left/right (their compass, as Navigate uses) sideways.
+ * Cursor pixels per degree, by speed (Speed), and the accelerometer stream's pace code.
  */
 const GLASSES_SPEEDS = { slow: 8, normal: 14, fast: 22 } as const;
 const IMU_REPORT_PACE = 200;
-/** Weight of each new glasses sample in the smoothed tilt (the accelerometer is noisy). */
+const COMPASS_OWNER = "canvas";
+
+/** The signed turn from `from` to `to` (degrees, -180..180): positive is clockwise (to the right). */
+function angleBetween(from: number, to: number): number {
+  return ((to - from + 540) % 360) - 180;
+}
+/** Weight of each new glasses sample in the smoothed angles (both sensors are noisy). */
 const GLASSES_SMOOTHING = 0.35;
 const NO_BAND_TEXT = "No hand movement from the Neural Band: is it connected?";
 
@@ -83,8 +91,8 @@ class CanvasLayer implements Layer {
   private stopPointer: (() => void) | null = null;
   private status = "";
   /** Following the glasses: the smoothed tilt, and the tilt the centre stands for. */
-  private tilt: { pitch: number; roll: number } | null = null;
-  private tiltZero: { pitch: number; roll: number } | null = null;
+  private tilt: { pitch: number; heading: number | null } | null = null;
+  private tiltZero: { pitch: number; heading: number | null } | null = null;
   private stopImu: (() => void) | null = null;
   /** When pointer mode was asked for, until the band's first movement arrives. */
   private waitingSince: number | null = null;
@@ -117,21 +125,38 @@ class CanvasLayer implements Layer {
     if (this.mapping.follow !== "glasses") return;
     this.tilt = null;
     this.tiltZero = null;
-    const off = addImuListener((reading) => this.glasses(reading));
+    const off = addImuListener((reading) => this.glassesPitch(imuPitchDegrees(reading)));
+    const offCompass = addCompassListener((event) => {
+      if (event.headingDegrees >= 0) this.glassesHeading(normalizeHeading(calibrateHeading(event.headingDegrees)));
+    });
     setImuReportEnabled(true, IMU_REPORT_PACE);
+    setCompassEnabled(true, COMPASS_OWNER);
     this.stopImu = () => {
       off();
+      offCompass();
       setImuReportEnabled(false, IMU_REPORT_PACE);
+      setCompassEnabled(false, COMPASS_OWNER);
     };
   }
 
-  private glasses(reading: ImuReading): void {
-    const pitch = imuPitchDegrees(reading);
-    const roll = (Math.atan2(reading.y, reading.z) * 180) / Math.PI;
-    const tilt = this.tilt
-      ? { pitch: this.tilt.pitch + (pitch - this.tilt.pitch) * GLASSES_SMOOTHING, roll: this.tilt.roll + (roll - this.tilt.roll) * GLASSES_SMOOTHING }
-      : { pitch, roll };
-    this.tilt = tilt;
+  private glassesPitch(pitch: number): void {
+    const tilt = this.tilt ?? { pitch, heading: null };
+    this.tilt = { ...tilt, pitch: tilt.pitch + (pitch - tilt.pitch) * GLASSES_SMOOTHING };
+    this.glasses();
+  }
+
+  private glassesHeading(heading: number): void {
+    const tilt = this.tilt ?? { pitch: 0, heading: null };
+    // Around the circle: 359° to 1° is 2°, not 358°.
+    const smoothed = tilt.heading === null ? heading : normalizeHeading(tilt.heading + angleBetween(tilt.heading, heading) * GLASSES_SMOOTHING);
+    this.tilt = { ...tilt, heading: smoothed };
+    if (this.tiltZero && this.tiltZero.heading === null) this.tiltZero = { ...this.tiltZero, heading: smoothed };
+    this.glasses();
+  }
+
+  private glasses(): void {
+    const tilt = this.tilt;
+    if (!tilt) return;
     this.tiltZero ??= { ...tilt };
     if (this.waitingSince !== null) {
       this.waitingSince = null;
@@ -140,7 +165,8 @@ class CanvasLayer implements Layer {
     const scale = GLASSES_SPEEDS[this.mapping.speed];
     const { x, y } = this.center();
     const cursor = {
-      x: Math.max(0, Math.min(this.size.width - 1, x + (tilt.roll - this.tiltZero.roll) * scale)),
+      x: Math.max(0, Math.min(this.size.width - 1,
+        x + (tilt.heading === null || this.tiltZero.heading === null ? 0 : angleBetween(this.tiltZero.heading, tilt.heading)) * scale)),
       // Looking up moves the cursor up.
       y: Math.max(0, Math.min(this.size.height - 1, y - (tilt.pitch - this.tiltZero.pitch) * scale)),
     };
@@ -216,7 +242,7 @@ class CanvasLayer implements Layer {
       image.drawLine(x, y - CURSOR_ARM, x, y + CURSOR_ARM, CURSOR_VALUE);
     }
     const hint = this.status || (this.strokes.length ? "" : this.mapping.follow === "glasses"
-      ? "Tilt your head to move · pinch and hold to draw"
+      ? "Look around to move · pinch and hold to draw"
       : "Move your hand to move · pinch and hold to draw");
     if (hint) {
       const font = getDefaultSmallFont();

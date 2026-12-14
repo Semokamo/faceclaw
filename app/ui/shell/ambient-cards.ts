@@ -16,6 +16,8 @@ export type AmbientCard = {
   title: string;
   /** Dimmer detail lines (fact, action items); painted in order, truncated to fit. */
   lines: string[];
+  /** A level (0..100) drawn as a bar under the lines, e.g. the volume or brightness. */
+  level?: number;
   expiresAtMs: number;
 };
 

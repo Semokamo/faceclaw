@@ -1,5 +1,5 @@
 import { GrayImage, type UiFont } from "../../graphics/image";
-import { getDefaultSmallFont } from "../../graphics/ui-fonts";
+import { getDefaultMediumFont } from "../../graphics/ui-fonts";
 import { truncateText, wrapText } from "../../graphics/textwrap";
 import { ASSISTANT_MODEL_CHOICES, assistantModelLabel, resolveAssistantModel } from "../../assistant/models";
 import type { AssistantTranscriptEntry } from "../../assistant/session";
@@ -84,7 +84,8 @@ class AiChatLayer implements Layer {
     const size = ctx.stack.getBaseSize();
     const { padding } = size;
     const image = new GrayImage(size.width, size.height);
-    const font = getDefaultSmallFont();
+    // The medium font: easier to read than the small one at a glance.
+    const font = getDefaultMediumFont();
     const step = font.lineHeight + LINE_GAP;
     // Header: the conversation on the left, the model faint on the right. Then the
     // conversation, and only while something is happening (listening, thinking, a tool
