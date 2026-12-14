@@ -432,7 +432,7 @@ export const appSwitcherPositionSetting = new ConfigSettingEnum<AppSwitcherPosit
   id: "app-switcher-position",
   label: "App switcher position",
   storageKey: "display.appSwitcherPosition",
-  defaultValue: "bottom",
+  defaultValue: "popup",
   values: ["left", "right", "bottom", "popup"],
   // The RayNeo iO's 220 rows can't spare a bottom row: a side strip by default there.
   dynamicDefault: () => (glassesTypeSetting.get() === "rayneo-io" ? "left" : undefined),
@@ -510,13 +510,24 @@ export const displayLayoutSetting = new ConfigSettingEnumWithLegacy<DisplayLayou
   id: "display-mode",
   label: "Display mode",
   storageKey: "display.layout",
-  defaultValue: "band-middle",
+  defaultValue: "band-bottom",
   values: DISPLAY_LAYOUT_VALUES,
   formatValue: displayLayoutLabel,
   isDisabled: (value) => value === "fullscreen" && !fullScreenAvailable(),
   description:
     "Band: a window band (see Band height), at the height in your field of view you choose. Tall: full-height windows. Full Screen: full-height windows across the display's whole width; it needs the app switcher at the bottom or as a popup, and turns depth off, since windows reach the display's edges. Navigate and Terminal can override this. Open apps reopen in the new size.",
 }, legacyDisplayLayout);
+
+/** The Persian face (ui-fonts.ts FARSI_FONT_KEY and FarsiFont; keep in sync). */
+export const farsiFontSetting = new ConfigSettingEnum<"auto" | "smooth" | "sharp" | "pixel">({
+  id: "farsi-font",
+  label: "Farsi font",
+  storageKey: "display.farsiFont",
+  defaultValue: "auto",
+  values: ["auto", "smooth", "sharp", "pixel"],
+  formatValue: (value) => ({ auto: "Auto", smooth: "Smooth", sharp: "Sharp bold", pixel: "Pixel (Unifont)" })[value],
+  description: "How Persian text is drawn. Smooth is Vazirmatn; Sharp bold keeps its strokes apart on the glasses; Pixel is a crisp 16px pixel face. Auto is Sharp bold with a Terminus UI font, else Smooth.",
+});
 
 export type BandHeight = "standard" | "taller" | "large";
 
@@ -614,7 +625,7 @@ export const statusBarVisibilitySetting = new ConfigSettingEnum<StatusBarVisibil
   id: "status-bar-visibility",
   label: "Status bar visibility",
   storageKey: "display.statusBarVisibility",
-  defaultValue: "always",
+  defaultValue: "switcher",
   values: ["always", "switcher"],
   formatValue: (value) => value === "switcher" ? "In app switcher" : "Always",
   description:

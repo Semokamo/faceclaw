@@ -5,9 +5,11 @@ import { launcherEntries } from "../apps/launcher";
 import { FOLDER_NAME_MAX_LENGTH, getFolderAssignments, getFolders, renameFolder, resolveFolderName, setAppFolder } from "../apps/launcher/launcher-folders";
 import { telegramClient } from "../apps/telegram/telegram-app";
 import { type TelegramChatKind } from "../apps/telegram/telegram-client";
+import { openConversationsPage } from "./conversations-page";
+import { telegramAnonymousSetting } from "../apps/telegram/telegram-settings";
 import { favoriteChatIds, MAX_FAVORITES, onFavoritesChanged, toggleFavoriteChat } from "../apps/telegram/telegram-favorites";
 import { appleHealthProblem, appleHealthSyncAvailable, connectAppleHealth } from "../health/apple-health-sync";
-import { bandHeightSetting, bandWidthSetting, keepAwakeSetting, displayLayoutSetting, googleCloudApiKeySetting, googleCloudKey, googleMapsApiKeySetting, googleSpeechModelSetting, googleTranslateSetting, useGoogleTranslate, voiceProviderSetting, newNotificationDisplaySetting, screenTimeoutSetting, onAnySettingChanged, phoneInputStyleSetting, type PhoneInputStyle } from "../ui/dashboard-settings";
+import { bandHeightSetting, bandWidthSetting, farsiFontSetting, keepAwakeSetting, displayLayoutSetting, googleCloudApiKeySetting, googleCloudKey, googleMapsApiKeySetting, googleSpeechModelSetting, googleTranslateSetting, useGoogleTranslate, voiceProviderSetting, newNotificationDisplaySetting, screenTimeoutSetting, onAnySettingChanged, phoneInputStyleSetting, type PhoneInputStyle } from "../ui/dashboard-settings";
 import { aiServerLine, openAiServerPage } from "./ai-server-settings";
 import { healthShortcutSection } from "./health-shortcut";
 import { openChoicePage, openSettingsPage, openTextPage, type SettingsPageSpec, type SettingsRow, type SettingsSection } from "./settings-list";
@@ -45,6 +47,7 @@ export function settingsRootSpec(model: SettingsViewModel): SettingsPageSpec {
             { kind: "nav", label: "Display mode", value: displayLayoutSetting.displayValue(), open: openDisplayModePage },
             { kind: "nav", label: "Band height", value: bandHeightSetting.displayValue(), open: () => openEnumPage(bandHeightSetting) },
             { kind: "nav", label: "Band width", value: bandWidthSetting.displayValue(), open: () => openEnumPage(bandWidthSetting) },
+            { kind: "nav", label: "Farsi font", value: farsiFontSetting.displayValue(), open: () => openEnumPage(farsiFontSetting) },
             { kind: "nav", label: "Screen timeout", value: screenTimeoutSetting.displayValue(), open: () => openEnumPage(screenTimeoutSetting) },
             { kind: "nav", label: "Notification pop-ups", value: newNotificationDisplaySetting.displayValue(), open: () => openEnumPage(newNotificationDisplaySetting) },
             ...(global.isIOS ? [{ kind: "switch" as const, label: "Stay awake in background", on: keepAwakeSetting.get(), set: (on: boolean) => keepAwakeSetting.set(on) }] : []),
@@ -62,7 +65,8 @@ export function settingsRootSpec(model: SettingsViewModel): SettingsPageSpec {
           rows: [
             { kind: "nav", label: "Hub cards", value: `${hubCardLayout().filter((card) => card.shown).length} shown`, open: openHubCardsPage },
             { kind: "nav", label: "App folders", value: `${getFolders().size}`, open: openAppFoldersPage },
-            { kind: "nav", label: "Telegram favourites", value: `${favoriteChatIds().length}`, open: openFavoritesPage },
+            { kind: "nav", label: "Telegram", value: `${favoriteChatIds().length}`, open: openFavoritesPage },
+            { kind: "nav", label: "Conversations", open: openConversationsPage },
           ],
         },
         {
@@ -281,7 +285,7 @@ function openAppFolderChoice(app: { appId: string; label: string }): void {
 
 function openFavoritesPage(): void {
   openSettingsPage({
-    title: "Telegram favourites",
+    title: "Telegram",
     watch: (refresh) => {
       const offs = [onFavoritesChanged(refresh), telegramClient().onChange(refresh)];
       return () => { for (const off of offs) off(); };
@@ -291,6 +295,10 @@ function openFavoritesPage(): void {
       if (client.state !== "ready") return [{ footer: "Sign in to Telegram on the glasses first.", rows: [] }];
       const favorites = favoriteChatIds();
       return [
+        {
+          footer: "Open chats without marking their messages as seen.",
+          rows: [{ kind: "switch", label: "Read anonymously", on: telegramAnonymousSetting.get(), set: (on: boolean) => { telegramAnonymousSetting.set(on); } }],
+        },
         {
           header: "Favourites",
           footer: `They show on the hub's Telegram card. Up to ${MAX_FAVORITES}; tap one to remove it.`,

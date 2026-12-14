@@ -69,7 +69,17 @@ export type InputDialogContent<T extends InputDialogRow = InputDialogRow> = {
    * need, near the bottom of the screen, below where the eyes rest.
    */
   low?: boolean;
+  /** The model's reasoning, drawn dim in a box above the text (Hey Even's tap to show). */
+  thinking?: string;
+  /** Lines scrolled back from the end (the tail shows by default); clamped. */
+  scrollBack?: number;
 };
+
+/** Gray of the thinking text and its box. */
+const THINKING_TEXT = 120;
+const THINKING_BOX = 60;
+/** The thinking box's inner margin. */
+const THINKING_INSET = 4;
 
 /** Lines of text a low dialog shows (the latest ones). */
 const LOW_TEXT_LINES = 3;
@@ -102,7 +112,7 @@ function drawMenuRow({ image, item, x, y, selected }: MenuDrawArgs<InputDialogRo
 }
 
 /** Paint the dialog onto `image` (an already-painted canvas of the layers below). */
-export function paintInputDialog<T extends InputDialogRow>(image: GrayImage, content: InputDialogContent<T>): void {
+export function paintInputDialog<T extends InputDialogRow>(image: GrayImage, content: InputDialogContent<T>): number {
   const font = getDefaultSmallFont();
   const menuRowH = listRowHeight(font);
   const menu = content.menu;
@@ -131,12 +141,22 @@ export function paintInputDialog<T extends InputDialogRow>(image: GrayImage, con
   const maxLines = Math.max(1, ((textBottom - textTop) / TEXT_LINE_PITCH) | 0);
 
   // The tail of a long message stays in view: it is what was said last (or
-  // where the phone keyboard is typing).
-  const wrapped = wrapText(font, content.text, textMaxWidth());
-  const firstLine = Math.max(0, wrapped.length - maxLines);
-  for (let index = firstLine; index < wrapped.length; index++) {
-    image.drawText(font, left, textTop + (index - firstLine) * TEXT_LINE_PITCH, wrapped[index]!, 235);
+  // where the phone keyboard is typing). Scrolling back shows earlier lines.
+  const thinking = content.thinking?.trim()
+    ? wrapText(font, content.thinking.trim(), textMaxWidth() - 2 * THINKING_INSET).map((text) => ({ text, thinking: true }))
+    : [];
+  const lines = [...thinking, ...wrapText(font, content.text, textMaxWidth()).map((text) => ({ text, thinking: false }))];
+  const maxScroll = Math.max(0, lines.length - maxLines);
+  const firstLine = maxScroll - Math.min(maxScroll, Math.max(0, content.scrollBack ?? 0));
+  const shown = lines.slice(firstLine, firstLine + maxLines);
+  const boxRows = shown.filter((line) => line.thinking).length;
+  if (boxRows) {
+    const boxTop = textTop - 2;
+    image.drawRoundedRect(left - THINKING_INSET, boxTop, textMaxWidth() + THINKING_INSET, boxRows * TEXT_LINE_PITCH + 2, THINKING_BOX, THINKING_INSET);
   }
+  shown.forEach((line, index) => {
+    image.drawText(font, left, textTop + index * TEXT_LINE_PITCH, line.text, line.thinking ? THINKING_TEXT : 235);
+  });
 
   if (menu && rowCount > 0) {
     // Row boxes are one pitch apart, the last ending 6px above the dialog's bottom edge.
@@ -148,5 +168,6 @@ export function paintInputDialog<T extends InputDialogRow>(image: GrayImage, con
     // covering the selected bottom rows (Follow-up, Keep writing, Discard).
     image.drawText(font, left, top + height - menuRowH, truncateText(font, content.hint, textMaxWidth()), HINT_VALUE);
   }
+  return maxScroll;
 }
 

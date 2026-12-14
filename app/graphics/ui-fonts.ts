@@ -8,7 +8,7 @@
  * broadcast, matching the old getDefaultSmallFont pattern (these getters are
  * called per menu row per paint).
  */
-import { getFont, type BdfFont } from "./bdffont";
+import { getFont, getTerminusFont, getUnifontArabic, type BdfFont } from "./bdffont";
 import type { GrayImage, UiFont } from "./image";
 import { TtfFont } from "./ttf-font";
 import { bundledFontPath, ensurePreinstalledFonts, getInstalledFont, installedFontPath } from "./installed-fonts";
@@ -19,7 +19,8 @@ import { setRtlFaceProvider, type RtlFace } from "./rtl-text";
 export type BitmapFace = "terminus" | "terminusv";
 
 export type UiFontSelection =
-  | { kind: "bitmap"; face: BitmapFace }
+  /** size and bold: Terminus only (TerminusV ships one size); absent means 12, regular. */
+  | { kind: "bitmap"; face: BitmapFace; size?: number; bold?: boolean }
   | { kind: "ttf"; file: string; size: number };
 
 export const UI_FONT_SELECTION_KEY = "display.uiFont2";
@@ -42,6 +43,13 @@ const MAX_SIZE_GROWTH = 48;
 export const SMALL_FONT_MIN_LINE_HEIGHT = 8;
 export const SMALL_FONT_MAX_LINE_HEIGHT = 21;
 
+/** Terminus sizes the UI text may use (within the small font's line-height range), smallest first. */
+export const TERMINUS_UI_SIZES = [12, 14, 16, 18, 20] as const;
+/** The Terminus sizes headings (medium) and titles (large) use beside each UI size. */
+const TERMINUS_MEDIUM: Record<number, number> = { 12: 16, 14: 18, 16: 20, 18: 22, 20: 24 };
+const TERMINUS_LARGE: Record<number, number> = { 12: 24, 14: 28, 16: 28, 18: 32, 20: 32 };
+const TERMINUS_DEFAULT_SIZE = 12;
+
 /** Whether a small-font selection at this path+size satisfies the UI bound. */
 export function uiFontSizeAllowed(path: string, size: number): boolean {
   ensurePreinstalledFonts(); // the default selection may precede any picker use
@@ -59,7 +67,10 @@ export function parseFontSelection(raw: string): UiFontSelection | null {
     if (typeof parsed !== "object" || parsed === null) return null;
     const sel = parsed as Record<string, unknown>;
     if (sel.kind === "bitmap" && (sel.face === "terminus" || sel.face === "terminusv")) {
-      return { kind: "bitmap", face: sel.face };
+      const size = (TERMINUS_UI_SIZES as readonly unknown[]).includes(sel.size) ? sel.size as number : undefined;
+      return sel.face === "terminus" && (size || sel.bold === true)
+        ? { kind: "bitmap", face: sel.face, ...(size ? { size } : {}), ...(sel.bold === true ? { bold: true } : {}) }
+        : { kind: "bitmap", face: sel.face };
     }
     if (
       sel.kind === "ttf" &&
@@ -114,7 +125,8 @@ export function setTerminalFontSelection(selection: UiFontSelection): void {
 /** Human label for a selection, e.g. "Inter Light 16" or "Terminus". */
 export function fontSelectionLabel(selection: UiFontSelection): string {
   if (selection.kind === "bitmap") {
-    return selection.face === "terminusv" ? "TerminusV" : "Terminus";
+    if (selection.face === "terminusv") return "TerminusV";
+    return `Terminus ${selection.size ?? TERMINUS_DEFAULT_SIZE}${selection.bold ? " Bold" : ""}`;
   }
   const installed = getInstalledFont(selection.file);
   const face = installed ? `${installed.family}${installed.style ? ` ${installed.style}` : ""}` : selection.file;
@@ -127,6 +139,9 @@ type UiFontRole = "small" | "medium" | "large";
 
 /** Keys whose change re-resolves the UI fonts (the glasses type picks the default size). */
 const UI_FONT_KEYS: readonly string[] = [UI_FONT_SELECTION_KEY, LEGACY_UI_FONT_KEY, GLASSES_TYPE_KEY];
+/** The Persian face (dashboard-settings.ts farsiFontSetting; keep the key and values in sync). */
+export const FARSI_FONT_KEY = "display.farsiFont";
+export type FarsiFont = "auto" | "smooth" | "sharp" | "pixel";
 
 /**
  * The three role fonts for one selection source, resolved lazily and cached
@@ -167,6 +182,7 @@ function installInvalidation(): void {
       if (fonts.keys.includes(key)) fonts.clear();
     }
     if (key === TERMINAL_FONT_SELECTION_KEY) cachedTerminalConfig = null;
+    if (key === FARSI_FONT_KEY || UI_FONT_KEYS.includes(key)) rtlFaces.clear();
   });
 }
 
@@ -201,7 +217,15 @@ function resolveRole(selection: UiFontSelection, role: UiFontRole): UiFont {
         : resolveTtf(selection, role === "medium" ? MEDIUM_MIN_LINE_HEIGHT : LARGE_MIN_LINE_HEIGHT);
     if (font) return font;
   }
-  return bitmapForRole(selection.kind === "bitmap" ? selection.face : "terminus", role);
+  return selection.kind === "bitmap" && selection.face === "terminus" && (selection.size || selection.bold)
+    ? terminusForRole(selection.size ?? TERMINUS_DEFAULT_SIZE, selection.bold === true, role)
+    : bitmapForRole(selection.kind === "bitmap" ? selection.face : "terminus", role);
+}
+
+/** Terminus at the chosen size for UI text, larger for headings and titles. */
+function terminusForRole(size: number, bold: boolean, role: UiFontRole): BdfFont {
+  const pick = role === "small" ? size : role === "medium" ? TERMINUS_MEDIUM[size]! : TERMINUS_LARGE[size]!;
+  return getTerminusFont(pick, bold) ?? bitmapForRole("terminus", role);
 }
 
 // Only the small (12px) bitmap font has a TerminusV alternative (it ships no
@@ -298,6 +322,33 @@ export function getTerminalFontConfig(): TerminalFontConfig {
 
 /** The bundled face for Persian and Arabic: none of the UI faces has those letters. */
 const RTL_FACE_FILE = "Vazirmatn-Regular.ttf";
+/** The sharp face: Vazirmatn Bold with edges pushed toward full on, so strokes stay apart on the 16-level display. */
+const RTL_SHARP_FACE_FILE = "Vazirmatn-Bold.ttf";
+const RTL_SHARP_GAMMA = 0.4;
+
+/** The Persian face chosen; Auto is sharp beside a bitmap (Terminus) UI font, smooth beside a smooth one. */
+function farsiFont(): Exclude<FarsiFont, "auto"> {
+  const chosen = getStringSetting(FARSI_FONT_KEY, "auto") as FarsiFont;
+  if (chosen === "smooth" || chosen === "sharp" || chosen === "pixel") return chosen;
+  return getUiFontSelection().kind === "bitmap" ? "sharp" : "smooth";
+}
+
+/** A bitmap face as an RtlFace (its glyphs drawn in the visual order given). */
+function bitmapRtlFace(font: BdfFont): RtlFace {
+  const glyphs = (text: string) => Array.from(text, (ch) => font.getGlyph(ch.codePointAt(0)!)).filter((glyph) => glyph !== undefined);
+  return {
+    ascent: font.ascent,
+    lineHeight: font.lineHeight,
+    measureVisual: (text) => glyphs(text).reduce((sum, glyph) => sum + glyph.dwidthX, 0),
+    drawVisual: (image, x, y, text, value) => {
+      let pen = x;
+      for (const glyph of glyphs(text)) {
+        (image as GrayImage).drawGlyph(font, glyph, pen, y, value);
+        pen += glyph.dwidthX;
+      }
+    },
+  };
+}
 /** Smallest pixel size tried when fitting the face to a line height. */
 const RTL_FACE_MIN_SIZE = 6;
 /**
@@ -315,11 +366,13 @@ function rtlFaceFor(lineHeight: number): RtlFace | null {
   const cached = rtlFaces.get(lineHeight);
   if (cached !== undefined) return cached;
   let face: RtlFace | null = null;
-  if (global.isAndroid || global.isIOS) {
-    const path = bundledFontPath(RTL_FACE_FILE);
+  const kind = global.isAndroid || global.isIOS ? farsiFont() : "smooth";
+  if (kind === "pixel") face = bitmapRtlFace(getUnifontArabic());
+  else if (global.isAndroid || global.isIOS) {
+    const path = bundledFontPath(kind === "sharp" ? RTL_SHARP_FACE_FILE : RTL_FACE_FILE);
     const room = Math.floor(lineHeight * RTL_FACE_LINE_SHARE);
     for (let size = room; size >= RTL_FACE_MIN_SIZE && !face; size--) {
-      const font = TtfFont.load(path, size);
+      const font = kind === "sharp" ? TtfFont.load(path, size, RTL_SHARP_GAMMA) : TtfFont.load(path, size);
       if (!font) break; // missing file or no renderer: no size will load
       if (font.lineHeight <= room) {
         face = {

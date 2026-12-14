@@ -3,6 +3,8 @@ declare const FaceclawConfigPort: any
 
 // Apply transferred preferences before settings getters or app workers load.
 FaceclawConfigPort.processPendingRequest()
+// This release's look (no bottom bar, lower band), once.
+require('./ui/chrome-migration').applyChromeMigration()
 require('./phone-ui/onboarding-register.ios')
 // Opt-in analytics (app/analytics/), started once the app is up.
 Application.on(Application.launchEvent, () => {

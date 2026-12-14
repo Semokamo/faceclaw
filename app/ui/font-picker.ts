@@ -9,7 +9,7 @@
  * overrides of the UI font (UiFontOverride, which add an "inherit" face
  * ahead of the others).
  */
-import { getFont } from "../graphics/bdffont";
+import { getFont, getTerminusFont } from "../graphics/bdffont";
 import { GrayImage, type UiFont } from "../graphics/image";
 import { TtfFont } from "../graphics/ttf-font";
 import { listInstalledFonts, type InstalledFont } from "../graphics/installed-fonts";
@@ -22,6 +22,7 @@ import {
   getUiFontSelection,
   setTerminalFontSelection,
   setUiFontSelection,
+  TERMINUS_UI_SIZES,
   type BitmapFace,
   type UiFontOverride,
   type UiFontSelection,
@@ -74,7 +75,7 @@ type FontFamily = {
 /** The draft being edited: inherit, a bitmap face, or a TTF family + style + size. */
 type Draft =
   | { kind: "inherit" }
-  | { kind: "bitmap"; face: BitmapFace }
+  | { kind: "bitmap"; face: BitmapFace; size: number; bold: boolean }
   | { kind: "ttf"; family: FontFamily; font: InstalledFont; size: number };
 
 const ROWS = ["face", "weight", "size", "save"] as const;
@@ -109,7 +110,13 @@ export class FontPickerLayer implements Layer {
       selection.kind === "bitmap" && this.options.bitmapFaces.some((b) => b.face === selection.face)
         ? selection.face
         : this.options.bitmapFaces[0]?.face ?? "terminus";
-    return { kind: "bitmap", face };
+    const bitmap = selection?.kind === "bitmap" ? selection : null;
+    return { kind: "bitmap", face, size: bitmap?.size ?? TERMINUS_UI_SIZES[0], bold: bitmap?.bold === true };
+  }
+
+  /** Terminus in a UI font picker: its sizes and bold are offered (TerminusV and the terminal's: one size). */
+  private bitmapSized(): boolean {
+    return this.draft.kind === "bitmap" && this.draft.face === "terminus" && this.options.sizeAllowed !== undefined;
   }
 
   private draftSelection(): UiFontSelection | null {
@@ -117,7 +124,9 @@ export class FontPickerLayer implements Layer {
       case "inherit":
         return null;
       case "bitmap":
-        return { kind: "bitmap", face: this.draft.face };
+        return this.bitmapSized() && (this.draft.size !== TERMINUS_UI_SIZES[0] || this.draft.bold)
+          ? { kind: "bitmap", face: this.draft.face, size: this.draft.size, ...(this.draft.bold ? { bold: true } : {}) }
+          : { kind: "bitmap", face: this.draft.face };
       case "ttf":
         return { kind: "ttf", file: this.draft.font.fileName, size: this.draft.size };
     }
@@ -130,6 +139,7 @@ export class FontPickerLayer implements Layer {
       const font = TtfFont.load(this.draft.font.path, this.draft.size);
       if (font) return font;
     }
+    if (this.bitmapSized() && this.draft.kind === "bitmap") return getTerminusFont(this.draft.size, this.draft.bold) ?? getFont("terminus12");
     return this.draft.kind === "bitmap" && this.draft.face === "terminusv"
       ? getFont("terminusv12")
       : getFont("terminus12");
@@ -206,7 +216,7 @@ export class FontPickerLayer implements Layer {
   }
 
   private rowDisabled(row: RowId): boolean {
-    return (row === "weight" || row === "size") && this.draft.kind !== "ttf";
+    return (row === "weight" || row === "size") && this.draft.kind !== "ttf" && !this.bitmapSized();
   }
 
   private rowValue(row: RowId): string {
@@ -218,6 +228,7 @@ export class FontPickerLayer implements Layer {
       }
       return this.draft.family.label;
     }
+    if (this.draft.kind === "bitmap" && this.bitmapSized()) return row === "weight" ? (this.draft.bold ? "Bold" : "Regular") : String(this.draft.size);
     if (this.draft.kind !== "ttf") return "-";
     if (row === "weight") return this.draft.font.style || "Regular";
     return String(this.draft.size);
@@ -265,7 +276,7 @@ export class FontPickerLayer implements Layer {
       items.push({
         label: `${bitmap.label} (bitmap)`,
         onSelect: (innerCtx) => {
-          this.draft = { kind: "bitmap", face: bitmap.face };
+          this.draft = { kind: "bitmap", face: bitmap.face, size: this.draft.kind === "bitmap" ? this.draft.size : TERMINUS_UI_SIZES[0], bold: this.draft.kind === "bitmap" && this.draft.bold };
           innerCtx.stack.pop();
         },
       });
@@ -319,6 +330,14 @@ export class FontPickerLayer implements Layer {
   }
 
   private openWeightMenu(ctx: LayerContext): void {
+    if (this.draft.kind === "bitmap" && this.bitmapSized()) {
+      const bitmap = this.draft;
+      openModalMenu(ctx, "Weight", [false, true].map((bold): MenuItem => ({
+        label: bold ? "Bold" : "Regular",
+        onSelect: (innerCtx) => { this.draft = { ...bitmap, bold }; innerCtx.stack.pop(); },
+      })), bitmap.bold ? 1 : 0);
+      return;
+    }
     if (this.draft.kind !== "ttf") return;
     const draft = this.draft;
     const items = draft.family.fonts.map((font): MenuItem => ({
@@ -332,6 +351,14 @@ export class FontPickerLayer implements Layer {
   }
 
   private openSizeMenu(ctx: LayerContext): void {
+    if (this.draft.kind === "bitmap" && this.bitmapSized()) {
+      const bitmap = this.draft;
+      openModalMenu(ctx, "Size", TERMINUS_UI_SIZES.map((size): MenuItem => ({
+        label: String(size),
+        onSelect: (innerCtx) => { this.draft = { ...bitmap, size }; innerCtx.stack.pop(); },
+      })), Math.max(0, TERMINUS_UI_SIZES.indexOf(bitmap.size as (typeof TERMINUS_UI_SIZES)[number])));
+      return;
+    }
     if (this.draft.kind !== "ttf") return;
     const draft = this.draft;
     const sizes = FONT_SIZE_CHOICES.filter((size) =>

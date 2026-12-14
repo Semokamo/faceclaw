@@ -65,6 +65,9 @@ export class DirectAssistantBackend {
     let cancelled = false;
     let streamHandle: LlmStreamHandle | null = null;
     let priorText = "";
+    // Reasoning across the turn's tool-loop iterations.
+    let priorThinking = "";
+    let lastThinking = "";
     let deadline: ReturnType<typeof setTimeout> | null = null;
     const clearDeadline = () => { if (deadline !== null) clearTimeout(deadline); deadline = null; };
 
@@ -101,6 +104,11 @@ export class DirectAssistantBackend {
           if (cancelled) return;
           options.callbacks.onTextDelta(delta, priorText + textSoFar);
         },
+        onThinkingDelta: (_delta, thinkingSoFar) => {
+          if (cancelled) return;
+          options.callbacks.onThinkingDelta?.(priorThinking + thinkingSoFar);
+          lastThinking = priorThinking + thinkingSoFar;
+        },
         onDone: (result) => {
           streamHandle = null;
           if (cancelled) return;
@@ -111,6 +119,7 @@ export class DirectAssistantBackend {
           const fullText = priorText + result.text;
           options.callbacks.onTextDelta("", fullText);
           priorText = fullText ? `${fullText}\n\n` : "";
+          priorThinking = lastThinking ? `${lastThinking}\n\n` : "";
           // Record what the model produced this iteration.
           const assistantContent: LlmContentBlock[] = result.content.length
             ? result.content

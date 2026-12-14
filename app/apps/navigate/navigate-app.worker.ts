@@ -12,7 +12,7 @@ import { GrayImage } from "../../graphics/image";
 import { flattenPlanesWithDraws, planesFingerprint, type Plane } from "../../graphics/plane";
 import { prepareFrameDraws } from "../../graphics/glyph-wire";
 import { getFont } from "../../graphics/bdffont";
-import { getDefaultSmallFont } from "../../graphics/ui-fonts";
+import { getDefaultMediumFont, getDefaultSmallFont } from "../../graphics/ui-fonts";
 import * as frameTimings from "../../native/frame-timings";
 import { getActiveDisplay } from "../../native/active-display";
 import {
@@ -78,7 +78,7 @@ import {
   type CompassEvent,
   type TrackedLocation,
 } from "./navigation-sensors";
-import { canShowMap, fetchMapImage, mapTurns, fetchRoute, fetchRoutes, geocodeForward, isMapsConfigured, supportsTransit } from "../../native/maps-provider";
+import { canShowMap, fetchMapImage, fetchRoute, fetchRoutes, geocodeForward, isMapsConfigured, supportsTransit } from "../../native/maps-provider";
 import {
   MAPBOX_TOKEN_SETTING_KEY,
   type GeocodeCandidate,
@@ -98,8 +98,6 @@ const PANEL_X = MAP_SIZE + 10;
 const PANEL_INSET = 8;
 /** Clear space between the footer hint line and what ends above it (the idle list, the map-mode map). */
 const FOOTER_GAP = 8;
-/** Map refetch policy knobs (design doc: never per-fix, only when stale). */
-const BEARING_BUCKET_DEG = 15;
 const MOVE_REFRESH_FRACTION = 0.15;
 const IDLE_REFRESH_MS = 5_000;
 const IDLE_REFRESH_MIN_MOVE_M = 10;
@@ -121,7 +119,6 @@ const HEADING_STEP_DEG = 4;
 /** Our claim on the shared glasses magnetometer (see setCompassEnabled). */
 const COMPASS_OWNER = "navigate";
 
-const largeFont = getFont("terminus32");
 const mediumFont = getFont("terminus24");
 const smallFont = getDefaultSmallFont();
 
@@ -243,6 +240,55 @@ type DestinationEdit = {
 };
 let editing: DestinationEdit | null = null;
 
+// Address suggestions while an address is typed: the closest matches, scroll to pick one.
+/** navigateDestinationAddressDraftSetting's storage key (dashboard-settings.ts). */
+const ADDRESS_DRAFT_KEY = "navigate.destinationAddressDraft";
+const SUGGEST_DELAY_MS = 600;
+const SUGGEST_MIN_CHARS = 3;
+const SUGGEST_COUNT = 4;
+let suggestions: GeocodeCandidate[] = [];
+let suggestionIndex = -1;
+let suggestTimer: ReturnType<typeof setTimeout> | null = null;
+let suggestQuery = "";
+
+function suggestionText(candidate: GeocodeCandidate): string {
+  return candidate.placeFormatted ? `${candidate.name}, ${candidate.placeFormatted}` : candidate.name;
+}
+
+/** Look the typed address up (debounced), nearest first. */
+function scheduleSuggestions(): void {
+  if (suggestTimer !== null) clearTimeout(suggestTimer);
+  suggestTimer = setTimeout(() => {
+    suggestTimer = null;
+    const query = navigateDestinationAddressDraftSetting.get().trim();
+    if (query === suggestQuery) return;
+    suggestQuery = query;
+    if (query.length < SUGGEST_MIN_CHARS || !isMapsConfigured()) {
+      suggestions = [];
+      suggestionIndex = -1;
+      render();
+      return;
+    }
+    const position = currentPosition();
+    geocodeForward(query, position ? { longitude: position[0], latitude: position[1] } : null, SUGGEST_COUNT)
+      .then((found) => {
+        if (query !== suggestQuery) return;
+        suggestions = [...found].sort((a, b) => (a.distanceMeters ?? Infinity) - (b.distanceMeters ?? Infinity));
+        suggestionIndex = -1;
+        render();
+      })
+      .catch(() => { /* typing on; the next lookup may work */ });
+  }, SUGGEST_DELAY_MS);
+}
+
+function clearSuggestions(): void {
+  if (suggestTimer !== null) clearTimeout(suggestTimer);
+  suggestTimer = null;
+  suggestions = [];
+  suggestionIndex = -1;
+  suggestQuery = "";
+}
+
 let mapMode: MapMode = "follow";
 let zoomOffset = 0;
 let mapImage: GrayImage | null = null;
@@ -252,8 +298,11 @@ let mapLastFetchAtMs = 0;
 let mapLastFetchCenter: [number, number] | null = null;
 let mapNextRetryAtMs = 0;
 let mapLastError = "";
-/** Bearing the current map image was rendered with (its "up"), for follow mode. */
-let mapFetchedBearingDeg = 0;
+/** The map picture's scale (pixels round the world at its zoom) and centre, to draw the route and position on it. */
+let mapWorldPixels = 0;
+let mapFetchedCenter: [number, number] | null = null;
+/** While navigating, a tap swaps the see-through guidance for a full-window map, north up. */
+let fullMap = false;
 
 // Glasses compass: the same firmware feed and wearer calibration as the
 // Compass app, so the position chevron shows where the wearer is looking
@@ -286,6 +335,7 @@ onSettingsStoreChanged((key) => {
   // Edit token, and the idle page changes shape once one is set. So do the
   // distance unit and time format (Settings > Customization), for the
   // guidance panel.
+  if (editing?.setting === navigateDestinationAddressDraftSetting && key === ADDRESS_DRAFT_KEY) scheduleSuggestions();
   if (
     key.startsWith("navigate.") ||
     key === MAPBOX_TOKEN_SETTING_KEY ||
@@ -573,6 +623,7 @@ function adoptRoute(route: Route): void {
   progress = null;
   phase = "navigating";
   mapMode = "follow";
+  fullMap = false;
   zoomOffset = 0;
   statusMessage = "";
   resetMapState();
@@ -803,16 +854,13 @@ function desiredMapView(): { camera: StaticMapCamera; key: string; path: Array<[
   const position = currentPosition();
   if (!position) return null;
   const zoom = currentZoom();
-  // Google's map picture doesn't turn: it stays north up, and turning needn't fetch a new one.
-  const bearing = phase === "map" || !mapTurns() ? 0 : Math.round(currentBearing() / BEARING_BUCKET_DEG) * BEARING_BUCKET_DEG;
-  const path =
-    follower && progress
-      ? simplifyPath(follower.routeSliceAround(progress.alongMeters, 250, 3000), 80)
-      : [];
+  // North up: the guidance map turns with the wearer's head on the phone (paintMiniMap),
+  // and the route is drawn over the picture here, bright over the dimmed roads.
+  const bearing = 0;
   return {
     camera: { kind: "center", longitude: position[0], latitude: position[1], zoom, bearingDeg: bearing },
-    key: `c|${zoom.toFixed(2)}|${bearing}|${routeGeneration}`,
-    path,
+    key: `c|${zoom.toFixed(2)}|${bearing}|${routeGeneration}|${fullMap ? "full" : "mini"}`,
+    path: [],
   };
 }
 
@@ -846,13 +894,15 @@ function maybeRefreshMap(): void {
     ...mapDimensions(),
     routePath: view.path.length >= 2 ? view.path : undefined,
   })
-    .then(({ image, bearingDeg }) => {
+    .then(({ image, worldPixels }) => {
       if (generation !== routeGeneration) return; // Route/mode changed mid-fetch.
       mapInFlight = false;
       levelMap(image);
+      if (phase === "navigating") dimMap(image);
+      mapWorldPixels = worldPixels;
+      mapFetchedCenter = view.camera.kind === "center" ? [view.camera.longitude, view.camera.latitude] : null;
       mapImage = image;
       mapFetchedKey = view.key;
-      mapFetchedBearingDeg = bearingDeg;
       mapLastFetchAtMs = Date.now();
       mapLastFetchCenter = view.camera.kind === "center" ? [view.camera.longitude, view.camera.latitude] : null;
       mapLastError = "";
@@ -872,9 +922,14 @@ function maybeRefreshMap(): void {
  * whole window down to the footer hint.
  */
 function mapDimensions(): { width: number; height: number } {
-  return phase === "map" && window
-    ? { width: window.viewportWidth, height: Math.max(1, footerY(window.viewport) - FOOTER_GAP) }
-    : { width: MAP_SIZE, height: MAP_SIZE };
+  if (phase === "map" && window) return { width: window.viewportWidth, height: Math.max(1, footerY(window.viewport) - FOOTER_GAP) };
+  if (fullMap && window) return { width: window.viewportWidth, height: Math.max(1, window.viewportHeight - topRowHeight(window.viewport)) };
+  return { width: MINI_FETCH, height: MINI_FETCH };
+}
+
+/** Dim the roads so the route, drawn at full brightness over them, stands out. */
+function dimMap(image: GrayImage): void {
+  for (let i = 0; i < image.pixels.length; i++) image.pixels[i] = Math.round(image.pixels[i]! * ROAD_DIM);
 }
 
 /** Keep every Nth point (ends always included) to bound the overlay URL size. */
@@ -1198,6 +1253,7 @@ function beginEdit(
 function finishEdit(confirmed: boolean): void {
   const current = editing;
   editing = null;
+  clearSuggestions();
   post({ type: "end-text-setting-edit" });
   if (current && confirmed) current.onDone(current.setting.get());
   else if (current) current.onCancel?.();
@@ -1356,7 +1412,11 @@ function handleInput(win: NavWindow, event: InputEvent, frameId: number): void {
     return;
   }
   if (editing) {
-    if (event.type === "click") {
+    if ((event.type === "scroll-up" || event.type === "scroll-down") && suggestions.length) {
+      suggestionIndex = Math.max(-1, Math.min(suggestions.length - 1, suggestionIndex + (event.type === "scroll-down" ? 1 : -1)));
+    } else if (event.type === "click") {
+      const picked = suggestions[suggestionIndex];
+      if (picked) editing.setting.set(suggestionText(picked));
       finishEdit(true);
     } else if (event.type === "double-click") {
       finishEdit(false);
@@ -1394,7 +1454,7 @@ function handleInput(win: NavWindow, event: InputEvent, frameId: number): void {
   }
   if (event.type === "click") {
     if (phase === "navigating") {
-      mapMode = mapMode === "follow" ? "overview" : "follow";
+      fullMap = !fullMap;
       resetMapState();
       maybeRefreshMap();
     } else if (phase === "arrived" || phase === "map") {
@@ -1487,7 +1547,17 @@ function paintEdit(image: GrayImage, win: NavWindow, edit: DestinationEdit): voi
     truncateText(smallFont, value || "(empty)", text.width),
     value ? 225 : 130,
   );
-  drawFooter(image, win.viewport, `${GESTURE_CLICK} done   ${GESTURE_DOUBLE_CLICK} cancel`);
+  // The closest matches to what's typed; the selected one is used on done.
+  let y = messageY + (lines.length + 3) * step;
+  suggestions.forEach((candidate, index) => {
+    const selected = index === suggestionIndex;
+    if (selected) image.drawRect(text.x - 3, y - 2, text.width + 6, step + 2, 200);
+    image.drawText(smallFont, text.x, y, truncateText(smallFont, suggestionText(candidate), text.width), selected ? 250 : 160);
+    y += step + 2;
+  });
+  drawFooter(image, win.viewport, suggestions.length
+    ? `${GESTURE_SCROLL} pick   ${GESTURE_CLICK} done   ${GESTURE_DOUBLE_CLICK} cancel`
+    : `${GESTURE_CLICK} done   ${GESTURE_DOUBLE_CLICK} cancel`);
 }
 
 function paintIdle(image: GrayImage, win: NavWindow): void {
@@ -1574,97 +1644,230 @@ function drawIdleRow({ image, item: entry, x, y, width, selected }: MenuDrawArgs
 
 // The guidance panel's head, measured from the maneuver glyph's top-left
 // corner (the panel's content x, at the window's top padding).
-const GLYPH_SIZE = 56;
-/** Text beside the glyph: the distance to the maneuver, or "Arrived". */
-const GLYPH_CAPTION_X = 68;
-const DISTANCE_Y = 10;
-const ARRIVED_Y = 12;
 /** A roundabout's exit number, inside its glyph. */
 const EXIT_NUMBER_X = 22;
 const EXIT_NUMBER_Y = 32;
-/** The instruction (or the destination's name) under the glyph. */
-const INSTRUCTION_Y = 70;
-/** Clear space under the panel's status line (above the footer hint) and under its ETA line (above the status). */
-const PANEL_STATUS_GAP = 10;
-const PANEL_ETA_GAP = 6;
 
-function paintNavigating(image: GrayImage, win: NavWindow): void {
-  // Map pane (left).
-  if (mapImage) {
-    image.bitBlt(mapImage, 0, 0);
-    if (mapMode === "follow") {
-      // Head heading relative to the map's up (its render bearing); no
-      // compass reading yet means "up", i.e. the direction of travel.
-      const angle = headHeadingDeg === null ? 0 : headHeadingDeg - mapFetchedBearingDeg;
-      drawChevron(image, MAP_SIZE / 2, MAP_SIZE / 2, angle);
-    }
-  } else if (follower && !canShowMap()) {
-    // No map picture: the route itself, drawn.
-    drawRouteSketch(image, follower.route.coordinates, 0, 0, MAP_SIZE, MAP_SIZE, progress?.snapped ?? currentPosition());
-  } else {
-    image.drawRect(0, 0, MAP_SIZE, MAP_SIZE, 60);
-    const text = mapLastError ? "Map unavailable" : "Loading map...";
-    image.drawText(smallFont, 24, MAP_SIZE / 2 - 8, text, 120);
+/** The guidance map: its size, the picture fetched for it (enough to turn it any way), and where the wearer sits in it. */
+const MINI_SIZE = 150;
+const MINI_FETCH = 216;
+const MINI_POSITION_Y = 0.68;
+/** Roads drawn at this share of their brightness; the route at full. */
+const ROAD_DIM = 0.5;
+const ROUTE_VALUE = 255;
+const MINI_ROUTE_WIDTH = 4;
+/** The full map's route: dots this big, this far apart. */
+const ROUTE_DOT = 2;
+const ROUTE_DOT_STEP = 5;
+const DESTINATION_RING = 5;
+/** Space between the top row's items, and under it. */
+const ROW_GAP = 18;
+const TOP_ROW_GAP = 6;
+/** The turn arrow bottom left, and the gap to its text. */
+const TURN_GLYPH = 48;
+const TURN_TEXT_GAP = 10;
+/** Pixels round the world at zoom 0 for 256px tiles: the scale used without a map picture. */
+const WORLD_TILE = 256;
+const MPS_TO_KMH = 3.6;
+const MPS_TO_MPH = 2.23694;
+
+/** Web Mercator: [lon, lat] to pixels in a world `worldPixels` wide. */
+function worldXY([lon, lat]: [number, number], worldPixels: number): [number, number] {
+  const sin = Math.sin((lat * Math.PI) / 180);
+  return [((lon + 180) / 360) * worldPixels, (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * worldPixels];
+}
+
+function topRowHeight(viewport: Viewport): number {
+  return viewport.padding.top + getDefaultMediumFont().lineHeight + TOP_ROW_GAP;
+}
+
+/** The direction the wearer faces: the glasses' compass, else the direction of travel. */
+function facingDeg(): number {
+  return headHeadingDeg ?? currentBearing();
+}
+
+/** Clock and travel mode on the left, `right` on the right: the top row of both views. */
+function paintTopRow(image: GrayImage, viewport: Viewport, right: string[]): void {
+  const font = getDefaultMediumFont();
+  const { padding, width } = viewport;
+  const left = `${formatClock(Date.now())}   ${TRAVEL_MODE_LABELS[profile]}`;
+  image.drawText(font, padding.left, padding.top, left, 235);
+  const text = right.join("   ");
+  image.drawText(font, width - padding.right - font.measureText(text), padding.top, text, 235);
+}
+
+/** A line `width` px thick (square pen), clipped to the image. */
+function thickLine(image: GrayImage, x0: number, y0: number, x1: number, y1: number, width: number, value: number): void {
+  const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0)));
+  const half = Math.floor(width / 2);
+  for (let i = 0; i <= steps; i++) {
+    const x = Math.round(x0 + ((x1 - x0) * i) / steps) - half;
+    const y = Math.round(y0 + ((y1 - y0) * i) / steps) - half;
+    image.fillRect(x, y, width, width, value);
   }
+}
 
-  // Guidance panel (right) — its own region so text deltas never overlap the
-  // map's. Its left side is placed from the map pane; its top, right and
-  // bottom keep the padding suggested for the window's edges.
+/** A dotted line; `offset` carries the dot spacing on from the previous segment. */
+function dottedLine(image: GrayImage, x0: number, y0: number, x1: number, y1: number, offset: number, value: number): number {
+  const length = Math.hypot(x1 - x0, y1 - y0);
+  let at = offset;
+  for (; at <= length; at += ROUTE_DOT_STEP) {
+    const t = length ? at / length : 0;
+    image.fillRect(Math.round(x0 + (x1 - x0) * t) - 1, Math.round(y0 + (y1 - y0) * t) - 1, ROUTE_DOT, ROUTE_DOT, value);
+  }
+  return at - length;
+}
+
+/** The route ahead, from where the wearer is. */
+function routeAhead(): Array<[number, number]> {
+  if (!follower || !progress) return [];
+  return [progress.snapped, ...simplifyPath(follower.routeSliceAround(progress.alongMeters, 0, 4000), 200)];
+}
+
+/**
+ * The guidance map: the dimmed map around the wearer, turned so the way they face is up,
+ * the route ahead bright and thick, and an arrow where they are.
+ */
+function paintMiniMap(image: GrayImage, x: number, y: number): void {
+  const position = currentPosition();
+  if (!position) return;
+  const mini = new GrayImage(MINI_SIZE, MINI_SIZE, 0);
+  const facing = (facingDeg() * Math.PI) / 180;
+  const cos = Math.cos(facing);
+  const sin = Math.sin(facing);
+  const cx = MINI_SIZE / 2;
+  const cy = MINI_SIZE * MINI_POSITION_Y;
+  const world = mapImage && mapFetchedCenter ? mapWorldPixels : WORLD_TILE * Math.pow(2, currentZoom());
+  const [px, py] = worldXY(position, world);
+  if (mapImage && mapFetchedCenter) {
+    // Where the wearer is in the picture, which was centred where the last fetch was.
+    const [fx, fy] = worldXY(mapFetchedCenter, world);
+    const sourceX = mapImage.width / 2 + px - fx;
+    const sourceY = mapImage.height / 2 + py - fy;
+    for (let v = 0; v < MINI_SIZE; v++) {
+      for (let u = 0; u < MINI_SIZE; u++) {
+        const dx = u - cx;
+        const dy = v - cy;
+        const sx = Math.round(sourceX + dx * cos - dy * sin);
+        const sy = Math.round(sourceY + dx * sin + dy * cos);
+        if (sx >= 0 && sy >= 0 && sx < mapImage.width && sy < mapImage.height) {
+          mini.pixels[v * MINI_SIZE + u] = mapImage.pixels[sy * mapImage.width + sx]!;
+        }
+      }
+    }
+  }
+  const toScreen = (point: [number, number]): [number, number] => {
+    const [wx, wy] = worldXY(point, world);
+    const rx = wx - px;
+    const ry = wy - py;
+    return [cx + rx * cos + ry * sin, cy - rx * sin + ry * cos];
+  };
+  const points = routeAhead().map(toScreen);
+  for (let i = 1; i < points.length; i++) {
+    thickLine(mini, points[i - 1]![0], points[i - 1]![1], points[i]![0], points[i]![1], MINI_ROUTE_WIDTH, ROUTE_VALUE);
+  }
+  drawChevron(mini, cx, cy, 0);
+  image.bitBlt(mini, x, y);
+}
+
+/** Time to the next turn, at the route's own pace. */
+function secondsToManeuver(): number {
+  if (!progress || progress.remainingMeters <= 0) return 0;
+  return (progress.metersToNextManeuver * progress.remainingSec) / progress.remainingMeters;
+}
+
+/** "1 min 30 s" / "45 s". */
+function formatSeconds(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  const minutes = Math.floor(total / 60);
+  return minutes ? `${minutes} min ${total % 60} s` : `${total} s`;
+}
+
+function formatSpeed(mps: number): string {
+  return metricDistances() ? `${Math.round(mps * MPS_TO_KMH)} km/h` : `${Math.round(mps * MPS_TO_MPH)} mph`;
+}
+
+/**
+ * Navigating: mostly clear, to see through. The time and travel mode top left, distance and
+ * time left top right, the next turn bottom left, and the guidance map bottom right. A tap
+ * shows the full map (paintFullMap).
+ */
+function paintNavigating(image: GrayImage, win: NavWindow): void {
   const { padding } = win.viewport;
-  const x = PANEL_X + PANEL_INSET;
-  const top = padding.top;
-  const textWidth = win.viewportWidth - padding.right - x;
+  const medium = getDefaultMediumFont();
   if (phase === "arrived") {
-    drawManeuverGlyph(image, x, top, GLYPH_SIZE, "arrive", "", 245);
-    image.drawText(mediumFont, x + GLYPH_CAPTION_X, top + ARRIVED_Y, "Arrived", 245);
-    image.drawTextWrapped({
-      font: smallFont,
-      x,
-      y: top + INSTRUCTION_Y,
-      width: textWidth,
-      text: destinationName,
-      value: 200,
-    });
-    drawFooter(image, win.viewport, `${GESTURE_CLICK} done   ${GESTURE_DOUBLE_CLICK} back`);
+    const x = padding.left;
+    const y = Math.round(win.viewportHeight / 2 - TURN_GLYPH / 2);
+    drawManeuverGlyph(image, x, y, TURN_GLYPH, "arrive", "", 245);
+    image.drawText(medium, x + TURN_GLYPH + TURN_TEXT_GAP, y, "Arrived", 245);
+    image.drawText(smallFont, x + TURN_GLYPH + TURN_TEXT_GAP, y + medium.lineHeight + 2,
+      truncateText(smallFont, destinationName, win.viewportWidth - padding.right - x - TURN_GLYPH - TURN_TEXT_GAP), 200);
     return;
   }
+  if (fullMap) {
+    paintFullMap(image, win);
+    return;
+  }
+  paintTopRow(image, win.viewport, progress ? [formatDistance(progress.remainingMeters), formatDurationShort(progress.remainingSec)] : []);
+  const below = topRowHeight(win.viewport);
+  if (statusMessage) image.drawText(smallFont, padding.left, below, truncateText(smallFont, statusMessage, win.viewportWidth - padding.left - padding.right), 200);
 
-  // The status and ETA lines stack above the footer hint.
-  const statusY = footerY(win.viewport) - smallFont.lineHeight - PANEL_STATUS_GAP;
+  const bottom = win.viewportHeight - padding.bottom;
+  paintMiniMap(image, win.viewportWidth - padding.right - MINI_SIZE, bottom - MINI_SIZE);
+
   const step = follower && progress ? follower.route.steps[progress.nextStepIndex] : null;
+  const glyphY = bottom - TURN_GLYPH;
   if (step && progress) {
-    drawManeuverGlyph(image, x, top, GLYPH_SIZE, step.maneuverType, step.maneuverModifier, 245);
+    drawManeuverGlyph(image, padding.left, glyphY, TURN_GLYPH, step.maneuverType, step.maneuverModifier, 245);
     if (step.exit !== null && (step.maneuverType === "roundabout" || step.maneuverType === "rotary")) {
-      image.drawText(smallFont, x + EXIT_NUMBER_X, top + EXIT_NUMBER_Y, String(step.exit), 245);
+      image.drawText(smallFont, padding.left + EXIT_NUMBER_X, glyphY + EXIT_NUMBER_Y, String(step.exit), 245);
     }
-    image.drawText(largeFont, x + GLYPH_CAPTION_X, top + DISTANCE_Y, formatDistanceShort(progress.metersToNextManeuver), 250);
-    image.drawTextWrapped({
-      font: mediumFont,
-      x,
-      y: top + INSTRUCTION_Y,
-      width: textWidth,
-      text: step.instruction || step.name || step.maneuverType,
-      value: 220,
-    });
-    const eta = `${formatDistance(progress.remainingMeters)} · ${formatDurationShort(progress.remainingSec)} · ${formatClock(
-      Date.now() + progress.remainingSec * 1000,
-    )}`;
-    image.drawText(smallFont, x, statusY - smallFont.lineHeight - PANEL_ETA_GAP, eta, 170);
+    const textX = padding.left + TURN_GLYPH + TURN_TEXT_GAP;
+    image.drawText(medium, textX, glyphY, formatDistanceShort(progress.metersToNextManeuver), 250);
+    image.drawText(medium, textX, glyphY + medium.lineHeight, formatSeconds(secondsToManeuver()), 220);
   } else {
-    image.drawTextWrapped({
-      font: mediumFont,
-      x,
-      y: top,
-      width: textWidth,
-      text: `Waiting for GPS...`,
-      value: 200,
-    });
+    image.drawText(medium, padding.left, bottom - medium.lineHeight, "Waiting for GPS...", 200);
   }
-  if (statusMessage) {
-    image.drawText(smallFont, x, statusY, truncateText(smallFont, statusMessage, textWidth), 200);
+}
+
+/**
+ * The full map, north up: the dimmed roads, the route ahead dotted, the wearer's arrow
+ * turned the way they face, and the destination ringed, under the trip's figures.
+ */
+function paintFullMap(image: GrayImage, win: NavWindow): void {
+  const speed = lastFix?.speedMps ?? null;
+  const figures = progress
+    ? [`ETA ${formatClock(Date.now() + progress.remainingSec * 1000)}`, ...(speed !== null && speed > 0 ? [formatSpeed(speed)] : []),
+      formatDistance(progress.remainingMeters), formatDurationShort(progress.remainingSec)]
+    : [];
+  paintTopRow(image, win.viewport, figures);
+  const top = topRowHeight(win.viewport);
+  if (!mapImage || !mapFetchedCenter) {
+    image.drawText(smallFont, win.viewport.padding.left, top + ROW_GAP, mapLastError ? "Map unavailable" : "Loading map...", 150);
+    return;
   }
-  const modeHint = mapMode === "follow" ? "overview" : "follow";
-  drawFooter(image, win.viewport, `${GESTURE_SCROLL} zoom   ${GESTURE_CLICK} ${modeHint}   ${GESTURE_DOUBLE_CLICK} back`, x);
+  image.bitBlt(mapImage, 0, top);
+  const [fx, fy] = worldXY(mapFetchedCenter, mapWorldPixels);
+  const toImage = (point: [number, number]): [number, number] => {
+    const [wx, wy] = worldXY(point, mapWorldPixels);
+    return [mapImage!.width / 2 + wx - fx, top + mapImage!.height / 2 + wy - fy];
+  };
+  const points = routeAhead().map(toImage);
+  let dotPhase = 0;
+  for (let i = 1; i < points.length; i++) {
+    dotPhase = dottedLine(image, points[i - 1]![0], points[i - 1]![1], points[i]![0], points[i]![1], dotPhase, ROUTE_VALUE);
+  }
+  const route = follower?.route.coordinates;
+  if (route?.length) {
+    const [dx, dy] = toImage(route[route.length - 1]!);
+    image.drawRect(Math.round(dx) - DESTINATION_RING, Math.round(dy) - DESTINATION_RING, 2 * DESTINATION_RING + 1, 2 * DESTINATION_RING + 1, ROUTE_VALUE);
+    image.fillRect(Math.round(dx) - 1, Math.round(dy) - 1, 3, 3, ROUTE_VALUE);
+  }
+  const position = currentPosition();
+  if (position) {
+    const [x, y] = toImage(position);
+    drawChevron(image, x, y, facingDeg());
+  }
 }
 
 /** Route list rows: each is a time line and a detail line, this far apart from the next row. */

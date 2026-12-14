@@ -22,6 +22,8 @@ export type AssistantTurnCallbacks = {
   onTextDelta: (delta: string, textSoFar: string) => void;
   /** A tool is being invoked; label is display-ready, e.g. "calendar.list_events". */
   onToolActivity: (label: string) => void;
+  /** The model's reasoning so far this turn, from providers that stream it. */
+  onThinkingDelta?: (thinkingSoFar: string) => void;
   onTurnDone: (result: { stopReason: string | null }) => void;
   onError: (message: string) => void;
 };

@@ -163,6 +163,8 @@ class CanvasLayer implements Layer {
           return { ...mapping, horizontalAxis, verticalAxis };
         }),
       },
+      // The held pinch draws here, so the system menu is reached from these options.
+      { label: "System menu", onSelect: (ctx) => { ctx.stack.pop(); shell.toggleMenu(); } },
       { label: "Close", onSelect: (ctx) => { ctx.stack.pop(); shell.closeForegroundWindow(); } },
     ];
   }
@@ -182,6 +184,7 @@ export function createCanvasAppWindow(options: InProcessAppOptions): InProcessWi
     actions: options.actions,
     // Held pinches draw: they mustn't open the system menu.
     claimsLongPress: () => true,
+    takesBandHold: () => true,
     onForegroundChanged: (foreground) => (foreground ? layer.start() : layer.stop()),
     baseLayer: layer,
     submitFrame: options.submitFrame,

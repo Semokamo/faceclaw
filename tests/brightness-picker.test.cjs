@@ -130,7 +130,7 @@ test('in a short window (a RayNeo iO\'s) the bar shrinks so the dialog stays ins
   }
 });
 
-test('system menu: screen off, brightness (in Auto too), voice input, close app; brightness opens its picker', async () => {
+test('system menu: brightness (in Auto too), voice input, close app; brightness opens its picker', async () => {
   const f = fixture('auto');
   const { shell } = load('app/ui/shell/shell.ts', {
     '../../graphics/image': graphics, '../layers': layers, '../menu': menu, '../gestures': gestures,
@@ -142,8 +142,7 @@ test('system menu: screen off, brightness (in Auto too), voice input, close app;
   shell.openSystemMenu('test');
   const opened = shell.stack.layers.at(-1);
   assert.deepEqual(Array.from(opened.items, (item) => item.label),
-    ['App switcher', 'Screen off (keep place)', 'Brightness', 'Voice input', 'Close app']);
-  await shell.stack.handleInput(gestures.makeInputEvent({ type: 'scroll-down' }));
+    ['App switcher', 'Brightness', 'Voice input', 'Close app']);
   await shell.stack.handleInput(gestures.makeInputEvent({ type: 'click', source: 'ring' }));
   assert.ok(shell.stack.topMatches((layer) => layer instanceof f.picker.BrightnessPickerLayer));
   await shell.stack.handleInput(gestures.makeInputEvent({ type: 'double-click', source: 'ring' }));
@@ -168,7 +167,7 @@ test('one menu gesture: the app\'s options, then the five system entries; the ge
   assert.equal(shell.toggleMenu(), true);
   const opened = shell.stack.layers.at(-1);
   assert.deepEqual(Array.from(opened.items, (item) => item.label),
-    ['App switcher', 'Notes options', 'Screen off (keep place)', 'Brightness', 'Voice input', 'Close app']);
+    ['App switcher', 'Notes options', 'Brightness', 'Voice input', 'Close app']);
   // It opens on the app's options; selecting them hands the window its menu gesture.
   await shell.stack.handleInput(gestures.makeInputEvent({ type: 'click', source: 'ring' }));
   assert.ok(shell.stack.isAtBase());

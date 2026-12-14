@@ -8,21 +8,23 @@ import { googleCloudKey } from "../../ui/dashboard-settings";
 import { Layer, type LayerContext } from "../../ui/layers";
 import { type InputEvent } from "../../ui/gestures";
 import { type LlmStreamHandle } from "../../assistant/llm-protocol";
-import { TranscriptScroll, transcriptLayout, wrapTranscribeText } from "../transcribe/transcript-model";
+import { wrapTranscribeText } from "../transcribe/transcript-model";
 import { Conversation, clock } from "./conversation";
 import { helpLines, resolveConversateModel, streamConversateHelp } from "./conversate-llm";
 import { SpeakerPass, type PostBinary } from "./speakers";
 
 const NO_MODEL_NOTICE = "No language model set up (Settings > Assistant).";
-/** Lines of help shown at most, above the transcript. */
-const HELP_LINES = 4;
-/** Gap between the help and the transcript, with a rule in it. */
-const HELP_GAP = 8;
-const HELP_TEXT = 255;
-const HELP_TAGS: Record<string, number> = { "Q:": 255, "Say:": 235, "Note:": 200 };
-const TRANSCRIPT_TEXT = 150;
-const PARTIAL_TEXT = 110;
-const RULE = 60;
+/** A pop-up stays this long, then the view is clear again. */
+const POPUP_SHOWN_MS = 12_000;
+/** The pop-up card: frame gray, corner radius, inner margin, and gap below the header. */
+const POPUP_FRAME = 150;
+const POPUP_RADIUS = 8;
+const POPUP_INSET = 10;
+const POPUP_GAP = 10;
+/** Text gray per tag: what needs attention brightest. */
+const HELP_TAGS: Record<string, number> = { "Check:": 255, "Answer:": 255, "Say:": 235, "Note:": 200 };
+const HELP_TEXT = 235;
+const PAGE_TEXT = 110;
 /** How often (ms) to check whether new help is due. */
 const HELP_CHECK_MS = 2_000;
 
@@ -39,10 +41,12 @@ export class ConversateLayer implements Layer {
   private notice = "";
   private problem: string | null = null;
   private readonly conversation = new Conversation(Date.now());
-  private readonly scroll = new TranscriptScroll();
   private readonly meter = new MicLevelMeter();
   private readonly speakers: SpeakerPass | null;
-  private help: string[] = [];
+  /** Every pop-up so far, newest last; `viewing` is the one shown (scrolled back to), or null for the newest. */
+  private readonly popups: Array<{ lines: string[]; at: number }> = [];
+  private viewing: number | null = null;
+  private hideTimer: ReturnType<typeof setTimeout> | null = null;
   private streaming = "";
   private active: LlmStreamHandle | null = null;
   private requestRender: () => void = () => {};
@@ -85,59 +89,67 @@ export class ConversateLayer implements Layer {
     const medium = getDefaultMediumFont();
     const viewport = ctx.stack.getBaseSize();
     const image = new GrayImage(viewport.width, viewport.height, 0);
-    const measureSmall = (line: string) => small.measureText(line);
     const elapsed = clock(Date.now() - this.conversation.startedAtMs);
     const speakerNote = this.speakers?.pending ? " · speakers…" : "";
     const status = this.problem ? "Setup needed"
       : voiceControlBridge.recordingFailed ? RECORDING_FAILED_NOTICE
       : this.notice || `${this.listening ? "Listening" : this.status} · ${elapsed}${speakerNote}`;
     const top = paintListeningHeader(image, small, "Conversate", status, this.listening && !this.problem ? this.meter : null, viewport.padding, voiceControlBridge.recording);
-    const step = lineStep(small) + 2;
-    const layout = transcriptLayout(viewport, top, small.lineHeight, step);
+    const { padding, width, height } = viewport;
+    const textX = padding.left;
+    const textWidth = width - padding.left - padding.right;
 
     if (this.problem) {
-      const lines = wrapTranscribeText(measureSmall, `${this.problem}\n\nTap to check again.`, layout.textWidth);
-      lines.forEach((line, i) => image.drawText(small, layout.textX, top + i * step, line, 230));
+      const lines = wrapTranscribeText((line) => small.measureText(line), `${this.problem}\n\nTap to check again.`, textWidth);
+      lines.forEach((line, i) => image.drawText(small, textX, top + i * (lineStep(small) + 2), line, 230));
       return image;
     }
 
-    // The help, in the larger font, at the top.
-    let y = top;
-    const helpStep = lineStep(medium) + 2;
-    const shown = this.streaming ? helpLines(this.streaming) : this.help;
-    const wrapped = shown.flatMap((line) => wrapTranscribeText((text) => medium.measureText(text), line, layout.textWidth).map((text, i) => ({ text, tag: i === 0 ? line.split(" ")[0]! : "" })));
-    for (const line of wrapped.slice(0, HELP_LINES)) {
-      image.drawText(medium, layout.textX, y, line.text, HELP_TAGS[line.tag] ?? HELP_TEXT);
-      y += helpStep;
-    }
-    if (wrapped.length) {
-      y += HELP_GAP / 2;
-      image.fillRect(layout.textX, y, layout.textWidth, 1, RULE);
-      y += HELP_GAP / 2;
-    }
-
-    // The transcript under it, newest at the bottom (scrolls).
-    const lines = this.conversation.heard.flatMap((line) => wrapTranscribeText(measureSmall, line.text, layout.textWidth).map((text) => ({ text, gray: TRANSCRIPT_TEXT })));
-    if (this.conversation.partial) {
-      for (const text of wrapTranscribeText(measureSmall, this.conversation.partial, layout.textWidth)) lines.push({ text, gray: PARTIAL_TEXT });
-    }
-    if (!lines.length) lines.push({ text: this.listening ? "Listening to the conversation..." : "", gray: TRANSCRIPT_TEXT });
-    const body = transcriptLayout(viewport, y, small.lineHeight, step);
-    const first = this.scroll.layout(lines.length, body.pageLines);
-    for (let i = first; i < Math.min(lines.length, first + body.drawnLines); i++) {
-      image.drawText(small, body.textX, y + (i - first) * step, lines[i]!.text, lines[i]!.gray);
+    // Nothing but the header until there is help to show: a pop-up card.
+    const shown = this.shownPopup();
+    if (!shown) return image;
+    const lines = this.streaming && this.viewing === null ? helpLines(this.streaming) : shown.lines;
+    const innerWidth = textWidth - 2 * POPUP_INSET;
+    const wrapped = lines.flatMap((line) => wrapTranscribeText((text) => medium.measureText(text), line, innerWidth)
+      .map((text, i) => ({ text, value: i === 0 ? HELP_TAGS[line.split(" ")[0]!] ?? HELP_TEXT : HELP_TEXT })));
+    const step = lineStep(medium) + 2;
+    const cardTop = top + POPUP_GAP;
+    const room = height - padding.bottom - cardTop;
+    const fitting = Math.max(1, Math.floor((room - 2 * POPUP_INSET) / step));
+    const shownLines = wrapped.slice(0, fitting);
+    const cardHeight = Math.min(room, shownLines.length * step + 2 * POPUP_INSET);
+    image.fillRoundedRect(textX, cardTop, textWidth, cardHeight, 1, POPUP_RADIUS);
+    image.drawRoundedRect(textX, cardTop, textWidth, cardHeight, POPUP_FRAME, POPUP_RADIUS);
+    shownLines.forEach((line, i) => image.drawText(medium, textX + POPUP_INSET, cardTop + POPUP_INSET + i * step, line.text, line.value));
+    if (this.viewing !== null) {
+      const page = `${this.viewing + 1}/${this.popups.length}`;
+      image.drawText(small, textX + textWidth - small.measureText(page), cardTop + cardHeight + 4, page, PAGE_TEXT);
     }
     return image;
   }
 
+  /** The pop-up to show: one scrolled back to, else the newest while it is fresh. */
+  private shownPopup(): { lines: string[] } | null {
+    if (this.viewing !== null) return this.popups[this.viewing] ?? null;
+    if (this.streaming) return { lines: [] };
+    const newest = this.popups[this.popups.length - 1];
+    return newest && Date.now() - newest.at < POPUP_SHOWN_MS ? newest : null;
+  }
+
   handleInput(event: InputEvent, ctx: LayerContext): void {
+    // Up/down page through earlier pop-ups; past the newest, back to the clear view.
     if (event.type === "scroll-up" || event.type === "scroll-down") {
-      this.scroll.scroll(event.type === "scroll-up" ? -3 : 3);
+      if (!this.popups.length) return;
+      const last = this.popups.length - 1;
+      const current = this.viewing ?? last + 1;
+      const next = event.type === "scroll-up" ? Math.max(0, current - 1) : current + 1;
+      this.viewing = next > last ? null : next;
       ctx.actions.requestRender();
       return;
     }
     if (event.type === "click") {
       if (this.problem) this.retry();
+      else if (this.viewing !== null) { this.viewing = null; ctx.actions.requestRender(); }
       else this.askForHelp();
       return;
     }
@@ -159,12 +171,18 @@ export class ConversateLayer implements Layer {
     this.streaming = "";
     const handle = streamConversateHelp(model, {
       transcript,
+      given: this.popups.flatMap((popup) => popup.lines),
       onProgress: (text) => { this.streaming = text; this.requestRender(); },
       onDone: (reply) => {
         this.active = null;
         this.streaming = "";
         const lines = helpLines(reply);
-        if (lines.length) this.help = lines;
+        if (lines.length) {
+          this.popups.push({ lines, at: Date.now() });
+          // Repaint when it's time to clear it.
+          if (this.hideTimer !== null) clearTimeout(this.hideTimer);
+          this.hideTimer = setTimeout(() => this.requestRender(), POPUP_SHOWN_MS + 50);
+        }
         this.conversation.addHelp(lines, Date.now());
         this.notice = "";
         this.requestRender();
@@ -197,6 +215,7 @@ export class ConversateLayer implements Layer {
     this.removed = true;
     this.meter.stop();
     if (this.timer !== null) clearInterval(this.timer);
+    if (this.hideTimer !== null) clearTimeout(this.hideTimer);
     this.timer = null;
     this.active?.cancel();
     this.active = null;

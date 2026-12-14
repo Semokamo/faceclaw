@@ -109,6 +109,7 @@ test('all display modes and layouts stay within the display and align content be
       for (const visibility of ['always', 'switcher']) combos.push(['popup', statusBar, visibility, border]);
     }
   }
+  // Navigate is drawn unframed (geometry.ts UNFRAMED_APPS): see-through over the world.
   for (const [switcher, statusBar, visibility = 'always', border = 'all'] of combos) {
     g.settings.appSwitcherPositionSetting.value = switcher;
     g.settings.statusBarPositionSetting.value = statusBar;
@@ -133,14 +134,14 @@ test('all display modes and layouts stay within the display and align content be
             if (switcher === 'popup') {
               // Each edge has the status bar's rows (unless it only
               // overlays), else the frame's side, else nothing.
-              assert.equal(g.windowFramed(appId), border === 'all' && !wide);
+              assert.equal(g.windowFramed(appId), border === 'all' && !wide && appId !== 'navigate');
               const edge = (side) => visibility === 'always' && statusBar === side ? g.TOP_BAR_HEIGHT : g.windowFramed(appId) ? 1 : 0;
               assert.deepEqual([header, footer], [edge('top'), edge('bottom')]);
               // The status bar's rows lie within the band, at its edge.
               const top = g.windowTop(heightMode, appId), band = g.windowBandHeight(heightMode, appId);
               assert.equal(g.statusBarTop(heightMode, appId), statusBar === 'top' ? top : top + band - g.TOP_BAR_HEIGHT);
             } else {
-              assert.equal(g.windowFramed(appId), switcher === 'bottom' && border === 'all' && !wide);
+              assert.equal(g.windowFramed(appId), switcher === 'bottom' && border === 'all' && !wide && appId !== 'navigate');
               assert.deepEqual([header, footer], [!g.statusInSwitcherRow(appId) ? g.TOP_BAR_HEIGHT : g.windowFramed(appId) ? 1 : 0, 0]);
               // A bottom row's top edge is a line with every border, or as
               // the status line where the status bar is in the row.

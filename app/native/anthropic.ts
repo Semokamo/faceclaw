@@ -48,6 +48,7 @@ export function streamAnthropicMessage(options: AnthropicStreamOptions): Anthrop
   let request: any = null;
   let settled = false;
   let text = "";
+  let thinking = "";
   let stopReason: string | null = null;
   // Content blocks, keyed by their SSE `index`, assembled as deltas arrive.
   const blocks = new Map<number, StreamingBlock>();
@@ -113,6 +114,10 @@ export function streamAnthropicMessage(options: AnthropicStreamOptions): Anthrop
               blocks.set(index, { type: "text", text: delta });
             }
             options.onTextDelta?.(delta, text);
+          } else if (event.delta?.type === "thinking_delta") {
+            const delta = String(event.delta.thinking ?? "");
+            thinking += delta;
+            options.onThinkingDelta?.(delta, thinking);
           } else if (event.delta?.type === "input_json_delta") {
             const existing = blocks.get(index);
             if (existing?.type === "tool_use") {

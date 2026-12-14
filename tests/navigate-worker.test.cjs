@@ -189,8 +189,9 @@ test('starting a destination from map mode switches to route guidance', async ()
   await h.startNavigation('Test park', 'walking'); await flush();
   assert.equal(h.state().phase, 'navigating');
   assert.deepEqual(h.requests, ['geocode', 'route']);
-  assert.equal(h.maps.at(-1).width, 260);
-  assert.ok(h.maps.at(-1).routePath.length >= 2);
+  // The guidance map's picture, big enough to turn; the route is drawn over it on the phone.
+  assert.equal(h.maps.at(-1).width, 216);
+  assert.equal(h.maps.at(-1).routePath, undefined);
   assert.deepEqual(h.errors, []);
 });
 

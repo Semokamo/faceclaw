@@ -199,6 +199,9 @@ export function switcherRect(heightMode: WindowHeightMode, appId?: string): { x:
  * the status bar, or none. The choice is a bottom or popup switcher's; a
  * side strip always has its lines.
  */
+/** Apps drawn without a window frame: the hub, and see-through views over the world. */
+const UNFRAMED_APPS: ReadonlySet<string> = new Set(["home", "glanceboard", "navigate", "translate", "captions", "live-translate", "conversate"]);
+
 export function windowBorder(): WindowBorder {
   return sideStrip() ? "all" : windowBorderSetting.get();
 }
@@ -215,7 +218,7 @@ export function windowBorder(): WindowBorder {
  * row next to the window serves.
  */
 export function windowFramed(appId?: string): boolean {
-  if (fullWidth(appId) || windowBorder() !== "all") return false;
+  if (fullWidth(appId) || windowBorder() !== "all" || (appId !== undefined && UNFRAMED_APPS.has(appId))) return false;
   switch (switcherPosition()) {
     case "bottom":
       return switcherRowHeight(appId) > 0;

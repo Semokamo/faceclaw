@@ -23,12 +23,18 @@ export async function fetchMapImage(options: {
   width: number;
   height: number;
   routePath?: Array<[number, number]>;
-}): Promise<{ image: GrayImage; bearingDeg: number }> {
+}): Promise<{ image: GrayImage; bearingDeg: number; worldPixels: number }> {
+  const zoom = options.camera.kind === "center" ? options.camera.zoom : 0;
   if (isMapboxConfigured()) {
-    return { image: await fetchStaticMapGray(options), bearingDeg: options.camera.kind === "center" ? options.camera.bearingDeg : 0 };
+    // Mapbox's static images use 512px tiles at the zoom given.
+    return { image: await fetchStaticMapGray(options), bearingDeg: options.camera.kind === "center" ? options.camera.bearingDeg : 0, worldPixels: MAPBOX_TILE * Math.pow(2, zoom) };
   }
-  return { image: await googleStaticMapGray(options), bearingDeg: 0 };
+  // Google's: 256px tiles at the zoom rounded (googleStaticMapGray).
+  return { image: await googleStaticMapGray(options), bearingDeg: 0, worldPixels: GOOGLE_TILE * Math.pow(2, Math.round(zoom)) };
 }
+
+const MAPBOX_TILE = 512;
+const GOOGLE_TILE = 256;
 
 type LatLon = { longitude: number; latitude: number };
 

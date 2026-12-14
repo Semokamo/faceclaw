@@ -138,7 +138,7 @@ export class GeminiSttClient implements CloudSttClient {
       this.wasReady = true;
       for (const pcm of this.pending.splice(0)) this.queue(pcm);
       if (this.finishing) this.endAudio();
-      this.options.onStatus("Listening (Gemini)...");
+      this.options.onStatus("Listening...");
       this.options.onReady?.();
       return;
     }

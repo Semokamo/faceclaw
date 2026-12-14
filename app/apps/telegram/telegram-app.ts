@@ -7,7 +7,7 @@ import { truncateText, wrapText } from "../../graphics/textwrap";
 import { renderIcon, type IconName } from "../../graphics/icons";
 import { getDefaultLargeFont, getDefaultMediumFont, getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { isIndexDoubleTap } from "../../ui/band-gesture";
-import { EditTextSettingLayer, onAnySettingChanged, textSettingMenuItem, type ConfigSettingString } from "../../ui/dashboard-settings";
+import { EditTextSettingLayer, onAnySettingChanged, textSettingMenuItem, toggleSettingMenuItem, type ConfigSettingString } from "../../ui/dashboard-settings";
 import { type InputEvent } from "../../ui/gestures";
 import { type Layer, type LayerContext } from "../../ui/layers";
 import { MenuLayer, type MenuItem } from "../../ui/menu";
@@ -28,6 +28,7 @@ import { TelegramClient, type TelegramAuthState, type TelegramChat, type Telegra
 import { nativeTdJson } from "./telegram-native";
 import {
   telegramApiHashSetting,
+  telegramAnonymousSetting,
   telegramApiIdSetting,
   telegramCodeEntry,
   telegramPasswordEntry,
@@ -682,7 +683,7 @@ function drawLine(image: GrayImage, font: UiFont, x: number, y: number, width: n
 }
 
 function telegramMenuItems(client: TelegramClient): MenuItem[] {
-  const items: MenuItem[] = [textSettingMenuItem(telegramApiIdSetting), textSettingMenuItem(telegramApiHashSetting)];
+  const items: MenuItem[] = [toggleSettingMenuItem(telegramAnonymousSetting), textSettingMenuItem(telegramApiIdSetting), textSettingMenuItem(telegramApiHashSetting)];
   items.push({
     label: "Clear Telegram cache",
     onSelect: (ctx) => {

@@ -6,6 +6,7 @@
  */
 import { compareChatOrder, messageContentText, photoCaption, photoFileId, photoPreview, replyToMessageId, voiceFileId, normalizeLoginCode, normalizePhoneNumber, userDisplayName } from "./telegram-core";
 import { nameCloseness } from "./name-match";
+import { telegramAnonymousSetting } from "./telegram-settings";
 
 /** The native TDLib JSON client (FaceclawTelegram on iOS). */
 /** How many chats findChats offers at most. */
@@ -865,7 +866,7 @@ export class TelegramClient {
   }
 
   private markRead(): void {
-    if (this.openChatId === null || !this.openMessages.length) return;
+    if (this.openChatId === null || !this.openMessages.length || telegramAnonymousSetting.get()) return;
     this.send({
       "@type": "viewMessages",
       chat_id: this.openChatId,

@@ -37,6 +37,7 @@ export function streamOpenAiCompatibleChat(options: OpenAiCompatibleStreamOption
   let request: { cancel(): void } | null = null;
   let settled = false;
   let text = "";
+  let thinking = "";
   let finishReason: string | null = null;
   const toolCalls = new Map<number, PendingToolCall>();
   const providerMetadata: Record<string, any> = {};
@@ -168,7 +169,14 @@ export function streamOpenAiCompatibleChat(options: OpenAiCompatibleStreamOption
         text += delta.content;
         options.onTextDelta?.(delta.content, text);
       }
-      // Reasoning is not displayed. Preserve provider metadata for replay in
+      // Reasoning streams beside the reply (llama.cpp, LM Studio, DeepSeek, Ollama name it differently).
+      const reasoning = typeof delta.reasoning_content === "string" ? delta.reasoning_content
+        : typeof delta.reasoning === "string" ? delta.reasoning : "";
+      if (reasoning) {
+        thinking += reasoning;
+        options.onThinkingDelta?.(reasoning, thinking);
+      }
+      // Preserve provider metadata for replay in
       // multi-turn tool loops when the service supplies it.
       if (Array.isArray(delta.reasoning_details)) reasoningDetails.add(delta.reasoning_details);
       if (delta.thought_signature !== undefined) providerMetadata.thought_signature = delta.thought_signature;

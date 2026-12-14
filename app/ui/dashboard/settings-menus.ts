@@ -27,6 +27,7 @@ import type { LayerContext } from "../layers";
 import { drawRightValueMenuItem, openModalMenu, submenuItem, type MenuItem } from "../menu";
 import { shell } from "../shell/shell";
 import {
+  farsiFontSetting,
   anthropicApiKeySetting,
   appSwitcherPositionSetting,
   statusBarPositionSetting,
@@ -334,6 +335,7 @@ function voiceRows(): () => MenuItem[] {
 function customizationRows(): () => MenuItem[] {
   // Opens the modal font picker (face, weight, size) for UI text.
   const font = uiFontPickerMenuItem();
+  const farsi = enumSettingMenuItem(farsiFontSetting);
   // Left / right / bottom edge, or popup; the dashboard controller moves or
   // resizes windows on change.
   const position = enumSettingMenuItem(appSwitcherPositionSetting);
@@ -362,9 +364,9 @@ function customizationRows(): () => MenuItem[] {
     // Miles or kilometers: Weather's wind speed and Navigate's distances.
     enumSettingMenuItem(distanceUnitSetting),
   ];
-  const bottomRows = [font, position, depth, statusBar, windowBorder, ...rest];
-  const popupRows = [font, position, depth, statusBar, statusBarVisibility, windowBorder, ...rest];
-  const sideRows = [font, position, ...rest];
+  const bottomRows = [font, farsi, position, depth, statusBar, windowBorder, ...rest];
+  const popupRows = [font, farsi, position, depth, statusBar, statusBarVisibility, windowBorder, ...rest];
+  const sideRows = [font, farsi, position, ...rest];
   return () => {
     switch (appSwitcherPositionSetting.get()) {
       case "bottom":

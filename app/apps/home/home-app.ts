@@ -74,13 +74,16 @@ const CLOCK_TALLNESS = 1.25;
 /** The clock's widest row, for sizing, and the gap between its rows. */
 const WIDEST_ROW = "88";
 const CLOCK_ROW_GAP = 10;
-const DIVIDER_VALUE = 40;
 const DOT_VALUE = 90;
 const DOT_SELECTED_VALUE = 230;
 const DOT_SIZE = 4;
 const DOT_GAP = 6;
 /** Space between the card title and the card, and around the card area. */
 const CARD_GAP = 4;
+/** The card's frame: its gray, corner radius, and the room inside it. */
+const CARD_FRAME_VALUE = 150;
+const CARD_FRAME_RADIUS = 8;
+const CARD_INSET = 10;
 
 /**
  * The home screen: time, date and batteries on the left 40% (the
@@ -150,26 +153,24 @@ export class HomeLayer implements Layer {
     const bottom = height - padding.bottom;
 
     this.paintLeft(image, padding.left, top, half - padding.left, bottom - top);
-    image.fillRect(half, top, 1, bottom - top, DIVIDER_VALUE);
 
-    const font = glanceFont.small();
-    const cardX = half + CARD_GAP * 2;
-    const dotsX = width - padding.right - DOT_SIZE;
-    const cardWidth = dotsX - CARD_GAP - cardX;
-    image.drawText(font, cardX, top, this.selectedCard.title, TITLE_VALUE);
-    const cardTop = top + font.lineHeight + CARD_GAP;
-    if (!this.card) this.card = this.selectedCard.create();
-    const cardImage = new GrayImage(cardWidth, Math.max(1, bottom - cardTop), 0);
-    this.card.paint(cardImage);
-    image.drawImage(cardImage, cardX, cardTop);
-
-    // Where this card sits among the others.
+    // Where this card sits among the others: dots between the clock and the card.
+    const dotsX = half + CARD_GAP;
     const dotsHeight = this.cards.length * (DOT_SIZE + DOT_GAP) - DOT_GAP;
     let dotY = Math.round((top + bottom - dotsHeight) / 2);
     for (let i = 0; i < this.cards.length; i++) {
       image.fillRect(dotsX, dotY, DOT_SIZE, DOT_SIZE, i === this.index ? DOT_SELECTED_VALUE : DOT_VALUE);
       dotY += DOT_SIZE + DOT_GAP;
     }
+
+    // The card, in a thin rounded frame.
+    const frameX = dotsX + DOT_SIZE + CARD_GAP * 2;
+    const frameWidth = width - padding.right - frameX;
+    image.drawRoundedRect(frameX, top, frameWidth, bottom - top, CARD_FRAME_VALUE, CARD_FRAME_RADIUS);
+    if (!this.card) this.card = this.selectedCard.create();
+    const cardImage = new GrayImage(Math.max(1, frameWidth - 2 * CARD_INSET), Math.max(1, bottom - top - 2 * CARD_INSET), 0);
+    this.card.paint(cardImage);
+    image.drawImage(cardImage, frameX + CARD_INSET, top + CARD_INSET);
     return image;
   }
 

@@ -5,6 +5,8 @@ import { registerPhoneRotation } from './native/phone-rotation'
 import { startLiveHealthSync, startAlignedRingPull } from './health/health-live'
 
 installNativeUserAgent()
+// This release's look (no bottom bar, lower band), once.
+require('./ui/chrome-migration').applyChromeMigration()
 registerShareIntentHandler()
 registerPhoneRotation()
 // Opt-in analytics (app/analytics/), started once the app is up rather than

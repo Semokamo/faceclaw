@@ -47,6 +47,8 @@ export type LlmStreamOptions = {
   /** Thinking/latency tradeoff; voice flows want "low". */
   effort?: "low" | "medium" | "high";
   onTextDelta?: (delta: string, textSoFar: string) => void;
+  /** The model's reasoning as it streams, from providers that send it. Not part of the reply. */
+  onThinkingDelta?: (delta: string, thinkingSoFar: string) => void;
   onDone: (result: LlmStreamResult) => void;
   onError: (message: string) => void;
 };

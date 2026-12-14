@@ -47,6 +47,9 @@ static NSDictionary *BrowseRow(NSString *mediaId, NSString *title, NSString *sub
 @property(nonatomic, copy) NSArray<MPMediaItem *> *queueItems;
 @property(nonatomic) BOOL queueConfirmed;
 @property(nonatomic, strong) NSDate *queueSetAt;
+/** The now-playing item's album, listed when Faceclaw didn't set the queue (iOS doesn't share the Music app's queue). */
+@property(nonatomic, copy) NSArray<MPMediaItem *> *albumItems;
+@property(nonatomic) MPMediaEntityPersistentID albumItemsId;
 @property(nonatomic, strong) MPVolumeView *volumeView;
 @end
 
@@ -270,6 +273,9 @@ static NSDictionary *BrowseRow(NSString *mediaId, NSString *title, NSString *sub
 
 #pragma mark - Queue
 
+/** Queue ids at and past this are album tracks (nowPlayingAlbum), not Faceclaw's queue. */
+static const NSInteger kAlbumIdBase = 100000;
+
 /** Index of the now-playing item in Faceclaw's queue; forgets the queue once the player has left it. */
 - (NSInteger)activeQueueIndex {
     NSArray<MPMediaItem *> *items = self.queueItems;
@@ -298,9 +304,41 @@ static NSDictionary *BrowseRow(NSString *mediaId, NSString *title, NSString *sub
     return -1;
 }
 
+/** The tracks of the now-playing item's album (cached per album), or nil. */
+- (NSArray<MPMediaItem *> *)nowPlayingAlbum {
+    if (![self hasPermission]) return nil;
+    MPMediaItem *now = MPMusicPlayerController.systemMusicPlayer.nowPlayingItem;
+    if (!now || !now.albumPersistentID) return nil;
+    if (now.albumPersistentID != self.albumItemsId) {
+        MPMediaQuery *query = [MPMediaQuery songsQuery];
+        [query addFilterPredicate:[MPMediaPropertyPredicate predicateWithValue:@(now.albumPersistentID)
+                                                                forProperty:MPMediaItemPropertyAlbumPersistentID]];
+        NSArray<MPMediaItem *> *items = [query.items sortedArrayUsingComparator:^NSComparisonResult(MPMediaItem *a, MPMediaItem *b) {
+            NSUInteger da = a.discNumber, db = b.discNumber;
+            if (da != db) return da < db ? NSOrderedAscending : NSOrderedDescending;
+            NSUInteger ta = a.albumTrackNumber, tb = b.albumTrackNumber;
+            return ta == tb ? NSOrderedSame : (ta < tb ? NSOrderedAscending : NSOrderedDescending);
+        }];
+        self.albumItems = items;
+        self.albumItemsId = now.albumPersistentID;
+    }
+    return self.albumItems;
+}
+
 - (NSString *)queueJson {
     NSInteger active = [self activeQueueIndex];
-    if (active < 0) return @"[]";
+    if (active < 0) {
+        // Not Faceclaw's queue: the album of what's playing, ids from kAlbumIdBase.
+        NSArray<MPMediaItem *> *album = [self nowPlayingAlbum];
+        MPMediaItem *now = MPMusicPlayerController.systemMusicPlayer.nowPlayingItem;
+        if (album.count < 2 || !now) return @"[]";
+        NSMutableArray *rows = [NSMutableArray arrayWithCapacity:album.count];
+        [album enumerateObjectsUsingBlock:^(MPMediaItem *item, NSUInteger index, BOOL *stop) {
+            [rows addObject:@{@"id": @(kAlbumIdBase + (NSInteger)index), @"title": item.title ?: @"",
+                              @"active": @(item.persistentID == now.persistentID)}];
+        }];
+        return JsonString(rows, @"[]");
+    }
     NSMutableArray *rows = [NSMutableArray arrayWithCapacity:self.queueItems.count];
     [self.queueItems enumerateObjectsUsingBlock:^(MPMediaItem *item, NSUInteger index, BOOL *stop) {
         [rows addObject:@{@"id": @(index), @"title": item.title ?: @"", @"active": @((NSInteger)index == active)}];
@@ -309,6 +347,18 @@ static NSDictionary *BrowseRow(NSString *mediaId, NSString *title, NSString *sub
 }
 
 - (void)skipToQueueIndex:(NSInteger)index {
+    if (index >= kAlbumIdBase) {
+        NSArray<MPMediaItem *> *album = self.albumItems;
+        NSInteger at = index - kAlbumIdBase;
+        if (at >= (NSInteger)album.count) return;
+        MPMusicPlayerController *player = MPMusicPlayerController.systemMusicPlayer;
+        MPMusicPlayerMediaItemQueueDescriptor *descriptor = [[MPMusicPlayerMediaItemQueueDescriptor alloc]
+            initWithItemCollection:[MPMediaItemCollection collectionWithItems:album]];
+        descriptor.startItem = album[at];
+        [player setQueueWithDescriptor:descriptor];
+        [player play];
+        return;
+    }
     if ([self activeQueueIndex] < 0 || index < 0 || index >= (NSInteger)self.queueItems.count) return;
     MPMusicPlayerController *player = MPMusicPlayerController.systemMusicPlayer;
     player.nowPlayingItem = self.queueItems[index];

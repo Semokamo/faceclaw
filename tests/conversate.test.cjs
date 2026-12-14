@@ -94,3 +94,14 @@ test('help is asked for after enough new speech and a pause between asks; the sa
   assert.match(saved, /\[0:01\] hello/);
   assert.match(saved, /Help shown\n\[0:09\] Say: thanks/);
 });
+
+test('speakers in a saved transcript can be renamed and merged', () => {
+  const names = load('app/apps/conversate/speaker-names.ts');
+  const text = '[0:01] Me: hi\n[0:02] Speaker 1: hello\n[0:05] Speaker 2: hey\n[0:07] Speaker 1: so';
+  assert.deepEqual(plain(names.speakersIn(text)), [{ name: 'Me', lines: 1 }, { name: 'Speaker 1', lines: 2 }, { name: 'Speaker 2', lines: 1 }]);
+  const renamed = names.renameSpeaker(text, 'Speaker 1', 'Sara');
+  assert.match(renamed, /\[0:02\] Sara: hello\n/);
+  assert.match(renamed, /\[0:07\] Sara: so$/);
+  const merged = names.renameSpeaker(renamed, 'Speaker 2', 'Sara');
+  assert.deepEqual(plain(names.speakersIn(merged)), [{ name: 'Me', lines: 1 }, { name: 'Sara', lines: 3 }]);
+});

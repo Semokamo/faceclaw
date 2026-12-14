@@ -15,22 +15,27 @@ export { resolveTranslationModel as resolveConversateModel } from "../translate/
 export const CONTEXT_CHARS = 60_000;
 
 export const CONVERSATE_SYSTEM_PROMPT = [
-  "You help the wearer of smart glasses during a live conversation. You get the transcript so far",
-  "(from the glasses' microphone: the wearer and the people they talk with, unlabelled, possibly with",
-  "recognition mistakes). Reply with at most 3 short lines for a tiny display, each under 12 words,",
-  "each starting with one of these tags:",
-  "  Q: a short answer to a question someone just asked, or a fact the wearer may need",
+  "You quietly help the wearer of smart glasses during a live conversation. You get the transcript so",
+  "far (from the glasses' microphone: the wearer and the people they talk with, unlabelled, possibly",
+  "with recognition mistakes). Speak up only when it would really help with the latest part. Reply with",
+  "at most 2 short lines for a tiny pop-up, each under 14 words, each starting with one of these tags:",
+  "  Check: a claim just made that is wrong or doubtful, with the correct fact",
+  "  Answer: a short answer to a question someone just asked",
   "  Say: something useful the wearer could say or ask next",
-  "  Note: a key point, name, number or decision worth remembering",
-  "Focus on the latest part of the conversation. Use the conversation's language (Farsi, English or",
-  "French) for Say lines and English for the rest. No preamble, no markdown. If nothing is worth",
-  "showing, reply with just: -",
+  "  Note: a name, number, date or decision worth remembering",
+  "Use the conversation's language (Farsi, English or French) for Say lines and English for the rest.",
+  "Don't repeat help you already gave. No preamble, no markdown. If nothing is worth a pop-up, reply",
+  "with just: -",
 ].join("\n");
 
-export function buildConversateMessage(transcript: string): string {
+export function buildConversateMessage(transcript: string, given: readonly string[] = []): string {
   const recent = transcript.length > CONTEXT_CHARS ? `…${transcript.slice(-CONTEXT_CHARS)}` : transcript;
-  return `<transcript>\n${recent}\n</transcript>`;
+  const earlier = given.length ? `\n<help_already_shown>\n${given.slice(-RECENT_HELP_LINES).join("\n")}\n</help_already_shown>` : "";
+  return `<transcript>\n${recent}\n</transcript>${earlier}`;
 }
+
+/** Help lines already shown that go with each request, so the model doesn't repeat them. */
+const RECENT_HELP_LINES = 20;
 
 /** The model's reply as display lines ("-" means nothing to show). */
 export function helpLines(reply: string): string[] {
@@ -39,6 +44,8 @@ export function helpLines(reply: string): string[] {
 
 export type ConversateRequest = {
   transcript: string;
+  /** Help lines already shown, oldest first. */
+  given: readonly string[];
   onProgress: (textSoFar: string) => void;
   onDone: (reply: string) => void;
   onError: (message: string) => void;
@@ -51,7 +58,7 @@ export function streamConversateHelp(model: ResolvedAssistantModel, request: Con
     system: CONVERSATE_SYSTEM_PROMPT,
     effort: model.effort,
     maxTokens: 300,
-    messages: [{ role: "user", content: buildConversateMessage(request.transcript) }],
+    messages: [{ role: "user", content: buildConversateMessage(request.transcript, request.given) }],
     onTextDelta: (_delta, textSoFar) => request.onProgress(textSoFar),
     onDone: (result) => request.onDone(result.text),
     onError: request.onError,

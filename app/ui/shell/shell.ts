@@ -146,6 +146,11 @@ export type ShellWindow = {
    */
   keepsScreenOn?: () => boolean;
   /**
+   * The band's held index pinch is the app's own (Canvas draws with it): it doesn't open
+   * the system menu over the app, which offers it in its own options instead.
+   */
+  takesBandHold?: () => boolean;
+  /**
    * True when the window gives swipe-left / swipe-right (watch directional
    * input) a meaning; otherwise the shell forwards directionalFallback(event).
    */
@@ -2157,6 +2162,7 @@ class Shell {
         this.emitAssistantActivity({ phase: "streaming", text: textSoFar });
       },
       onToolActivity: (label) => layer?.onToolActivity(label),
+      onThinkingDelta: (thinking) => layer?.onThinking(thinking),
       onTurnDone: () => {
         layer?.onTurnDone();
         this.emitAssistantActivity({ phase: "done", text: replySoFar });
@@ -2287,6 +2293,11 @@ class Shell {
    * menu, whose first entry is the app's own menu, or close it when it is
    * the open menu. Returns whether anything changed.
    */
+  /** Whether the foreground app takes the band's held index pinch (ShellWindow.takesBandHold). */
+  foregroundTakesBandHold(): boolean {
+    return this.stack.isAtBase() && Boolean(this.foregroundWindow()?.takesBandHold?.());
+  }
+
   toggleMenu(): boolean {
     if (!this.screenOn) return false;
     if (this.stack.popIfTop((layer) => layer instanceof ShellOverlayMenuLayer)) {
@@ -2340,14 +2351,6 @@ class Shell {
         },
       }] : []),
       {
-        label: "Screen off (keep place)",
-        onSelect: (ctx) => {
-          layer.keepWindowFocus = true;
-          ctx.stack.pop();
-          this.sleepKeepingPlace();
-        },
-      },
-      {
         label: "Brightness",
         onSelect: (ctx) => {
           ctx.stack.pop();
@@ -2386,7 +2389,7 @@ class Shell {
         },
       }] : []),
     ];
-    // On the app's options when there are some, else on Screen off: past App switcher.
+    // On the app's options when there are some, else on Brightness: past App switcher.
     const initialSelection = 1;
     // Closing the menu (back) returns to the app it was opened over.
     const layer = new ShellOverlayMenuLayer(items, undefined, () => this.returnFocusToWindow());

@@ -1,5 +1,4 @@
 import { GrayImage, type UiFont } from "../../graphics/image";
-import { containsRtl, isRtlParagraph } from "../../graphics/rtl-text";
 import { wrapText } from "../../graphics/textwrap";
 import { getDefaultLargeFont, getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { appleTranslate } from "../../native/apple-translate";
@@ -26,8 +25,10 @@ const STATUS_VALUE = 110;
 /** Lines kept per caption, and captions kept (older ones scroll away). */
 const KEPT_CAPTIONS = 30;
 const CAPTION_GAP = 6;
+/** A caption leaves the screen this long after it was said (or translated). */
+const CAPTION_SHOWN_MS = 5_000;
 
-type Caption = { original: string; translated: string | null; failed: string | null };
+type Caption = { original: string; translated: string | null; failed: string | null; shownAt: number };
 
 export type CaptionsAppOptions = InProcessAppOptions & {
   startContinuousVoiceCapture: (options: ContinuousCaptureOptions) => void;
@@ -74,8 +75,9 @@ class CaptionsLayer implements Layer {
   }
 
   private addCaption(text: string): void {
-    const caption: Caption = { original: text, translated: null, failed: null };
+    const caption: Caption = { original: text, translated: null, failed: null, shownAt: Date.now() };
     this.captions = [...this.captions, caption].slice(-KEPT_CAPTIONS);
+    this.expireLater();
     if (!this.translate) return;
     const spoken = captionsSpokenLanguageSetting.get();
     const from = spoken === "auto" ? guessCaptionLanguage(text) : spoken;
@@ -84,10 +86,17 @@ class CaptionsLayer implements Layer {
       caption.translated = text;
       return;
     }
-    (useGoogleTranslate() ? googleTranslate(text, to, from) : appleTranslate(text, from, to))
+    void (useGoogleTranslate() ? googleTranslate(text, to, from) : appleTranslate(text, from, to))
       .then((translated) => { caption.translated = translated; })
       .catch((error) => { caption.failed = String((error as Error)?.message ?? error); })
+      // The translation gets its own time on screen.
+      .then(() => { caption.shownAt = Date.now(); this.expireLater(); })
       .finally(() => this.requestRender());
+  }
+
+  /** Repaint once the newest caption's time is up, which drops it. */
+  private expireLater(): void {
+    setTimeout(() => this.requestRender(), CAPTION_SHOWN_MS + 50);
   }
 
   /** "English" or "فارسی → English", and whether it is paused. */
@@ -111,7 +120,9 @@ class CaptionsLayer implements Layer {
     const push = (text: string, font: UiFont, value: number): void => {
       for (const line of text.split("\n").flatMap((part) => wrapText(font, part, areaWidth))) lines.push({ text: line, font, value });
     };
+    const now = Date.now();
     for (const caption of this.captions) {
+      if (now - caption.shownAt > CAPTION_SHOWN_MS) continue;
       if (this.translate) {
         push(caption.original, small, ORIGINAL_VALUE);
         push(caption.translated ?? caption.failed ?? "…", large, caption.failed ? STATUS_VALUE : TEXT_VALUE);
@@ -149,10 +160,9 @@ class CaptionsLayer implements Layer {
   }
 }
 
-/** A right-to-left line (Persian, Arabic) is right-aligned. */
+/** Centered, whatever the script's direction. */
 function drawAligned(image: GrayImage, font: UiFont, x: number, y: number, width: number, text: string, value: number): void {
-  const lineX = containsRtl(text) && isRtlParagraph(text) ? x + Math.max(0, width - font.measureText(text)) : x;
-  image.drawText(font, lineX, y, text, value);
+  image.drawText(font, x + Math.max(0, Math.round((width - font.measureText(text)) / 2)), y, text, value);
 }
 
 export function createCaptionsAppWindow(options: CaptionsAppOptions): InProcessWindow {

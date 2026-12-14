@@ -199,6 +199,10 @@ export class NeuralBandRemote implements HandwritingSource {
       this.runOnShell(() => { listener.indexHold?.(); return true; }, "handwriting options");
       return;
     }
+    if (gesture === "hold" && finger !== undefined && shell.foregroundTakesBandHold?.()) {
+      // The app draws with the held pinch (its pointer events); no menu over it.
+      return;
+    }
     if (gesture === "hold" && finger !== undefined) {
       // An index hold opens (or closes) the system menu at once.
       if (this.takesInput()) this.runOnShell(() => shell.toggleMenu(), "menu");

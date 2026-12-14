@@ -151,6 +151,10 @@ export class AssistantSession {
         this.changed();
         callbacks.onTextDelta(delta, full);
       },
+      onThinkingDelta: (thinking) => {
+        if (generation !== this.turnGeneration) return;
+        callbacks.onThinkingDelta?.(thinking);
+      },
       onToolActivity: (label) => {
         if (generation !== this.turnGeneration) return;
         this.status = `→ ${label}`;

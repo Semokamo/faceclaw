@@ -284,6 +284,17 @@ export function getTerminusFont(size: number, bold: boolean): BdfFont | null {
   return font;
 }
 
+let unifontArabic: BdfFont | null = null;
+
+/** GNU Unifont's Arabic-script letters (16px pixel face, fonts/unifont): the pixel Persian face. */
+export function getUnifontArabic(): BdfFont {
+  if (!unifontArabic) {
+    const text = knownFolders.currentApp().getFile("fonts/unifont/unifont-arabic.bdf").readTextSync();
+    unifontArabic = BdfFont.parse(text, { atlasKey: "unifont-arabic" });
+  }
+  return unifontArabic;
+}
+
 // NOTE: the default UI font getters (getDefaultSmallFont & co.) live in
 // ./ui-fonts, which resolves the user's font settings to a BdfFont or
 // TtfFont. This module stays a pure BDF loader.

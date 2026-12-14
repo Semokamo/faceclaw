@@ -3,8 +3,17 @@
  * the phone number, login code and password are one-shot entries: the app
  * submits each to Telegram and clears it straight away.
  */
-import { ConfigSettingString } from "../../ui/dashboard-settings";
+import { ConfigSettingBoolean, ConfigSettingString } from "../../ui/dashboard-settings";
 import { TELEGRAM_BUILD_API_HASH, TELEGRAM_BUILD_API_ID } from "./telegram-build-keys";
+
+/** Read chats without telling senders: no read receipts ("seen") are sent. */
+export const telegramAnonymousSetting = new ConfigSettingBoolean({
+  id: "telegram-anonymous",
+  label: "Read anonymously",
+  storageKey: "telegram.anonymous",
+  defaultValue: false,
+  description: "Open chats without marking their messages as seen.",
+});
 
 export const telegramApiIdSetting = new ConfigSettingString({
   id: "telegram-api-id",

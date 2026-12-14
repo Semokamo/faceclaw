@@ -57,6 +57,8 @@ const QUEUE_ACTIVE_FILL = 55;
 const QUEUE_ACTIVE_TEXT = 255;
 const QUEUE_TEXT = 150;
 const QUEUE_ROW_RADIUS = 4;
+const QUEUE_EMPTY_TEXT = 90;
+const NO_QUEUE_TEXT = "This player doesn't share its playlist";
 const CONTROLS_HINT = "Tap play/pause · ◀ ▶ song · ▲ ▼ volume · hold: options";
 
 /**
@@ -223,7 +225,12 @@ class MusicAppLayer implements Layer {
     const font = getDefaultSmallFont();
     const rowHeight = tightRowHeight(font);
     const rows = Math.floor((bottom - top) / rowHeight);
-    if (rows <= 0 || !this.queue.length) return;
+    if (rows <= 0) return;
+    if (!this.queue.length) {
+      // The player keeps its queue to itself (iOS shares none for music started outside Faceclaw).
+      image.drawText(font, x + LIST_TEXT_INSET, centeredTextY(font, top, rowHeight - 1), truncateText(font, NO_QUEUE_TEXT, width - 2 * LIST_TEXT_INSET), QUEUE_EMPTY_TEXT);
+      return;
+    }
     const active = Math.max(0, this.queue.findIndex((item) => item.active));
     // The playing song second from the top, so the one before it shows too.
     const first = clamp(active - 1, 0, Math.max(0, this.queue.length - rows));

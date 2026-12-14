@@ -55,6 +55,8 @@ export type InProcessWindowOptions = {
   setScreenOn?: ShellWindow["setScreenOn"];
   /** See ShellWindow.keepsScreenOn. */
   keepsScreenOn?: ShellWindow["keepsScreenOn"];
+  /** See ShellWindow.takesBandHold. */
+  takesBandHold?: ShellWindow["takesBandHold"];
   /** See ShellWindow.restoresApp. */
   restoresApp?: boolean;
   /** The window came to or left the foreground (after its surface visibility follows). */
@@ -200,6 +202,7 @@ export function createInProcessWindow(options: InProcessWindowOptions): InProces
     claimsLongPress: options.claimsLongPress ?? (options.holdOpensMenu ? () => stack.isAtBase() && appMenuItems().length > 0 : undefined),
     isVoiceCapturing: options.isVoiceCapturing,
     keepsScreenOn: options.keepsScreenOn,
+    takesBandHold: options.takesBandHold,
     restoresApp: options.restoresApp,
     setScreenOn: options.setScreenOn,
     heightMode,

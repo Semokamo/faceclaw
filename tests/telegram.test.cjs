@@ -16,7 +16,7 @@ function load(file, modules = {}) {
 
 const core = load('app/apps/telegram/telegram-core.ts');
 const nameMatch = load('app/apps/telegram/name-match.ts');
-const { TelegramClient, chatKind } = load('app/apps/telegram/telegram-client.ts', { './telegram-core': core, './name-match': nameMatch });
+const { TelegramClient, chatKind } = load('app/apps/telegram/telegram-client.ts', { './telegram-core': core, './name-match': nameMatch, './telegram-settings': { telegramAnonymousSetting: { get: () => false } } });
 
 test('a spoken name close to a chat name still matches it', () => {
   const { nameCloseness } = nameMatch;
