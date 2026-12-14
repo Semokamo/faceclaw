@@ -15,6 +15,10 @@ let cached: { dayStartMs: number; samples: HealthSample[]; fetchedAt: number } |
 let asked = false;
 let loading = false;
 let lastError = "";
+/** When the last read failed: no new read before RETRY_AFTER_ERROR_MS (a sideloaded build without
+ * HealthKit fails every time, and each failure used to start the next read at once). */
+let failedAt = 0;
+const RETRY_AFTER_ERROR_MS = REFRESH_MS;
 const listeners = new Set<() => void>();
 
 export function appleStepsEnabled(): boolean {
@@ -38,7 +42,8 @@ export function onAppleStepsChanged(listener: () => void): () => void {
  */
 export function withAppleSteps(samples: readonly HealthSample[], dayStartMs: number): HealthSample[] {
   if (!appleStepsEnabled()) return [...samples];
-  if (!cached || cached.dayStartMs !== dayStartMs || Date.now() - cached.fetchedAt > REFRESH_MS) void refresh(dayStartMs);
+  const stale = !cached || cached.dayStartMs !== dayStartMs || Date.now() - cached.fetchedAt > REFRESH_MS;
+  if (stale && Date.now() - failedAt > RETRY_AFTER_ERROR_MS) void refresh(dayStartMs);
   if (!cached || cached.dayStartMs !== dayStartMs) return [...samples];
   return [...samples.filter((sample) => sample.metric !== "steps"), ...cached.samples];
 }
@@ -58,12 +63,18 @@ async function refresh(dayStartMs: number): Promise<void> {
       samples: hours.map(({ startMs, steps }) => ({ metric: "steps", startMs, spanMs: HOUR_MS, min: steps, max: steps, avg: steps, total: steps })),
     };
     lastError = "";
+    failedAt = 0;
   } catch (error) {
-    lastError = `Apple Health: ${String((error as Error)?.message ?? error)}`;
+    failedAt = Date.now();
+    const message = `Apple Health: ${String((error as Error)?.message ?? error)}`;
+    const repeated = message === lastError;
+    lastError = message;
     // Try again on the next refresh rather than at once.
     cached = cached && cached.dayStartMs === dayStartMs ? { ...cached, fetchedAt: Date.now() } : null;
+    // The same failure again changes nothing on screen: no repaint.
+    if (repeated) return;
   } finally {
     loading = false;
-    for (const listener of Array.from(listeners)) listener();
   }
+  for (const listener of Array.from(listeners)) listener();
 }

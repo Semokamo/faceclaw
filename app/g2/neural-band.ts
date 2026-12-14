@@ -37,6 +37,11 @@ export type NeuralBandRemoteHost = {
   batteryChanged: () => void;
 };
 
+/** Twist (the band's motion stream) stays on this long after nothing wants it any more. */
+const TWIST_OFF_DELAY_MS = 30_000;
+/** Screen off: two middle taps this close together count as the wake double tap. */
+const WAKE_TAP_GAP_MS = 700;
+
 /** How long a single tap waits for a double tap before it counts (the band sends both). */
 const TAP_WAIT_MS = 400;
 
@@ -54,6 +59,9 @@ export class NeuralBandRemote implements HandwritingSource {
   private status: NeuralBandStatus = neuralBand.getStatus();
   private lastEnabled: boolean | null = null;
   private lastTwistScroll: boolean | null = null;
+  private twistOffTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Screen off: when a lone middle tap came (0: none waiting for its pair). */
+  private lastMiddleTapAtMs = 0;
   private lastHaptics: boolean | null = null;
 
   constructor(private readonly host: NeuralBandRemoteHost) {
@@ -109,10 +117,23 @@ export class NeuralBandRemote implements HandwritingSource {
   private applySettings(): void {
     // Pinch-and-twist only where something takes it (the hub's volume or brightness, an app in
     // front) or with "Pinch and twist to scroll"; otherwise the band's motion stream stays off.
+    // On at once; off only after a while without demand, so moving between the hub and apps
+    // (or the screen going off and on) doesn't switch the band's motion stream back and forth.
     const twist = neuralBandTwistScrollSetting.get() || bandTwistWanted();
-    if (twist !== this.lastTwistScroll) {
-      this.lastTwistScroll = twist;
-      neuralBand.setTwistScroll(twist);
+    if (twist) {
+      if (this.twistOffTimer !== null) clearTimeout(this.twistOffTimer);
+      this.twistOffTimer = null;
+      if (this.lastTwistScroll !== true) {
+        this.lastTwistScroll = true;
+        neuralBand.setTwistScroll(true);
+      }
+    } else if (this.lastTwistScroll !== false && this.twistOffTimer === null) {
+      this.twistOffTimer = setTimeout(() => {
+        this.twistOffTimer = null;
+        if (neuralBandTwistScrollSetting.get() || bandTwistWanted()) return;
+        this.lastTwistScroll = false;
+        neuralBand.setTwistScroll(false);
+      }, TWIST_OFF_DELAY_MS);
     }
     const haptics = neuralBandHapticsSetting.get();
     if (haptics !== this.lastHaptics) {
@@ -179,8 +200,13 @@ export class NeuralBandRemote implements HandwritingSource {
     // the screen went off within two minutes, else the home screen. (With band
     // standby on, only the middle finger reaches the band at all.)
     if (!shell.isScreenOn()) {
-      if (gesture !== "double-tap" || !this.takesInput()) return;
-      this.wakeFromBand();
+      if (!this.takesInput()) return;
+      // The band may report a middle double tap as two middle taps: those wake too.
+      const now = Date.now();
+      const middleTap = gesture === "tap" && finger === NEURAL_BAND_MIDDLE_FINGER;
+      const secondTap = middleTap && now - this.lastMiddleTapAtMs <= WAKE_TAP_GAP_MS;
+      this.lastMiddleTapAtMs = middleTap && !secondTap ? now : 0;
+      if (gesture === "double-tap" || secondTap) this.wakeFromBand();
       return;
     }
     if (gesture === "hold" && finger === NEURAL_BAND_MIDDLE_FINGER) {
