@@ -74,6 +74,16 @@ export const liveTranslateTargetSetting = new ConfigSettingEnum<CaptionLanguage>
   description: "Translated as it is said by the assistant's model (Settings > Assistant), else Google Translate when chosen, else Apple Translation on the phone (download its languages: iPhone Settings > Apps > Translate > Languages).",
 });
 
+/** How caption lines sit: centered, or at the side their script reads from (Farsi right, English left). */
+export const captionsAlignmentSetting = new ConfigSettingEnum<"center" | "side">({
+  id: "captions-alignment",
+  label: "Text position",
+  storageKey: "captions.alignment",
+  defaultValue: "center",
+  values: ["center", "side"],
+  formatValue: (value) => (value === "center" ? "Centered" : "By language"),
+});
+
 /** Live Translate: the original speech above each translation, or only the translation. */
 export const liveTranslateShowOriginalSetting = new ConfigSettingBoolean({
   id: "live-translate-show-original",

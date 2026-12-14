@@ -1,5 +1,6 @@
 import { GrayImage, type UiFont } from "../../graphics/image";
 import { wrapText } from "../../graphics/textwrap";
+import { containsRtl, isRtlParagraph } from "../../graphics/rtl-text";
 import { getDefaultLargeFont, getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { appleTranslate } from "../../native/apple-translate";
 import { googleTranslate } from "../../native/google-translate";
@@ -15,7 +16,7 @@ import {
   type InProcessAppOptions,
   type InProcessWindow, LISTENING_APP_BACKGROUND_MS } from "../../ui/shell/in-process-window";
 import {
-  captionLanguageName, captionsProvider, captionsSpokenLanguageSetting, englishLanguageName, guessCaptionLanguage,
+  captionLanguageName, captionsAlignmentSetting, captionsProvider, captionsSpokenLanguageSetting, englishLanguageName, guessCaptionLanguage,
   liveTranslateShowOriginalSetting, liveTranslateTargetSetting, spokenLanguageCode, type CaptionLanguage,
 } from "./captions-settings";
 
@@ -30,7 +31,7 @@ const STATUS_VALUE = 110;
 const KEPT_CAPTIONS = 30;
 const CAPTION_GAP = 6;
 /** A caption leaves the screen this long after it was said (or translated). */
-const CAPTION_SHOWN_MS = 5_000;
+const CAPTION_SHOWN_MS = 7_000;
 
 /** `translated` is final; `streaming` is the translation so far while it arrives. */
 type Caption = { original: string; translated: string | null; streaming: string | null; failed: string | null; shownAt: number };
@@ -266,9 +267,13 @@ class CaptionsLayer implements Layer {
   }
 }
 
-/** Centered, whatever the script's direction. */
+/** Centered, or (Text position: By language) at the side the line's script reads from. */
 function drawAligned(image: GrayImage, font: UiFont, x: number, y: number, width: number, text: string, value: number): void {
-  image.drawText(font, x + Math.max(0, Math.round((width - font.measureText(text)) / 2)), y, text, value);
+  const room = Math.max(0, width - font.measureText(text));
+  const offset = captionsAlignmentSetting.get() === "center"
+    ? Math.round(room / 2)
+    : containsRtl(text) && isRtlParagraph(text) ? room : 0;
+  image.drawText(font, x + offset, y, text, value);
 }
 
 export function createCaptionsAppWindow(options: CaptionsAppOptions): InProcessWindow {
@@ -305,6 +310,7 @@ export function createCaptionsAppWindow(options: CaptionsAppOptions): InProcessW
     keepsScreenOn: () => true,
     menuItems: () => [
       enumSettingMenuItem(captionsSpokenLanguageSetting, { onChange: restart }),
+      enumSettingMenuItem(captionsAlignmentSetting, { onChange: () => app.requestRender() }),
       ...(options.translate ? [
         enumSettingMenuItem(liveTranslateTargetSetting, { onChange: () => app.requestRender() }),
         toggleSettingMenuItem(liveTranslateShowOriginalSetting, { onChange: () => app.requestRender() }),
