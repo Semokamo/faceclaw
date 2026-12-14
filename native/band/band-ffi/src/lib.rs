@@ -58,6 +58,9 @@ const POINTER_STILL_COUNTS: f64 = 45.0;
 /// Seconds over which the bias catches up with a still hand.
 const POINTER_BIAS_SECONDS: f64 = 2.0;
 
+/// Pointer mode: with no movement for this long (seconds), motion is asked for again.
+const POINTER_RESEND_SECONDS: f64 = 2.0;
+
 /// Pointer mode: hand rotation (bias-corrected, in degrees) and pen up/down (a held index
 /// pinch, the dial's engagement) reported to the phone, for drawing with the hand.
 #[derive(Default)]
@@ -68,6 +71,8 @@ struct Pointer {
     /// Rotation not yet reported (sent once per feed).
     pending: [f64; 3],
     pen: bool,
+    /// When movement last arrived, or motion was last asked for (None: not yet waiting).
+    heard_at: Option<f64>,
 }
 
 impl Pointer {
@@ -288,7 +293,10 @@ impl Link {
                 }
             }
             Event::Heartbeat => self.last_input = Some(now),
-            Event::Motion { timestamp_us, gyro } if self.pointer.on => self.pointer.sample(timestamp_us, gyro),
+            Event::Motion { timestamp_us, gyro } if self.pointer.on => {
+                self.pointer.heard_at = Some(now);
+                self.pointer.sample(timestamp_us, gyro);
+            }
             Event::DialState(down) if self.pointer.on && down != self.pointer.pen => {
                 // Movement up to now belongs to the old pen state.
                 self.pointer.flush(step);
@@ -440,6 +448,22 @@ impl Link {
         }
         for line in self.session.take_settings_lines() {
             step.events.push(json!({"t": "log", "message": line}));
+        }
+        if self.pointer.on && self.session.streams_enabled() && !self.standby {
+            let heard = *self.pointer.heard_at.get_or_insert(now);
+            if now - heard >= POINTER_RESEND_SECONDS {
+                self.pointer.heard_at = Some(now);
+                match self.session.resend_motion() {
+                    Ok(bytes) => {
+                        step.out.extend(bytes);
+                        step.events.push(json!({"t": "log", "message": "pointer: no motion, asked again"}));
+                    }
+                    Err(error) => {
+                        self.fail(&mut step, error);
+                        return self.done(step);
+                    }
+                }
+            }
         }
         let motion = self.session.motion_streaming();
         let quiet = if motion { QUIET_QUERY } else { QUIET_QUERY_GESTURES_ONLY };

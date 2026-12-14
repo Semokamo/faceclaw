@@ -468,6 +468,15 @@ impl BandSession {
     /// Gyro and orientation on or off; gestures stay. Nothing on the band uses them by itself:
     /// they feed only a host's pinch dial or air mouse, and on cost the radio ~190 samples a
     /// second. The bytes to write (none before the subscription, which then follows this).
+    /// Ask for the motion streams again (they're on, but none has arrived): a request sent
+    /// while the band was still restarting its streams can be lost.
+    pub fn resend_motion(&mut self) -> Result<Vec<u8>> {
+        if !self.motion || !self.streams_enabled || self.stopping || self.raw_request.is_some() {
+            return Ok(Vec::new());
+        }
+        self.stream_request(3, Some(true))
+    }
+
     pub fn set_motion(&mut self, on: bool) -> Result<Vec<u8>> {
         if self.motion == on {
             return Ok(Vec::new());

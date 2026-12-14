@@ -33,8 +33,13 @@ type Speed = keyof typeof SPEEDS;
 const SPEED_ORDER: readonly Speed[] = ["slow", "normal", "fast"];
 /** Which band axis moves the cursor sideways and which up/down, and their signs (tuned on the glasses). */
 type Mapping = { horizontalAxis: number; verticalAxis: number; flipX: boolean; flipY: boolean; speed: Speed };
-const DEFAULT_MAPPING: Mapping = { horizontalAxis: 2, verticalAxis: 1, flipX: true, flipY: true, speed: "normal" };
-const MAPPING_KEY = "canvas.mapping";
+/**
+ * On the glasses: axis 2 is the hand bending up/down, axis 1 the forearm twisting, so axis 0
+ * is the hand swinging left/right. Up/down moves the cursor up/down, left/right sideways.
+ */
+const DEFAULT_MAPPING: Mapping = { horizontalAxis: 0, verticalAxis: 2, flipX: true, flipY: true, speed: "normal" };
+/** Versioned: the first mapping (twist for up/down) isn't carried over. */
+const MAPPING_KEY = "canvas.mapping.v2";
 const AXES = 3;
 /** Shown when the band sends no movement this long after Canvas opens. */
 const NO_MOTION_MS = 3000;
