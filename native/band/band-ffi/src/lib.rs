@@ -16,6 +16,7 @@
 use std::ffi::{CStr, CString, c_char};
 
 use band_core::BandError;
+use band_core::controls::pinch::{from_forearm, roll_or, to_forearm, up_in_band};
 use band_core::events::Event;
 use band_core::gestures::{GestureRouter, Recognized, Swipe, Tap};
 use band_core::handwriting::symbol;
@@ -73,6 +74,11 @@ struct Pointer {
     pen: bool,
     /// When movement last arrived, or motion was last asked for (None: not yet waiting).
     heard_at: Option<f64>,
+    /// How the forearm is twisted now (degrees, from the band's orientation), and how it was
+    /// when pointing began: movement is turned back to that twist, so twisting the arm doesn't
+    /// swap up/down with left/right.
+    roll: Option<f64>,
+    roll_start: Option<f64>,
 }
 
 impl Pointer {
@@ -88,9 +94,21 @@ impl Pointer {
                 *bias += (value - *bias) * k;
             }
         }
+        let step: [f64; 3] = std::array::from_fn(|i| (gyro[i] - self.bias[i]) * GYRO_DEGREES_PER_COUNT * dt);
+        let step = match (self.roll, self.roll_start) {
+            (Some(roll), Some(start)) => from_forearm(to_forearm(step, roll), start),
+            _ => step,
+        };
         for i in 0..3 {
-            self.pending[i] += (gyro[i] - self.bias[i]) * GYRO_DEGREES_PER_COUNT * dt;
+            self.pending[i] += step[i];
         }
+    }
+
+    /// The band's orientation (w, x, y, z): the forearm's twist, the first one kept as the start.
+    fn orientation(&mut self, q: [f32; 4]) {
+        let roll = roll_or(up_in_band(q), self.roll.unwrap_or(0.0));
+        self.roll = Some(roll);
+        self.roll_start.get_or_insert(roll);
     }
 
     fn flush(&mut self, step: &mut Step) {
@@ -299,6 +317,7 @@ impl Link {
                 }
             }
             Event::Heartbeat => self.last_input = Some(now),
+            Event::Orientation(q) if self.pointer.on => self.pointer.orientation(q),
             Event::Motion { timestamp_us, gyro } if self.pointer.on => {
                 self.pointer.heard_at = Some(now);
                 self.pointer.sample(timestamp_us, gyro);
@@ -779,6 +798,30 @@ pub fn read_c(text: *mut c_char) -> String {
 #[cfg(test)]
 mod pointer_tests {
     use super::{Pointer, Step, GYRO_DEGREES_PER_COUNT};
+
+    /// An orientation (w, x, y, z) rolled `degrees` about the band's y axis (the forearm).
+    fn rolled(degrees: f64) -> [f32; 4] {
+        let half = (degrees / 2.0).to_radians();
+        [half.cos() as f32, 0.0, half.sin() as f32, 0.0]
+    }
+
+    #[test]
+    fn a_twisted_forearm_moves_the_cursor_as_it_did_untwisted() {
+        let mut straight = Pointer { on: true, pen: true, ..Pointer::default() };
+        straight.orientation(rolled(0.0));
+        let mut twisted = Pointer { on: true, pen: true, ..Pointer::default() };
+        twisted.orientation(rolled(0.0));
+        // Same hand movement, after the forearm turned a quarter: the band sees it on another axis.
+        twisted.orientation(rolled(90.0));
+        for i in 0..10 {
+            straight.sample(1_000_000 + i * 10_000, [1000.0, 0.0, 0.0]);
+            twisted.sample(1_000_000 + i * 10_000, [0.0, 0.0, 1000.0]);
+        }
+        for axis in 0..3 {
+            assert!((straight.pending[axis] - twisted.pending[axis]).abs() < 0.01, "{:?} vs {:?}", straight.pending, twisted.pending);
+        }
+        assert!(straight.pending[0].abs() > 1.0);
+    }
 
     #[test]
     fn a_turning_hand_reports_degrees_and_a_still_one_learns_its_bias() {
