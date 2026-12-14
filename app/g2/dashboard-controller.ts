@@ -3100,8 +3100,9 @@ class DashboardController {
       if (!notification || !shouldPopUpNewNotification(notification.packageName)) return;
       // New notifications open a shell modal over the app viewport; if the
       // screen was off, wake for it and go back to sleep when it is closed.
-      // Waking while already on would steal focus, so only wake from sleep.
-      const wokeScreen = shell.isScreenOn() ? false : shell.wake("sidebar");
+      // Waking while already on would steal focus, so only wake from sleep; and onto the
+      // window, not the switcher, which would show its bar around the pop-up.
+      const wokeScreen = shell.isScreenOn() ? false : shell.wake("window");
       if (wokeScreen) {
         this.appendLog("android notification woke the screen");
       }

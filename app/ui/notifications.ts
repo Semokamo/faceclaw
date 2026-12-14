@@ -22,7 +22,7 @@ import { NOTIFICATION_ICON_SIZE } from "../native/notification-types";
 import { notificationEmptyMessage } from "../native/notification-access";
 import { noteStaleDataUsed, renderPassAllowsStaleData } from "../util/render-freshness";
 import { type InputEvent } from "./gestures";
-import { NEAR_DEPTH, type Layer, type LayerContext, type PaintBelow } from "./layers";
+import { type Layer, type LayerContext, type PaintBelow } from "./layers";
 import { Menu, type MenuBox } from "./menu-core";
 import type { Viewport } from "./viewport";
 
@@ -237,7 +237,9 @@ export class NotificationsListLayer implements Layer {
  * new-notification modal.
  */
 export class SingleNotificationLayer implements Layer {
-  readonly depth = NEAR_DEPTH;
+  // No depth of its own: opened in the Notifications app it is a page of the app (nearer than
+  // the window around it, each eye saw it slide against the window's frame), and as a pop-up
+  // the shell's modal brings it forward (ShellModalLayer).
   /** The action column; its items are rebuilt from the live notification on every paint and input. */
   private readonly detailMenu = createNotificationActionMenu<DetailMenuItem>((item) => item.kind === "disable-source");
   private confirmation: { source: AndroidNotification; menu: Menu<ConfirmationItem> } | null = null;

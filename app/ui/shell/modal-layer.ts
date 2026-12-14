@@ -1,7 +1,7 @@
 import { GrayImage } from "../../graphics/image";
 import { flattenPlanes } from "../../graphics/plane";
 import { InputEvent } from "../gestures";
-import { Layer, LayerActions, LayerContext, LayerStack, PaintBelow } from "../layers";
+import { Layer, LayerActions, LayerContext, LayerStack, NEAR_DEPTH, PaintBelow } from "../layers";
 import { appViewportRect, appViewportSize, SHELL_OPAQUE_BLACK } from "./geometry";
 import { uniformEdges, type Viewport, viewportWith } from "../viewport";
 
@@ -42,6 +42,8 @@ export function modalRect(): { x: number; y: number; width: number; height: numb
  * so inner value-0 pixels read as black, not transparent.
  */
 export class ShellModalLayer implements Layer {
+  /** In front of everything else in 3D: a pop-up wants attention. */
+  readonly depth = NEAR_DEPTH;
   private readonly stack: LayerStack;
 
   constructor(

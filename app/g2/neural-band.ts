@@ -23,7 +23,6 @@ import {
 } from "../ui/dashboard-settings";
 import { type HandwritingListener, type HandwritingSource } from "../ui/shell/handwriting-input";
 import { shell } from "../ui/shell/shell";
-import { systemTwist } from "../ui/shell/system-twist";
 import { formatErrorMessage } from "../util/format-error";
 import { handwritingDialogPhase, NEURAL_BAND_MIDDLE_FINGER, neuralBandBatteryLevel, neuralBandInputFor, suppressedWhileWriting } from "./neural-band-core";
 import type { WearRemoteInputKind } from "./wear-remote";
@@ -37,9 +36,6 @@ export type NeuralBandRemoteHost = {
   /** The band's level in shell.getBatteryLevels() changed: repaint the indicators that show it. */
   batteryChanged: () => void;
 };
-
-/** Pinch-and-twist works on every screen, so the band always streams its motion while connected. */
-const TWIST_EVERYWHERE = true;
 
 /** How long a single tap waits for a double tap before it counts (the band sends both). */
 const TAP_WAIT_MS = 400;
@@ -111,9 +107,9 @@ export class NeuralBandRemote implements HandwritingSource {
 
   /** Push changed settings to the band, and connect or disconnect it to match "enabled". */
   private applySettings(): void {
-    // Always: pinch-and-twist is the volume or brightness everywhere (systemTwist), or
-    // scrolling with "Pinch and twist to scroll", or what the app in front makes of it.
-    const twist = TWIST_EVERYWHERE || neuralBandTwistScrollSetting.get() || bandTwistWanted();
+    // Pinch-and-twist only where something takes it (the hub's volume or brightness, an app in
+    // front) or with "Pinch and twist to scroll"; otherwise the band's motion stream stays off.
+    const twist = neuralBandTwistScrollSetting.get() || bandTwistWanted();
     if (twist !== this.lastTwistScroll) {
       this.lastTwistScroll = twist;
       neuralBand.setTwistScroll(twist);
@@ -264,11 +260,8 @@ export class NeuralBandRemote implements HandwritingSource {
   private dispatch(gesture: string, finger: number | undefined): void {
     const kind = neuralBandInputFor(gesture, finger);
     if (!kind || !this.takesInput()) return;
-    // A twist: what the window in front takes it for, else the volume or brightness (unless
-    // "Pinch and twist to scroll" makes it scrolling).
-    const onTurn = gesture === "dial-up" || gesture === "dial-down"
-      ? bandTwistHandler() ?? (bandTwistWanted() || neuralBandTwistScrollSetting.get() ? null : systemTwist)
-      : null;
+    // A twist: what the screen in front takes it for, else scrolling.
+    const onTurn = gesture === "dial-up" || gesture === "dial-down" ? bandTwistHandler() : null;
     if (onTurn) {
       onTurn(gesture === "dial-up" ? 1 : -1);
       return;

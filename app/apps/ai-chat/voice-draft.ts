@@ -2,6 +2,9 @@ import { voiceControlBridge } from "../../native/voice-control";
 import { voiceActivity } from "../../ui/shell/voice-activity";
 import type { LayerActions } from "../../ui/layers";
 
+/** Talking by tap: once something was heard, this long without new words sends it. */
+const SILENCE_SEND_MS = 2000;
+
 /** One hold/release cycle. Async startup and trailing cloud finals belong to this cycle only. */
 export class VoiceDraft {
   phase: "idle" | "preparing" | "listening" | "finishing" = "idle";
@@ -15,6 +18,7 @@ export class VoiceDraft {
   private starting = false;
   private unsubscribe: (() => void)[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private silenceTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly actions: Pick<LayerActions, "startVoiceCapture" | "stopVoiceCapture">,
@@ -37,7 +41,7 @@ export class VoiceDraft {
       if (generation !== this.generation) return;
       if (!ready) { this.cancel("Microphone unavailable"); return; }
       this.phase = "listening";
-      this.status = "Listening...";
+      this.status = "Listening · tap to send";
       this.ownsVoiceActivity = true;
       voiceActivity.setActive(true, "voice-draft");
       this.unsubscribe.push(voiceControlBridge.onTranscript((event) => {
@@ -49,7 +53,10 @@ export class VoiceDraft {
         } else this.live = event.text.trim();
         this.text = [this.committed, this.live].filter(Boolean).join(" ");
         if (event.isFinal && this.phase === "finishing") this.finish();
-        else this.changed();
+        else {
+          if (this.phase === "listening" && this.text) this.sendAfterSilence();
+          this.changed();
+        }
       }));
       // onStatus immediately replays the previous capture's status.
       let subscribed = false;
@@ -77,11 +84,26 @@ export class VoiceDraft {
     }
   }
 
+  /** (Re)start the wait that sends what was said once the speaker pauses. */
+  private sendAfterSilence(): void {
+    this.clearSilence();
+    this.silenceTimer = setTimeout(() => {
+      this.silenceTimer = null;
+      if (this.phase === "listening") this.release();
+    }, SILENCE_SEND_MS);
+  }
+
+  private clearSilence(): void {
+    if (this.silenceTimer !== null) clearTimeout(this.silenceTimer);
+    this.silenceTimer = null;
+  }
+
   private isFinishing(): boolean { return this.phase === "finishing"; }
 
   release(): void {
     if (this.phase === "preparing") { this.cancel(); return; }
     if (this.phase !== "listening") return;
+    this.clearSilence();
     this.phase = "finishing";
     this.status = "Finishing transcription...";
     this.changed();
@@ -122,6 +144,7 @@ export class VoiceDraft {
     this.text = this.live = this.committed = "";
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
+    this.clearSilence();
     for (const unsubscribe of this.unsubscribe.splice(0)) unsubscribe();
     if (this.started) {
       this.started = false;

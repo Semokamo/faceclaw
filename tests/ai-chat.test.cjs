@@ -219,9 +219,24 @@ test('a cancelled chat capture cannot finish a newer capture when native stop re
   await env.draft.start();
   env.transcript('new speech');
   complete(); await stopped; env.timeout();
+  // The old capture's stop sent nothing; the timers that ran include the new capture's pause
+  // wait, which moves it on to finishing on its own.
   assert.deepEqual(env.sent, []);
-  assert.equal(env.draft.phase, 'listening');
+  assert.equal(env.draft.phase, 'finishing');
   env.draft.cancel();
+});
+
+test('a pause after speech sends it without a second tap', async () => {
+  const env = draftEnv({});
+  await env.draft.start();
+  env.timeout();
+  assert.equal(env.draft.phase, 'listening', 'nothing heard yet: keeps listening');
+  env.transcript('hello there');
+  env.timeout();
+  assert.equal(env.draft.phase, 'finishing');
+  await new Promise(setImmediate);
+  env.timeout();
+  assert.deepEqual(env.sent, ['hello there']);
 });
 
 test('release during async mic startup stops capture after it starts', async () => {

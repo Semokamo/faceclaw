@@ -18,6 +18,8 @@ import { WeatherCard } from "./weather-card";
 import { MusicCard } from "./music-card";
 import { requestTelegramFavorites } from "../telegram/telegram-favorites";
 import { onTodayStepsChanged, todaySteps } from "../../health/today-steps";
+import { wantBandTwist } from "../../native/band-twist-demand";
+import { systemTwist } from "../../ui/shell/system-twist";
 import { HUB_CARDS, onHubCardsChanged, shownHubCardIds } from "./home-card-layout";
 import { formatClockDate, formatClockTime } from "../../ui/clock-format";
 
@@ -125,6 +127,7 @@ export class HomeLayer implements Layer {
   private card: GlanceWidget | null = null;
   private active = false;
   private offSteps: (() => void) | null = null;
+  private releaseTwist: (() => void) | null = null;
   private cards: HomeCard[] = homeCards();
 
   constructor(
@@ -148,11 +151,15 @@ export class HomeLayer implements Layer {
     if (active) {
       this.left.start(this.requestRender);
       this.offSteps = onTodayStepsChanged(this.requestRender);
+      // Pinch-and-twist on the hub: the volume while music plays, else the brightness.
+      this.releaseTwist = wantBandTwist("hub", systemTwist);
       this.startCard();
     } else {
       this.left.stop();
       this.offSteps?.();
       this.offSteps = null;
+      this.releaseTwist?.();
+      this.releaseTwist = null;
       this.card?.stop();
       this.card = null;
     }

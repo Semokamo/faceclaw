@@ -1112,7 +1112,7 @@ class Shell {
    */
   postAppNotification(notification: AppNotification): void {
     this.appNotifications.set(notification.key, notification);
-    const wokeScreen = this.screenOn ? false : this.wake("sidebar");
+    const wokeScreen = this.screenOn ? false : this.wake("window");
     this.openNotificationModal(notification.key, wokeScreen);
   }
 
