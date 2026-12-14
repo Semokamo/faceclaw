@@ -166,6 +166,15 @@ test('index double tap switches autocorrect, a tap opens the options, middle hol
   assert.deepEqual(h.log, ['start']);
 });
 
+test('two quick index taps count as the double tap: Auto switches, no options', () => {
+  const h = fixture();
+  h.phase('ready', '');
+  h.input('click');
+  h.input('click');
+  runTimers();
+  assert.equal(h.status().title, 'Handwriting · English · Auto off');
+});
+
 test('Capital letter makes the next written letter a capital, once', () => {
   const h = fixture();
   h.phase('ready', '');

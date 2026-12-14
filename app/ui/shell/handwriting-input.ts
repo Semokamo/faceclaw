@@ -24,6 +24,8 @@ export type HandwritingListener = {
   middleHold?(): void;
   /** The band's index pinch-and-hold, which the dialog takes (its options) instead of the system menu. */
   indexHold?(): void;
+  /** The band's index double tap, which the dialog takes (autocorrect on / off); elsewhere it does nothing. */
+  indexDoubleTap?(): void;
 };
 
 /**
@@ -135,6 +137,11 @@ export class HandwritingInputLayer implements Layer {
         if (this.mode === "send") this.backToWriting();
         else this.openOptions();
       },
+      indexDoubleTap: () => {
+        if (this.closed || this.mode !== "writing") return;
+        this.cancelPendingTap();
+        this.toggleAutocorrect();
+      },
       text: (text) => {
         if (this.closed || this.usingSymbols || text === this.rawText) return;
         this.rawText = text;
@@ -243,9 +250,13 @@ export class HandwritingInputLayer implements Layer {
         if (this.usingSymbols && this.composer.undoFix()) this.afterEdit();
         return;
       case "click":
-        // The band can report a double tap's second tap late: wait a moment, and
-        // open the options only if no double tap follows (it would be both otherwise).
-        this.cancelPendingTap();
+        // The band can report a double tap as two taps, or its double tap late: wait a
+        // moment, and open the options only if no second tap or double tap follows.
+        if (this.pendingTap !== null) {
+          this.cancelPendingTap();
+          this.toggleAutocorrect();
+          return;
+        }
         this.pendingTap = setTimeout(() => {
           this.pendingTap = null;
           if (this.closed || this.mode !== "writing") return;
@@ -257,9 +268,7 @@ export class HandwritingInputLayer implements Layer {
         // An index double tap switches autocorrect; the middle pinch (which arrives as a
         // double-click) closes.
         if (isIndexDoubleTap(event)) {
-          this.composer.autocorrect = !this.composer.autocorrect;
-          this.savePreferences();
-          this.showFlash(`Auto ${this.composer.autocorrect ? "on" : "off"}`);
+          this.toggleAutocorrect();
           return;
         }
         this.close();
@@ -311,6 +320,12 @@ export class HandwritingInputLayer implements Layer {
     this.mode = "send";
     this.menu.setItems(this.menuRows(), this.message ? this.defaultIndex : this.sendTargets.length);
     this.actions.requestRender();
+  }
+
+  private toggleAutocorrect(): void {
+    this.composer.autocorrect = !this.composer.autocorrect;
+    this.savePreferences();
+    this.showFlash(`Auto ${this.composer.autocorrect ? "on" : "off"}`);
   }
 
   private toggleLanguage(): void {

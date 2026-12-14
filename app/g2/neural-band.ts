@@ -253,6 +253,12 @@ export class NeuralBandRemote implements HandwritingSource {
         this.flushPendingTap();
       }
     }
+    // An index double tap goes nowhere else, but the Handwriting dialog takes it (autocorrect).
+    if (gesture === "double-tap" && finger !== NEURAL_BAND_MIDDLE_FINGER && this.handwritingListener?.indexDoubleTap) {
+      const listener = this.handwritingListener;
+      this.runOnShell(() => { listener.indexDoubleTap?.(); return true; }, "handwriting autocorrect");
+      return;
+    }
     this.dispatch(gesture, finger);
   }
 
