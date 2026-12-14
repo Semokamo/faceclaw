@@ -6,8 +6,8 @@ export type CaptionLanguage = (typeof CAPTION_LANGUAGES)[number];
 
 /** What can be spoken: a language, or "auto" for the recognizer to tell. */
 export type SpokenLanguage = CaptionLanguage | "auto";
-/** Offered as the spoken language: only the ones the wearer speaks or hears. */
-export const SPOKEN_LANGUAGES: readonly SpokenLanguage[] = ["auto", "fa", "en", "fr"];
+/** Offered as the spoken language. */
+export const SPOKEN_LANGUAGES: readonly SpokenLanguage[] = ["auto", "fa", "en", "es", "fr", "de", "it", "ar", "tr"];
 
 const LANGUAGE_NAMES: Record<SpokenLanguage, string> = {
   auto: "Auto", en: "English", fa: "Farsi", fr: "Français", de: "Deutsch", es: "Español", ar: "العربية", tr: "Türkçe", it: "Italiano",
@@ -53,8 +53,9 @@ export function spokenLanguageCode(language: SpokenLanguage): string {
 }
 
 /**
- * A caption's language for translation when the spoken one is Auto: Persian letters
- * (پ چ ژ گ ک ی) mean Farsi, other Arabic script Arabic; anything else is taken as English.
+ * A caption's language for Apple Translation when the spoken one is Auto (it must be told):
+ * Persian letters (پ چ ژ گ ک ی) mean Farsi, other Arabic script Arabic; anything else is
+ * taken as English. The model and Google Translate tell the language themselves instead.
  */
 export function guessCaptionLanguage(text: string): CaptionLanguage {
   if (/[پچژگکی]/.test(text)) return "fa";

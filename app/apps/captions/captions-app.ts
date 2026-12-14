@@ -48,7 +48,7 @@ type Pending = { cancel: () => void };
  * there is no model, deliver it whole.
  */
 function translateText(
-  text: string, from: CaptionLanguage, to: CaptionLanguage, context: Array<{ source: string; translation: string }>,
+  text: string, from: CaptionLanguage | null, to: CaptionLanguage, context: Array<{ source: string; translation: string }>,
   onProgress: (soFar: string) => void, onDone: (translation: string) => void, onError: (message: string) => void,
 ): Pending {
   let cancelled = false;
@@ -57,7 +57,7 @@ function translateText(
     const handle = streamTranslation(model, {
       speech: text,
       context,
-      language: englishLanguageName(from),
+      language: from ? englishLanguageName(from) : "",
       target: englishLanguageName(to),
       onProgress: (soFar) => { if (!cancelled && soFar) onProgress(soFar); },
       onDone: (translation) => { if (!cancelled) onDone(translation); },
@@ -65,7 +65,13 @@ function translateText(
     });
     return { cancel: () => { cancelled = true; handle.cancel(); } };
   }
-  void (useGoogleTranslate() ? googleTranslate(text, to, from) : appleTranslate(text, from, to))
+  // Apple Translation needs the language it translates from; on Auto, a guess (and nothing to do when it's the target).
+  const source = from ?? guessCaptionLanguage(text);
+  if (!useGoogleTranslate() && source === to) {
+    onDone(text);
+    return { cancel: () => { cancelled = true; } };
+  }
+  void (useGoogleTranslate() ? googleTranslate(text, to, from ?? "") : appleTranslate(text, source, to))
     .then((translation) => { if (!cancelled) onDone(translation); })
     .catch((error) => { if (!cancelled) onError(String((error as Error)?.message ?? error)); });
   return { cancel: () => { cancelled = true; } };
@@ -123,9 +129,10 @@ class CaptionsLayer implements Layer {
     );
   }
 
-  private languages(text: string): { from: CaptionLanguage; to: CaptionLanguage } {
+  /** From the spoken language, or null on Auto (the translator tells; Apple's gets a guess). */
+  private languages(): { from: CaptionLanguage | null; to: CaptionLanguage } {
     const spoken = captionsSpokenLanguageSetting.get();
-    return { from: spoken === "auto" ? guessCaptionLanguage(text) : spoken, to: liveTranslateTargetSetting.get() };
+    return { from: spoken === "auto" ? null : spoken, to: liveTranslateTargetSetting.get() };
   }
 
   private context(): Array<{ source: string; translation: string }> {
@@ -138,7 +145,7 @@ class CaptionsLayer implements Layer {
     const text = this.live;
     if (!this.translate || this.livePending || !text) return;
     if (Math.abs(text.length - this.liveTranslatedSource.length) < LIVE_RETRANSLATE_CHARS && this.liveTranslatedSource) return;
-    const { from, to } = this.languages(text);
+    const { from, to } = this.languages();
     if (from === to) {
       this.liveTranslation = text;
       this.liveTranslatedSource = text;
@@ -168,7 +175,7 @@ class CaptionsLayer implements Layer {
     this.captions = [...this.captions, caption].slice(-KEPT_CAPTIONS);
     this.expireLater();
     if (!this.translate) return;
-    const { from, to } = this.languages(text);
+    const { from, to } = this.languages();
     if (from === to) {
       caption.translated = text;
       return;
