@@ -45,7 +45,7 @@ const SCROLLBAR_GUTTER = 6;
 const PROMPT_INDENT = 4;
 /** Gap between the no-session page's status line, its prompt and its list. */
 const SECTION_GAP = 6;
-/** Up and down change the volume by this much; the bar then shows for VOLUME_SHOWN_MS. */
+/** A pinch-and-twist step changes the volume by this much; the bar then shows for VOLUME_SHOWN_MS. */
 const VOLUME_STEP = 5;
 const VOLUME_SHOWN_MS = 1_500;
 const VOLUME_BAR_HEIGHT = 7;
@@ -57,9 +57,11 @@ const QUEUE_ACTIVE_FILL = 55;
 const QUEUE_ACTIVE_TEXT = 255;
 const QUEUE_TEXT = 150;
 const QUEUE_ROW_RADIUS = 4;
+/** The song picked with up/down (not the playing one): outlined. */
+const QUEUE_PICKED_BORDER = 200;
 const QUEUE_EMPTY_TEXT = 90;
 const NO_QUEUE_TEXT = "This player doesn't share its playlist";
-const CONTROLS_HINT = "Tap play/pause · ◀ ▶ song · ▲ ▼ volume · hold: options";
+const CONTROLS_HINT = "▲ ▼ pick · tap play · ◀ ▶ song · pinch+twist volume";
 
 /**
  * Music controller app: metadata + album art + transport controls for the
@@ -98,6 +100,8 @@ class MusicAppLayer implements Layer {
   /** The player's queue as last fetched, and when. */
   private queue: MediaQueueItem[] = [];
   private queueAt = 0;
+  /** The queue row picked with up/down; null follows the playing song. */
+  private picked: number | null = null;
 
   constructor(private readonly requestRender: () => void) {}
 
@@ -232,14 +236,16 @@ class MusicAppLayer implements Layer {
       return;
     }
     const active = Math.max(0, this.queue.findIndex((item) => item.active));
-    // The playing song second from the top, so the one before it shows too.
-    const first = clamp(active - 1, 0, Math.max(0, this.queue.length - rows));
+    const picked = this.picked === null ? active : clamp(this.picked, 0, this.queue.length - 1);
+    // The picked song second from the top, so the one before it shows too.
+    const first = clamp(picked - 1, 0, Math.max(0, this.queue.length - rows));
     for (let row = 0; row < rows && first + row < this.queue.length; row++) {
       const index = first + row;
       const item = this.queue[index]!;
       const y = top + row * rowHeight;
       const playing = index === active && item.active;
       if (playing) image.fillRoundedRect(x, y, width, rowHeight - 1, QUEUE_ACTIVE_FILL, QUEUE_ROW_RADIUS);
+      if (index === picked && this.picked !== null && index !== active) image.drawRoundedRect(x, y, width, rowHeight - 1, QUEUE_PICKED_BORDER, QUEUE_ROW_RADIUS);
       const label = `${index + 1}. ${item.title || "Unknown title"}`;
       image.drawText(font, x + LIST_TEXT_INSET, centeredTextY(font, y, rowHeight - 1), truncateText(font, label, width - 2 * LIST_TEXT_INSET), playing ? QUEUE_ACTIVE_TEXT : QUEUE_TEXT);
     }
@@ -283,20 +289,41 @@ class MusicAppLayer implements Layer {
       case "swipe-left":
         if (media.canSkipPrevious) await mediaControllerBridge.skipPrevious();
         return;
+      // Up and down pick a song in the playlist (pinch-and-twist is the volume: twistVolume).
       case "swipe-up":
       case "scroll-up":
-        this.changeVolume(VOLUME_STEP);
+        this.pick(-1);
         return;
       case "swipe-down":
       case "scroll-down":
-        this.changeVolume(-VOLUME_STEP);
+        this.pick(1);
         return;
-      case "click":
-        if (media.canPlayPause) await mediaControllerBridge.playPause();
+      case "click": {
+        // The picked song plays; the playing one (or none picked) pauses and resumes.
+        const target = this.picked === null ? null : this.queue[this.picked];
+        this.picked = null;
+        if (target && !target.active) await mediaControllerBridge.skipToQueueItem(target.id);
+        else if (media.canPlayPause) await mediaControllerBridge.playPause();
+        this.requestRender();
         return;
+      }
       default:
         return;
     }
+  }
+
+  /** Move the pick through the playlist, from the playing song when nothing is picked. */
+  private pick(step: number): void {
+    if (!this.queue.length) return;
+    const from = this.picked ?? Math.max(0, this.queue.findIndex((item) => item.active));
+    this.picked = clamp(from + step, 0, this.queue.length - 1);
+    this.requestRender();
+  }
+
+  /** A pinch-and-twist step: the volume, up or down. */
+  twistVolume(direction: 1 | -1): void {
+    this.changeVolume(direction * VOLUME_STEP);
+    this.requestRender();
   }
 
   private changeVolume(delta: number): void {
@@ -480,10 +507,10 @@ export function createMusicAppWindow(options: InProcessAppOptions): InProcessWin
     actions: options.actions,
     baseLayer: new YieldAtRootLayer(musicLayer),
     holdOpensMenu: true,
-    // In front, the band's pinch-and-twist turns the volume (it scrolls, and scroll is volume).
+    // In front, the band's pinch-and-twist turns the volume (up/down pick songs).
     onForegroundChanged: (foreground) => {
       releaseTwist?.();
-      releaseTwist = foreground ? wantBandTwist("music") : null;
+      releaseTwist = foreground ? wantBandTwist("music", (direction) => musicLayer.twistVolume(direction)) : null;
     },
     submitFrame: options.submitFrame,
     setSurfaceVisible: options.setSurfaceVisible,

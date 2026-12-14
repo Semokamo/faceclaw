@@ -26,7 +26,7 @@ import { shell } from "../ui/shell/shell";
 import { formatErrorMessage } from "../util/format-error";
 import { handwritingDialogPhase, NEURAL_BAND_MIDDLE_FINGER, neuralBandBatteryLevel, neuralBandInputFor, suppressedWhileWriting } from "./neural-band-core";
 import type { WearRemoteInputKind } from "./wear-remote";
-import { bandTwistWanted, onBandTwistDemandChanged } from "../native/band-twist-demand";
+import { bandTwistHandler, bandTwistWanted, onBandTwistDemandChanged } from "../native/band-twist-demand";
 
 export type NeuralBandRemoteHost = {
   injectInput: (kind: WearRemoteInputKind) => Promise<void>;
@@ -259,6 +259,12 @@ export class NeuralBandRemote implements HandwritingSource {
   private dispatch(gesture: string, finger: number | undefined): void {
     const kind = neuralBandInputFor(gesture, finger);
     if (!kind || !this.takesInput()) return;
+    // A twist the foreground took for itself (volume, brightness) rather than as scrolling.
+    const onTurn = gesture === "dial-up" || gesture === "dial-down" ? bandTwistHandler() : null;
+    if (onTurn) {
+      onTurn(gesture === "dial-up" ? 1 : -1);
+      return;
+    }
     if (gesture === "tap" || gesture === "double-tap") {
       const middle = finger === NEURAL_BAND_MIDDLE_FINGER;
       noteBandGesture(`${middle ? "middle" : "index"}-${gesture === "tap" ? "tap" : "double-tap"}`);

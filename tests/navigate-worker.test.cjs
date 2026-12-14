@@ -25,7 +25,7 @@ function fixture() {
     '@nativescript/core/globals': {},
     // The footer hint's line height sets how much of the window the map-mode map gets.
     '../../graphics/bdffont': { getFont: () => ({}) }, '../../graphics/ui-fonts': { getDefaultSmallFont: () => ({ lineHeight: 12 }) },
-    '../../native/settings-store': { onSettingsStoreChanged() {} },
+    '../../native/settings-store': { onSettingsStoreChanged() {}, getStringSetting: (_key, fallback) => fallback, setStringSetting() {} },
     '../../ui/dashboard-settings': { distanceUnitSetting: { get: () => distanceUnit } },
     '../../ui/clock-format': loader({}, { './dashboard-settings': { timeFormatSetting: { get: () => timeFormat } } })('app/ui/clock-format.ts'),
     './navigation-sensors': sensor,

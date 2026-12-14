@@ -17,6 +17,18 @@ const MARGIN_Y = 4;
 /** Where a scroll starts when the brightness was Auto. */
 const FROM_AUTO_LEVEL = 50;
 
+/** Brightness changes by this much a step. */
+const BRIGHTNESS_STEP = 10;
+const MIN_LEVEL = 2;
+const MAX_LEVEL = 100;
+
+/** One step brighter or dimmer; from Auto, it switches to manual, starting in the middle. */
+export function stepBrightness(direction: 1 | -1): void {
+  const level = brightnessSettingToLevel(brightnessSetting.get()) ?? FROM_AUTO_LEVEL;
+  const next = clamp((level === MIN_LEVEL ? 0 : level) + direction * BRIGHTNESS_STEP, MIN_LEVEL, MAX_LEVEL);
+  if (next !== level) brightnessSetting.set(String(next) as BrightnessSetting);
+}
+
 /** Manual brightness changes apply immediately so the wearer can judge the level. */
 export class BrightnessPickerLayer implements Layer {
   /** While it's up, the band's pinch-and-twist turns the brightness (it scrolls). */
@@ -62,13 +74,9 @@ export class BrightnessPickerLayer implements Layer {
   handleInput(event: InputEvent, ctx: LayerContext): void {
     switch (event.type) {
       case "scroll-up":
-      case "scroll-down": {
-        // From Auto, a scroll switches to manual, starting in the middle.
-        const level = brightnessSettingToLevel(brightnessSetting.get()) ?? FROM_AUTO_LEVEL;
-        const next = clamp((level === 2 ? 0 : level) + (event.type === "scroll-up" ? 10 : -10), 2, 100);
-        if (next !== level) brightnessSetting.set(String(next) as BrightnessSetting);
+      case "scroll-down":
+        stepBrightness(event.type === "scroll-up" ? 1 : -1);
         return;
-      }
       case "click":
       case "double-click":
         ctx.stack.pop();

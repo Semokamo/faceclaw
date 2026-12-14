@@ -27,7 +27,7 @@ import { LIST_ROW_TEXT_INSET, lineStep, listRowHeight } from "../../ui/metrics";
 import { WindowMenu, WindowMenuLayer } from "../../ui/window-menu";
 import type { LayerContext } from "../../ui/layers";
 import { truncateText, wrapText } from "../../graphics/textwrap";
-import { onSettingsStoreChanged } from "../../native/settings-store";
+import { getStringSetting, onSettingsStoreChanged, setStringSetting } from "../../native/settings-store";
 import { formatClockTime } from "../../ui/clock-format";
 import { openUrlOnPhone } from "../../native/open-url";
 import {
@@ -157,7 +157,7 @@ const NAVIGATE_TOOLS: ToolSpec[] = [
         profile: {
           type: "string",
           enum: ["driving", "walking", "cycling", "transit"],
-          description: "Travel mode (default driving). transit is public transport and needs the Google Maps key.",
+          description: "Travel mode (default: the one the wearer last chose). transit is public transport and needs the Google Maps key.",
         },
       },
       required: ["query"],
@@ -191,7 +191,10 @@ let statusMessage = "";
 let destinationName = "";
 let destinationPlace = "";
 let destination: { longitude: number; latitude: number } | null = null;
-let profile: RouteProfile = "driving";
+/** The travel mode last chosen, kept across launches (TRAVEL_MODE_KEY). */
+let profile: RouteProfile = "walking";
+/** Where the routes being chosen between lead, to ask again in another travel mode. */
+let lastTarget: NavTarget | null = null;
 let follower: RouteFollower | null = null;
 /** The routes offered while choosing, best first, and the highlighted one. */
 let routeChoices: Route[] = [];
@@ -517,6 +520,7 @@ async function startMap(): Promise<void> {
 
 async function startNavigationTo(target: NavTarget, requestedProfile: RouteProfile): Promise<string> {
   const query = target.kind === "query" ? target.query : target.name;
+  lastTarget = target;
   if (!isMapsConfigured()) {
     statusMessage = "Navigation needs a Google Maps key (Settings > API Keys) or a Mapbox token. This is free (up to a usage limit); open Mapbox in a browser on your phone or pick Edit token below.";
     phase = "idle";
@@ -535,6 +539,7 @@ async function startNavigationTo(target: NavTarget, requestedProfile: RouteProfi
   };
   try {
     profile = requestedProfile;
+    saveTravelMode(profile);
     phase = "acquiring";
     statusMessage = `Locating you for "${query}"...`;
     render();
@@ -973,7 +978,8 @@ async function handleNavigateTool(name: string, args: any): Promise<ToolResult> 
     case "start_route": {
       const query = String(args?.query ?? "").trim();
       if (!query) return { ok: false, error: "start_route requires a destination query" };
-      const requested = String(args?.profile ?? "driving");
+      // No mode asked for: the one last chosen.
+      const requested = String(args?.profile ?? profile);
       const routeProfile: RouteProfile =
         requested === "walking" || requested === "cycling" || requested === "transit" ? requested : "driving";
       try {
@@ -1047,11 +1053,42 @@ const TRAVEL_MODE_LABELS: Record<RouteProfile, string> = {
   transit: "Transit",
 };
 
-/** The next travel mode for the menu's Travel mode entry; Transit only with a Google key. */
+const TRAVEL_MODE_KEY = "navigate.travelMode";
+
+/** The travel modes offered, in order: public transport (with a Google key), walking, car. */
+function travelModes(): RouteProfile[] {
+  return supportsTransit() ? ["transit", "walking", "driving"] : ["walking", "driving"];
+}
+
+function savedTravelMode(): RouteProfile {
+  const saved = getStringSetting(TRAVEL_MODE_KEY, "");
+  const modes = travelModes();
+  return modes.includes(saved as RouteProfile) ? (saved as RouteProfile) : modes[0]!;
+}
+
+function saveTravelMode(mode: RouteProfile): void {
+  if (travelModes().includes(mode)) setStringSetting(TRAVEL_MODE_KEY, mode);
+}
+
+/** The next travel mode for the menu's Travel mode entry. */
 function nextTravelMode(current: RouteProfile): RouteProfile {
-  const modes: RouteProfile[] = supportsTransit() ? ["driving", "transit", "walking", "cycling"] : ["driving", "walking", "cycling"];
+  const modes = travelModes();
   const index = modes.indexOf(current);
   return modes[(index + 1) % modes.length]!;
+}
+
+/** While routes are offered, a hold: the travel modes, and picking one asks for its routes. */
+function travelModeMenuItems(): MenuItem[] {
+  return travelModes().map((mode): MenuItem => ({
+    label: mode === profile ? `${TRAVEL_MODE_LABELS[mode]} ✓` : TRAVEL_MODE_LABELS[mode],
+    onSelect: (ctx) => {
+      ctx.stack.pop();
+      if (mode === profile || !lastTarget) return;
+      const target = lastTarget;
+      stopNavigation("");
+      void startNavigationTo(target, mode).catch(() => {});
+    },
+  }));
 }
 
 function windowMenuItems(): MenuItem[] {
@@ -1071,6 +1108,7 @@ function windowMenuItems(): MenuItem[] {
       label: "Travel mode",
       onSelect: () => {
         profile = nextTravelMode(profile);
+        saveTravelMode(profile);
       },
       // Drawn live, so the value changes in place on each tap.
       render: ({ image, x, y, width }) => {
@@ -1365,6 +1403,8 @@ function idleList(): Menu<IdleEntry> {
 
 /** Refresh the idle list from idleEntries(); the selection keeps its index, clamped into range. */
 function syncIdleList(): Menu<IdleEntry> {
+  // The settings may have arrived after this worker started: the saved mode, as now stored.
+  if (phase === "idle") profile = savedTravelMode();
   const list = idleList();
   list.setItems(idleEntries());
   return list;
@@ -1398,6 +1438,8 @@ function windowMenu(win: NavWindow): WindowMenu {
       size: win.viewport,
       paintBase: () => paintContent(win),
       isFocused: () => win.focused,
+      // Choosing a route, the hold changes the travel mode instead of opening the system menu.
+      claimsLongPress: () => phase === "choosing",
     });
   }
   return win.menu;
@@ -1433,6 +1475,11 @@ function handleInput(win: NavWindow, event: InputEvent, frameId: number): void {
     return;
   }
   if (phase === "choosing") {
+    if (event.type === "long-press") {
+      windowMenu(win).open(travelModeMenuItems(), "Travel mode", Math.max(0, travelModes().indexOf(profile)));
+      renderAndSubmit(win, frameId);
+      return;
+    }
     if (event.type === "click") {
       const route = routeChoices[choiceIndex];
       if (route) adoptRoute(route);

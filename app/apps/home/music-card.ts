@@ -1,6 +1,6 @@
 import { type GrayImage } from "../../graphics/image";
 import { truncateText, wrapText } from "../../graphics/textwrap";
-import { mediaControllerBridge } from "../../native/media-controller";
+import { mediaControllerBridge, type MediaQueueItem } from "../../native/media-controller";
 import { lineStep } from "../../ui/metrics";
 import { glanceFont } from "../glanceboard/glance-font";
 import { type GlanceWidget } from "../glanceboard/widget";
@@ -15,11 +15,18 @@ const BAR_FILL = 200;
 const BAR_GAP = 10;
 /** Repaint for the progress bar while playing. */
 const PROGRESS_REFRESH_MS = 1000;
+/** The playlist under the progress bar: its gap, row colours, and how long a fetch is reused. */
+const QUEUE_GAP = 10;
+const QUEUE_TEXT = 130;
+const QUEUE_ACTIVE_TEXT = 235;
+const QUEUE_REFRESH_MS = 3_000;
 
 /** The hub's music card: what is playing, by whom, and how far along. A tap opens Music. */
 export class MusicCard implements GlanceWidget {
   private unsubscribe: (() => void) | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private queue: MediaQueueItem[] = [];
+  private queueAt = 0;
 
   start(requestRender: () => void): void {
     this.stop();
@@ -62,6 +69,28 @@ export class MusicCard implements GlanceWidget {
       const filled = Math.round(width * Math.min(1, media.positionMs / media.durationMs));
       image.drawRect(PAD, y, width, BAR_HEIGHT, BAR_BORDER);
       image.fillRect(PAD, y, filled, BAR_HEIGHT, BAR_FILL);
+      y += BAR_HEIGHT;
+    }
+    this.paintQueue(image, small, y + QUEUE_GAP, width);
+  }
+
+  /** As many songs of the playlist as fit, the playing one second from the top. */
+  private paintQueue(image: GrayImage, font: ReturnType<typeof glanceFont.small>, top: number, width: number): void {
+    const now = Date.now();
+    if (now - this.queueAt > QUEUE_REFRESH_MS) {
+      this.queue = mediaControllerBridge.getQueue();
+      this.queueAt = now;
+    }
+    const step = lineStep(font);
+    const rows = Math.floor((image.height - PAD - top) / step);
+    if (rows <= 0 || !this.queue.length) return;
+    const active = Math.max(0, this.queue.findIndex((item) => item.active));
+    const first = Math.max(0, Math.min(active - 1, this.queue.length - rows));
+    for (let row = 0; row < rows && first + row < this.queue.length; row++) {
+      const index = first + row;
+      const item = this.queue[index]!;
+      const label = `${index + 1}. ${item.title || "Unknown title"}`;
+      image.drawText(font, PAD, top + row * step, truncateText(font, label, width), item.active ? QUEUE_ACTIVE_TEXT : QUEUE_TEXT);
     }
   }
 }

@@ -45,6 +45,9 @@ static NSDictionary *BrowseRow(NSString *mediaId, NSString *title, NSString *sub
 @property(nonatomic, copy) NSString *nowPlayingKey;
 /** The items of the queue Faceclaw last started, until the player leaves them. */
 @property(nonatomic, copy) NSArray<MPMediaItem *> *queueItems;
+/** The saved queue (kSavedQueueKey) has been read back once since launch. */
+@property(nonatomic) BOOL queueRestored;
+- (void)saveQueue:(NSArray<MPMediaItem *> *)items;
 @property(nonatomic) BOOL queueConfirmed;
 @property(nonatomic, strong) NSDate *queueSetAt;
 /** The now-playing item's album, listed when Faceclaw didn't set the queue (iOS doesn't share the Music app's queue). */
@@ -246,6 +249,11 @@ static NSDictionary *BrowseRow(NSString *mediaId, NSString *title, NSString *sub
     MPMusicPlayerController *player = MPMusicPlayerController.systemMusicPlayer;
     [player setQueueWithItemCollection:[MPMediaItemCollection collectionWithItems:items]];
     [player play];
+    // Faceclaw's queue now: the Music app and card list it.
+    self.queueItems = items;
+    self.queueConfirmed = NO;
+    self.queueSetAt = [NSDate date];
+    [self saveQueue:items];
     [self notifyChanged];
     MPMediaItem *first = items.firstObject;
     return label ?: [NSString stringWithFormat:@"%@ · %@", first.title ?: @"", first.artist ?: @""];
@@ -275,9 +283,38 @@ static NSDictionary *BrowseRow(NSString *mediaId, NSString *title, NSString *sub
 
 /** Queue ids at and past this are album tracks (nowPlayingAlbum), not Faceclaw's queue. */
 static const NSInteger kAlbumIdBase = 100000;
+/** Faceclaw's queue as persistent ids, so it is still known after the app restarts (iOS won't say). */
+static NSString *const kSavedQueueKey = @"faceclaw.music.queue";
+
+- (void)saveQueue:(NSArray<MPMediaItem *> *)items {
+    NSMutableArray<NSNumber *> *ids = [NSMutableArray arrayWithCapacity:items.count];
+    for (MPMediaItem *item in items) [ids addObject:@(item.persistentID)];
+    [NSUserDefaults.standardUserDefaults setObject:ids forKey:kSavedQueueKey];
+}
+
+/** Once a launch: the queue Faceclaw last set, if the player may still be playing it. */
+- (void)restoreQueue {
+    if (self.queueRestored || self.queueItems.count) return;
+    self.queueRestored = YES;
+    NSArray *ids = [NSUserDefaults.standardUserDefaults arrayForKey:kSavedQueueKey];
+    if (!ids.count) return;
+    NSMutableArray<MPMediaItem *> *items = [NSMutableArray arrayWithCapacity:ids.count];
+    for (id value in ids) {
+        if (![value isKindOfClass:NSNumber.class]) continue;
+        MPMediaQuery *query = [MPMediaQuery songsQuery];
+        [query addFilterPredicate:[MPMediaPropertyPredicate predicateWithValue:value forProperty:MPMediaItemPropertyPersistentID]];
+        MPMediaItem *item = query.items.firstObject;
+        if (item) [items addObject:item];
+    }
+    if (!items.count) return;
+    self.queueItems = items;
+    // Kept only if what's playing is in it (activeQueueIndex drops it otherwise).
+    self.queueConfirmed = YES;
+}
 
 /** Index of the now-playing item in Faceclaw's queue; forgets the queue once the player has left it. */
 - (NSInteger)activeQueueIndex {
+    if ([self hasPermission]) [self restoreQueue];
     NSArray<MPMediaItem *> *items = self.queueItems;
     if (!items.count || ![self hasPermission]) return -1;
     MPMusicPlayerController *player = MPMusicPlayerController.systemMusicPlayer;
@@ -577,6 +614,7 @@ static const NSInteger kAlbumIdBase = 100000;
             self.queueItems = items;
             self.queueConfirmed = NO;
             self.queueSetAt = [NSDate date];
+            [self saveQueue:items];
             [self notifyChanged];
             completion(nil);
         });

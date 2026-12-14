@@ -111,11 +111,17 @@ struct Twist {
     hold_pending: bool,
     /// How far (degrees, either way) this index pinch has turned the dial.
     turned: f64,
+    /// Turning not yet reported: a pinch is a hold until it turns `TWIST_HOLD_TOLERANCE_DEG`
+    /// one way, and only then do its turns (this one included) go out as the dial.
+    held: f64,
+    /// This pinch turned past the tolerance: it is the dial, not a hold.
+    twisting: bool,
 }
 
-/// Turning less than this in a pinch is the wrist's drift while holding, not a twist: the
-/// hold still counts. Shared with nothing; the dial's own step size is in neural-band.ios.ts.
-const TWIST_HOLD_TOLERANCE_DEG: f64 = 8.0;
+/// Turning less than this (net, one way) in a pinch is the wrist's drift while holding, not a
+/// twist: the hold still counts and nothing turns. The system menu's hold wins a close call.
+/// Shared with nothing; the dial's own step size is in neural-band.ios.ts.
+const TWIST_HOLD_TOLERANCE_DEG: f64 = 15.0;
 
 pub struct Link {
     session: BandSession,
@@ -305,7 +311,16 @@ impl Link {
             }
             Event::DialTurn(delta) if self.twist.on && !self.pointer.on => {
                 self.twist.turned += delta.abs();
-                step.events.push(json!({"t": "dial", "d": delta}));
+                if self.twist.twisting {
+                    step.events.push(json!({"t": "dial", "d": delta}));
+                } else {
+                    self.twist.held += delta;
+                    if self.twist.held.abs() >= TWIST_HOLD_TOLERANCE_DEG {
+                        self.twist.twisting = true;
+                        step.events.push(json!({"t": "dial", "d": self.twist.held}));
+                        self.twist.held = 0.0;
+                    }
+                }
             }
             Event::Gesture(message) => {
                 let index = message.finger == "index" && !message.synthetic;
@@ -315,16 +330,20 @@ impl Link {
                     || message.derived_action == "buttonHoldRelease";
                 if self.twist.on && index && pressed {
                     self.twist.turned = 0.0;
+                    self.twist.held = 0.0;
+                    self.twist.twisting = false;
                     self.twist.hold_pending = false;
                 }
                 // A held pinch that didn't turn is the hold: reported before the release's own
                 // events, so the app sees the hold and then its end.
                 if self.twist.on && index && released {
-                    if self.twist.hold_pending && self.twist.turned < TWIST_HOLD_TOLERANCE_DEG {
+                    if self.twist.hold_pending && !self.twist.twisting {
                         step.events.push(json!({"t": "gesture", "name": gesture_name(Recognized::Tap(Tap::IndexHold))}));
                     }
                     self.twist.hold_pending = false;
                     self.twist.turned = 0.0;
+                    self.twist.held = 0.0;
+                    self.twist.twisting = false;
                 }
                 if let Some(gesture) = self.router.gesture(&message, now) {
                     if self.twist.on && !self.pointer.on && matches!(gesture, Recognized::Tap(Tap::IndexHold)) {
