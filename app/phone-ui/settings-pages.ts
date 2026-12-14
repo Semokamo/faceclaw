@@ -6,6 +6,7 @@ import { FOLDER_NAME_MAX_LENGTH, getFolderAssignments, getFolders, renameFolder,
 import { telegramClient } from "../apps/telegram/telegram-app";
 import { type TelegramChatKind } from "../apps/telegram/telegram-client";
 import { openConversationsPage } from "./conversations-page";
+import { openDestinationsPage } from "./destinations-page";
 import { telegramAnonymousSetting } from "../apps/telegram/telegram-settings";
 import { favoriteChatIds, MAX_FAVORITES, onFavoritesChanged, toggleFavoriteChat } from "../apps/telegram/telegram-favorites";
 import { appleHealthProblem, appleHealthSyncAvailable, connectAppleHealth } from "../health/apple-health-sync";
@@ -73,6 +74,7 @@ export function settingsRootSpec(model: SettingsViewModel): SettingsPageSpec {
           header: "Services",
           rows: [
             { kind: "nav", label: "AI server", value: aiServerLine() === "Not set" ? "Not set" : "Set", open: openAiServerPage },
+            { kind: "nav", label: "Destinations", open: openDestinationsPage },
             { kind: "nav", label: "Google Maps key", value: googleMapsApiKeySetting.get().trim() ? "Set" : "Not set", open: openGoogleMapsKeyPage },
             { kind: "nav", label: "Google speech & translation", value: voiceProviderSetting.get() === "google" || useGoogleTranslate() ? "On" : "Off", open: openGoogleSpeechPage },
             ...(appleHealthSyncAvailable() ? [{ kind: "nav" as const, label: "Health", open: openHealthPage }] : []),

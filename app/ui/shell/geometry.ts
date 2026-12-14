@@ -439,7 +439,7 @@ export type WindowHeightMode = "min" | "medium" | "max";
  */
 export const TALLER_BAND_HEIGHT = 336;
 /** "Band height" at Large: Taller's band a fifth taller, still well short of Tall's 480px. */
-export const LARGE_BAND_HEIGHT = 400;
+export const LARGE_BAND_HEIGHT = 384;
 /** The stock firmware's band, which is also the EvenHub app surface's height. */
 export const STOCK_BAND_HEIGHT = 288;
 export const MIN_WINDOW_HEIGHT = STOCK_BAND_HEIGHT;

@@ -1,7 +1,7 @@
 import { GrayImage } from "../../../graphics/image";
 import { renderIcon } from "../../../graphics/icons";
 import { truncateText } from "../../../graphics/textwrap";
-import { mediaControllerBridge, type MediaControllerState } from "../../../native/media-controller";
+import { mediaControllerBridge, type MediaControllerState, type MediaQueueItem } from "../../../native/media-controller";
 import { ConfigSettingBoolean, onAnySettingChanged, toggleSettingMenuItem } from "../../../ui/dashboard-settings";
 import { type MenuItem } from "../../../ui/menu";
 import { clamp } from "../../../util/numeric-util";
@@ -40,6 +40,14 @@ function idleNoteImage(): GrayImage | null {
 const ART_X = PAD;
 const ART_TEXT_GAP = 12;
 const PROGRESS_BAR_HEIGHT = 5;
+/** The playlist under the track, when the card has room for this many rows. */
+const QUEUE_MIN_ROWS = 2;
+const QUEUE_GAP = 8;
+const QUEUE_ROW_GAP = 2;
+const QUEUE_TEXT = 130;
+const QUEUE_ACTIVE_TEXT = 235;
+/** How long a fetched queue is reused between paints. */
+const QUEUE_REFRESH_MS = 5_000;
 
 export const musicShowAlbumArtSetting = new ConfigSettingBoolean({
   id: "glanceboard-music-show-album-art",
@@ -79,6 +87,8 @@ export class MusicWidget implements GlanceWidget {
   private art: GrayImage | null = null;
   /** The artVersion `art` was fetched for; -1 = not fetched yet. */
   private artVersion = -1;
+  private queue: MediaQueueItem[] = [];
+  private queueAt = 0;
 
   start(requestRender: () => void): void {
     this.unsubscribe = mediaControllerBridge.onStateChange((state) => {
@@ -124,8 +134,18 @@ export class MusicWidget implements GlanceWidget {
       return;
     }
 
+    // The playlist, when the card is tall enough: the track at the top, the songs under it.
+    const now = Date.now();
+    if (now - this.queueAt > QUEUE_REFRESH_MS) {
+      this.queue = mediaControllerBridge.getQueue();
+      this.queueAt = now;
+    }
+    const rowStep = small.lineHeight + QUEUE_ROW_GAP;
+    const queueRows = this.queue.length ? Math.floor((image.height - PAD - ART_SIZE - QUEUE_GAP - PAD) / rowStep) : 0;
+    const withQueue = queueRows >= QUEUE_MIN_ROWS;
     // Without the art, the text and progress bar keep its rows and take its columns.
-    const artY = Math.max(PAD, ((image.height - ART_SIZE) / 2) | 0);
+    const artY = withQueue ? PAD : Math.max(PAD, ((image.height - ART_SIZE) / 2) | 0);
+    if (withQueue) this.drawQueue(image, artY + ART_SIZE + QUEUE_GAP, queueRows, rowStep);
     const showArt = musicShowAlbumArtSetting.get();
     if (showArt) this.drawArt(image, media, artY);
 
@@ -159,6 +179,19 @@ export class MusicWidget implements GlanceWidget {
       image.fillRect(textX + 1, barY + 1, Math.round((textWidth - 2) * progress), PROGRESS_BAR_HEIGHT - 2, 170);
     } else if (stateLabel) {
       image.drawText(small, textX, timeY, stateLabel, 140);
+    }
+  }
+
+  /** The playing song second from the top, so the one before it shows too. */
+  private drawQueue(image: GrayImage, top: number, rows: number, rowStep: number): void {
+    const small = glanceFont.small();
+    const active = Math.max(0, this.queue.findIndex((item) => item.active));
+    const first = clamp(active - 1, 0, Math.max(0, this.queue.length - rows));
+    for (let row = 0; row < rows && first + row < this.queue.length; row++) {
+      const index = first + row;
+      const item = this.queue[index]!;
+      const label = `${index + 1}. ${item.title || "Unknown title"}`;
+      image.drawText(small, PAD, top + row * rowStep, truncateText(small, label, image.width - 2 * PAD), index === active && item.active ? QUEUE_ACTIVE_TEXT : QUEUE_TEXT);
     }
   }
 

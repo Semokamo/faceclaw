@@ -300,12 +300,12 @@ class NeuralBandBridge {
   /**
    * Pointer mode (the Canvas app): while a listener is subscribed, the band streams motion
    * and reports hand rotation and pen up/down (a held index pinch). Returns the unsubscribe;
-   * the last one turns it off. Null when the band isn't connected.
+   * the last one turns it off. A band that isn't connected yet (or reconnects) gets pointer
+   * mode once its link is up.
    */
   startPointer(listener: (event: BandPointerEvent) => void): (() => void) | null {
-    if (this.phase !== "live") return null;
     this.pointerListeners.add(listener);
-    if (this.pointerListeners.size === 1) this.native()?.setPointer(true);
+    if (this.pointerListeners.size === 1 && this.phase === "live") this.native()?.setPointer(true);
     return () => {
       if (!this.pointerListeners.delete(listener) || this.pointerListeners.size) return;
       if (this.phase === "live") this.native()?.setPointer(false);
@@ -333,6 +333,8 @@ class NeuralBandBridge {
         this.phase = String(event.phase) as NativePhase;
         // A new link starts without motion: the dial goes back on.
         if (this.phase === "live" && !wasLive && this.twist) this.native()?.setTwist(true);
+        // ...and without pointer mode: Canvas, if open, gets it back.
+        if (this.phase === "live" && !wasLive && this.pointerListeners.size) this.native()?.setPointer(true);
         // A new link asks the band for active by itself.
         if (this.phase !== "live") this.standby = false;
         this.message = typeof event.message === "string" ? event.message : null;

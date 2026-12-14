@@ -123,6 +123,8 @@ export function transitInstruction(details: any): string {
   const name = String(line.nameShort || line.name || line.vehicle?.name?.text || "transit").trim();
   const parts = [`Take ${name}`];
   if (details?.headsign) parts[0] += ` toward ${String(details.headsign).trim()}`;
+  const boarding = String(details?.stopDetails?.departureStop?.name ?? "").trim();
+  if (boarding) parts[0] += ` from ${boarding}`;
   // Google puts a narrow no-break space before AM/PM; the glasses fonts may lack it.
   const departs = String(details?.localizedValues?.departureTime?.time?.text ?? "").replace(/\s/g, " ").trim();
   if (departs) parts[0] += ` at ${departs}`;

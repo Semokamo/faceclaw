@@ -2103,6 +2103,7 @@ class Shell {
       screenOn: this.screenOn,
       localTime: formatDateTime(new Date(), timeFormatSetting.get() === "12h"),
       headsetBattery: this.battery.headset,
+      weather: describeWeather(),
     };
   }
 
@@ -2561,4 +2562,35 @@ export function inputEventToString(event: InputEvent): string {
     case "unknown":
       return `Unknown event: ${event.kind} ${event.eventSource} ${event.eventType}`;
   }
+}
+
+/** How old a weather reading may be to answer with; older, it is refreshed for next time. */
+const WEATHER_CONTEXT_MAX_AGE_MS = 60 * 60_000;
+/** Forecast periods told to the assistant after the current conditions. */
+const WEATHER_CONTEXT_PERIODS = 3;
+
+/** The weather as the Weather app last fetched it, for the assistant's context. */
+function describeWeather(): string {
+  try {
+    return weatherSentence();
+  } catch {
+    return ""; // no weather module (a test host)
+  }
+}
+
+function weatherSentence(): string {
+  const { weatherBridge } = require("../../native/weather") as typeof import("../../native/weather");
+  const { formatTemperature } = require("../../apps/weather/temperature-format") as typeof import("../../apps/weather/temperature-format");
+  const state = weatherBridge.snapshot();
+  const fresh = state.lastUpdatedMs !== null && Date.now() - state.lastUpdatedMs < WEATHER_CONTEXT_MAX_AGE_MS;
+  if (!fresh) void weatherBridge.refreshNow().catch(() => {});
+  const current = state.current;
+  if (!fresh || !current) return "";
+  const place = state.locationName ? ` in ${state.locationName}` : "";
+  const now = [current.temperatureF === null ? "" : formatTemperature(current.temperatureF), current.description,
+    current.humidityPercent === null ? "" : `humidity ${current.humidityPercent}%`].filter(Boolean).join(", ");
+  const next = state.forecast.slice(0, WEATHER_CONTEXT_PERIODS).map((period) =>
+    `${period.name}: ${[period.temperatureF === null ? "" : formatTemperature(period.temperatureF), period.shortForecast,
+      period.precipitationPercent === null ? "" : `${period.precipitationPercent}% rain`].filter(Boolean).join(", ")}`).join("; ");
+  return `Weather${place} now: ${now}.${next ? ` Forecast: ${next}.` : ""}`;
 }

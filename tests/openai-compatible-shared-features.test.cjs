@@ -35,6 +35,7 @@ function sharedEnv() {
       CALCULATOR_REWRITE_SYSTEM_PROMPT: 'calculator system',
       buildCalculatorRewriteUserMessage: spoken => `rewrite: ${spoken}`,
       TRANSLATE_SYSTEM_PROMPT: 'translate system',
+      translateSystemPrompt: () => 'translate system',
       buildTranslateUserMessage: speech => `translate: ${speech}`,
     },
   });

@@ -4,7 +4,8 @@ import { CAPTIONS_WINDOW_ID, createCaptionsAppWindow, LIVE_TRANSLATE_WINDOW_ID }
 const app = (appId: string, title: string, windowId: string, translate: boolean): AppDefinition => ({
   appId,
   title,
-  icon: translate ? "languages" : "message-circle",
+  // Captions took over from Transcribe, and has its icon.
+  icon: translate ? "languages" : "mic",
   launch: (ctx) =>
     ctx.launchInProcessApp(windowId, `window:${windowId}`, (options) =>
       createCaptionsAppWindow({

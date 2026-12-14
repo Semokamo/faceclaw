@@ -15,6 +15,8 @@ export type AssistantContext = {
   localTime: string;
   /** Headset battery percent (0..100), or null if unknown. */
   headsetBattery: number | null;
+  /** Current weather and the next forecast periods, as a sentence, or "" when there's no recent reading. */
+  weather?: string;
 };
 
 export type AssistantTurnCallbacks = {

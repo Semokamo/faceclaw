@@ -23,7 +23,7 @@ import {
   type MenuItem,
 } from "../../ui/menu";
 import { Menu, type MenuDrawArgs } from "../../ui/menu-core";
-import { LIST_ROW_TEXT_INSET, listRowHeight } from "../../ui/metrics";
+import { LIST_ROW_TEXT_INSET, lineStep, listRowHeight } from "../../ui/metrics";
 import { WindowMenu, WindowMenuLayer } from "../../ui/window-menu";
 import type { LayerContext } from "../../ui/layers";
 import { truncateText, wrapText } from "../../graphics/textwrap";
@@ -1665,6 +1665,11 @@ const ROW_GAP = 18;
 const TOP_ROW_GAP = 6;
 /** The turn arrow bottom left, and the gap to its text. */
 const TURN_GLYPH = 48;
+/** A transit step's instruction, above the turn: lines at most, and the gap around it. */
+const TRANSIT_INSTRUCTION_LINES = 4;
+const INSTRUCTION_GAP = 8;
+/** Where the next transit step starts (the stop to board at), ringed on the guidance map. */
+const STOP_RING = 5;
 const TURN_TEXT_GAP = 10;
 /** Pixels round the world at zoom 0 for 256px tiles: the scale used without a map picture. */
 const WORLD_TILE = 256;
@@ -1766,6 +1771,13 @@ function paintMiniMap(image: GrayImage, x: number, y: number): void {
   for (let i = 1; i < points.length; i++) {
     thickLine(mini, points[i - 1]![0], points[i - 1]![1], points[i]![0], points[i]![1], MINI_ROUTE_WIDTH, ROUTE_VALUE);
   }
+  // The stop to board at, on public transport.
+  const next = follower && progress ? follower.route.steps[progress.nextStepIndex] : null;
+  if (profile === "transit" && next?.maneuverType === "transit") {
+    const [sx, sy] = toScreen(next.location);
+    mini.drawRect(Math.round(sx) - STOP_RING, Math.round(sy) - STOP_RING, 2 * STOP_RING + 1, 2 * STOP_RING + 1, 0);
+    mini.drawRect(Math.round(sx) - STOP_RING + 1, Math.round(sy) - STOP_RING + 1, 2 * STOP_RING - 1, 2 * STOP_RING - 1, ROUTE_VALUE);
+  }
   drawChevron(mini, cx, cy, 0);
   image.bitBlt(mini, x, y);
 }
@@ -1825,6 +1837,13 @@ function paintNavigating(image: GrayImage, win: NavWindow): void {
     const textX = padding.left + TURN_GLYPH + TURN_TEXT_GAP;
     image.drawText(medium, textX, glyphY, formatDistanceShort(progress.metersToNextManeuver), 250);
     image.drawText(medium, textX, glyphY + medium.lineHeight, formatSeconds(secondsToManeuver()), 220);
+    // Public transport: which line to take, from which stop, and where to get off.
+    if (profile === "transit" && step.instruction) {
+      const width = win.viewportWidth - padding.right - MINI_SIZE - INSTRUCTION_GAP - padding.left;
+      const lines = wrapText(smallFont, step.instruction, width).slice(0, TRANSIT_INSTRUCTION_LINES);
+      const pitch = lineStep(smallFont);
+      lines.forEach((line, i) => image.drawText(smallFont, padding.left, glyphY - INSTRUCTION_GAP - (lines.length - i) * pitch, line, 230));
+    }
   } else {
     image.drawText(medium, padding.left, bottom - medium.lineHeight, "Waiting for GPS...", 200);
   }
@@ -1846,28 +1865,31 @@ function paintFullMap(image: GrayImage, win: NavWindow): void {
     image.drawText(smallFont, win.viewport.padding.left, top + ROW_GAP, mapLastError ? "Map unavailable" : "Loading map...", 150);
     return;
   }
-  image.bitBlt(mapImage, 0, top);
+  // Drawn on a copy of the map picture, so the route and marks stay inside the map.
+  const map = new GrayImage(mapImage.width, Math.min(mapImage.height, win.viewportHeight - top), 0);
+  map.bitBlt(mapImage, 0, 0);
   const [fx, fy] = worldXY(mapFetchedCenter, mapWorldPixels);
   const toImage = (point: [number, number]): [number, number] => {
     const [wx, wy] = worldXY(point, mapWorldPixels);
-    return [mapImage!.width / 2 + wx - fx, top + mapImage!.height / 2 + wy - fy];
+    return [mapImage!.width / 2 + wx - fx, mapImage!.height / 2 + wy - fy];
   };
   const points = routeAhead().map(toImage);
   let dotPhase = 0;
   for (let i = 1; i < points.length; i++) {
-    dotPhase = dottedLine(image, points[i - 1]![0], points[i - 1]![1], points[i]![0], points[i]![1], dotPhase, ROUTE_VALUE);
+    dotPhase = dottedLine(map, points[i - 1]![0], points[i - 1]![1], points[i]![0], points[i]![1], dotPhase, ROUTE_VALUE);
   }
   const route = follower?.route.coordinates;
   if (route?.length) {
     const [dx, dy] = toImage(route[route.length - 1]!);
-    image.drawRect(Math.round(dx) - DESTINATION_RING, Math.round(dy) - DESTINATION_RING, 2 * DESTINATION_RING + 1, 2 * DESTINATION_RING + 1, ROUTE_VALUE);
-    image.fillRect(Math.round(dx) - 1, Math.round(dy) - 1, 3, 3, ROUTE_VALUE);
+    map.drawRect(Math.round(dx) - DESTINATION_RING, Math.round(dy) - DESTINATION_RING, 2 * DESTINATION_RING + 1, 2 * DESTINATION_RING + 1, ROUTE_VALUE);
+    map.fillRect(Math.round(dx) - 1, Math.round(dy) - 1, 3, 3, ROUTE_VALUE);
   }
   const position = currentPosition();
   if (position) {
     const [x, y] = toImage(position);
-    drawChevron(image, x, y, facingDeg());
+    drawChevron(map, x, y, facingDeg());
   }
+  image.bitBlt(map, 0, top);
 }
 
 /** Route list rows: each is a time line and a detail line, this far apart from the next row. */

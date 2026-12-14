@@ -13,7 +13,7 @@ import {
   anthropicApiKeySetting, assistantModelSetting, assistantOpenAiCompatibleKeySetting,
   assistantOpenAiCompatibleModelSetting, assistantOpenAiCompatibleUrlSetting, openAiApiKeySetting,
 } from "../../ui/dashboard-settings";
-import { TRANSLATE_SYSTEM_PROMPT, buildTranslateUserMessage } from "../../prompts";
+import { buildTranslateUserMessage, translateSystemPrompt } from "../../prompts";
 import { type TranslationTurn } from "./translation-model";
 
 /**
@@ -38,6 +38,8 @@ export type TranslationRequest = {
   context: TranslationTurn[];
   /** English name of the spoken language when the user set one, else "". */
   language: string;
+  /** English name of the language to translate into; English when unset. */
+  target?: string;
   onProgress: (textSoFar: string) => void;
   onDone: (translation: string) => void;
   onError: (message: string) => void;
@@ -47,10 +49,10 @@ export function streamTranslation(model: ResolvedAssistantModel, request: Transl
   const options: LlmStreamOptions = {
     apiKey: model.apiKey,
     model: model.model,
-    system: TRANSLATE_SYSTEM_PROMPT,
+    system: translateSystemPrompt(request.target),
     effort: model.effort,
     maxTokens: 1024,
-    messages: [{ role: "user", content: buildTranslateUserMessage(request.speech, request.context, request.language) }],
+    messages: [{ role: "user", content: buildTranslateUserMessage(request.speech, request.context, request.language, request.target) }],
     onTextDelta: (_delta, textSoFar) => request.onProgress(cleanTranslation(textSoFar)),
     onDone: (result) => {
       if (result.stopReason === "refusal") request.onError("The model declined to translate this.");
@@ -72,5 +74,5 @@ export function streamTranslation(model: ResolvedAssistantModel, request: Transl
 
 /** The context turns are tagged <english>; a model may echo the tag around its reply. */
 function cleanTranslation(text: string): string {
-  return text.replace(/^\s*<english>/i, "").replace(/<\/english>\s*$/i, "").trim();
+  return text.replace(/^\s*<(english|translation)>/i, "").replace(/<\/(english|translation)>\s*$/i, "").trim();
 }

@@ -36,6 +36,9 @@ type Mapping = { horizontalAxis: number; verticalAxis: number; flipX: boolean; f
 const DEFAULT_MAPPING: Mapping = { horizontalAxis: 2, verticalAxis: 1, flipX: true, flipY: true, speed: "normal" };
 const MAPPING_KEY = "canvas.mapping";
 const AXES = 3;
+/** Shown when the band sends no movement this long after Canvas opens. */
+const NO_MOTION_MS = 3000;
+const NO_BAND_TEXT = "No hand movement from the Neural Band: is it connected?";
 
 function loadMapping(): Mapping {
   try {
@@ -60,6 +63,9 @@ class CanvasLayer implements Layer {
   private mapping = loadMapping();
   private stopPointer: (() => void) | null = null;
   private status = "";
+  /** When pointer mode was asked for, until the band's first movement arrives. */
+  private waitingSince: number | null = null;
+  private waitTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly requestRender: () => void) {}
 
@@ -67,15 +73,30 @@ class CanvasLayer implements Layer {
   start(): void {
     this.stopPointer?.();
     this.stopPointer = neuralBand.startPointer((event) => this.pointer(event));
-    this.status = this.stopPointer ? "" : "Connect the Neural Band to draw.";
+    this.status = this.stopPointer ? "" : NO_BAND_TEXT;
+    // No movement for a while: the band isn't connected, or isn't streaming its motion.
+    this.waitingSince = Date.now();
+    if (this.waitTimer) clearTimeout(this.waitTimer);
+    this.waitTimer = setTimeout(() => {
+      this.waitTimer = null;
+      if (this.waitingSince === null || !this.stopPointer) return;
+      this.status = NO_BAND_TEXT;
+      this.requestRender();
+    }, NO_MOTION_MS);
   }
 
   stop(): void {
     this.stopPointer?.();
     this.stopPointer = null;
+    if (this.waitTimer) clearTimeout(this.waitTimer);
+    this.waitTimer = null;
   }
 
   private pointer(event: BandPointerEvent): void {
+    if (this.waitingSince !== null) {
+      this.waitingSince = null;
+      this.status = "";
+    }
     const cursor = this.cursor ?? this.center();
     if (event.type === "pen") {
       this.pen = event.down;
@@ -121,7 +142,7 @@ class CanvasLayer implements Layer {
       image.drawLine(x - CURSOR_ARM, y, x + CURSOR_ARM, y, CURSOR_VALUE);
       image.drawLine(x, y - CURSOR_ARM, x, y + CURSOR_ARM, CURSOR_VALUE);
     }
-    const hint = this.status || (this.strokes.length ? "" : "Pinch and hold to draw · middle tap: options");
+    const hint = this.status || (this.strokes.length ? "" : "Turn your wrist to move · pinch and hold to draw");
     if (hint) {
       const font = getDefaultSmallFont();
       image.drawText(font, Math.max(0, Math.round((width - font.measureText(hint)) / 2)), height - font.lineHeight - 4, hint, HINT_VALUE);

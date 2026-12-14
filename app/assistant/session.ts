@@ -189,9 +189,12 @@ export class AssistantSession {
     // model's KV prefix cache survives across turns; the volatile context
     // (time, foreground app, battery) rides along with the utterance instead.
     const isLocal = llm.provider === "local";
+    // Hermes has its own prompt and tools but not the phone's: the time, weather and
+    // battery ride along with what was said, as for the local model.
+    const contextInMessage = isLocal || llm.provider === "hermes";
     this.messages.push({
       role: "user",
-      content: isLocal ? `${text}\n\n(${describeAssistantContext(ctx)})` : text,
+      content: contextInMessage ? `${text}\n\n(${describeAssistantContext(ctx)})` : text,
     });
     this.trimHistory();
     // Work on a turn-local array: cancelled tools may finish later, and must

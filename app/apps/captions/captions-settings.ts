@@ -1,4 +1,4 @@
-import { ConfigSettingEnum, isVoiceProviderSetUp, voiceProviderSetting, type VoiceProvider } from "../../ui/dashboard-settings";
+import { ConfigSettingBoolean, ConfigSettingEnum, isVoiceProviderSetUp, voiceProviderSetting, type VoiceProvider } from "../../ui/dashboard-settings";
 
 /** Languages offered for live captions and translation (ISO 639-1). */
 export const CAPTION_LANGUAGES = ["en", "fa", "fr", "de", "es", "ar", "tr", "it"] as const;
@@ -12,6 +12,15 @@ export const SPOKEN_LANGUAGES: readonly SpokenLanguage[] = ["auto", "fa", "en", 
 const LANGUAGE_NAMES: Record<SpokenLanguage, string> = {
   auto: "Auto", en: "English", fa: "Farsi", fr: "Français", de: "Deutsch", es: "Español", ar: "العربية", tr: "Türkçe", it: "Italiano",
 };
+
+/** A language's name in English, for telling a model what to translate into. */
+const ENGLISH_NAMES: Record<CaptionLanguage, string> = {
+  en: "English", fa: "Persian (Farsi)", fr: "French", de: "German", es: "Spanish", ar: "Arabic", tr: "Turkish", it: "Italian",
+};
+
+export function englishLanguageName(language: CaptionLanguage): string {
+  return ENGLISH_NAMES[language];
+}
 
 export function captionLanguageName(language: SpokenLanguage): string {
   return LANGUAGE_NAMES[language];
@@ -61,5 +70,13 @@ export const liveTranslateTargetSetting = new ConfigSettingEnum<CaptionLanguage>
   defaultValue: "en",
   values: CAPTION_LANGUAGES,
   formatValue: captionLanguageName,
-  description: "Apple Translation, on the phone. Download the languages first: iPhone Settings > Apps > Translate > Languages.",
+  description: "Translated as it is said by the assistant's model (Settings > Assistant), else Google Translate when chosen, else Apple Translation on the phone (download its languages: iPhone Settings > Apps > Translate > Languages).",
+});
+
+/** Live Translate: the original speech above each translation, or only the translation. */
+export const liveTranslateShowOriginalSetting = new ConfigSettingBoolean({
+  id: "live-translate-show-original",
+  label: "Show original",
+  storageKey: "captions.showOriginal",
+  defaultValue: true,
 });

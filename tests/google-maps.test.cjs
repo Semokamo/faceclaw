@@ -30,7 +30,7 @@ test('a real public transport route: walk, subway with line and stops, walk, arr
   assert.ok(route.coordinates.length > 10);
   const transit = route.steps.find((step) => step.maneuverType === 'transit');
   assert.ok(transit, 'has a transit step');
-  assert.match(transit.instruction, /^Take U2 toward U Ruhleben \(Berlin\) at 12:20 PM, 7 stops, get off at Potsdamer Platz$/);
+  assert.match(transit.instruction, /^Take U2 toward U Ruhleben \(Berlin\) from .+ at 12:20 PM, 7 stops, get off at Potsdamer Platz$/);
   assert.equal(transit.name, 'U2');
   assert.ok(!route.steps.some((step) => !step.instruction), 'empty steps are dropped');
   assert.ok(!route.steps.some((step) => step.instruction.includes('\n')), 'only the first instruction line');

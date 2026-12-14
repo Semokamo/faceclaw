@@ -57,11 +57,13 @@ export function streamConversateHelp(model: ResolvedAssistantModel, request: Con
     model: model.model,
     system: CONVERSATE_SYSTEM_PROMPT,
     effort: model.effort,
-    maxTokens: 300,
+    // Room for a reasoning model's thinking before its two short lines.
+    maxTokens: 4000,
     messages: [{ role: "user", content: buildConversateMessage(request.transcript, request.given) }],
     onTextDelta: (_delta, textSoFar) => request.onProgress(textSoFar),
     onDone: (result) => request.onDone(result.text),
-    onError: request.onError,
+    // A model that thinks and then decides there's nothing to add can end with no text: that's "-".
+    onError: (message) => (/without a reply/.test(message) ? request.onDone("-") : request.onError(message)),
   };
   switch (model.provider) {
     case "openai":
