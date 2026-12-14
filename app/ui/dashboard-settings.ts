@@ -935,13 +935,23 @@ export const neuralBandStandbySetting = new ConfigSettingBoolean({
     "Experimental. 10 seconds after the glasses screen turns off, the band goes into its own standby: no gestures, less band battery, no stray input. A middle-finger double tap wakes it (and, if the band's data coming back is noticed, the screen too; otherwise double tap again). Every connection sets the band back to active.",
 });
 
+/** Pinch-and-twist at all: off, the band sends gestures only (no motion stream), saving its battery. */
+export const neuralBandTwistSetting = new ConfigSettingBoolean({
+  id: "neural-band-twist",
+  label: "Pinch and twist",
+  storageKey: "neuralBand.twist",
+  defaultValue: true,
+  description:
+    "Hold an index-finger pinch and turn your wrist: the volume or brightness on the hub, the volume in Music. It keeps the band's motion stream on, which uses more of its battery; off saves it.",
+});
+
 export const neuralBandTwistScrollSetting = new ConfigSettingBoolean({
   id: "neural-band-twist-scroll",
   label: "Pinch and twist to scroll",
   storageKey: "neuralBand.twistScroll",
   defaultValue: false,
   description:
-    "Hold an index-finger pinch and turn your wrist to scroll, like the ring. Off, the twist changes the volume while music plays, else the brightness.",
+    "With Pinch and twist on: where nothing else takes the twist, it scrolls, like the ring. Off, a twist outside the hub and Music does nothing.",
 });
 
 export const neuralBandHapticsSetting = new ConfigSettingBoolean({

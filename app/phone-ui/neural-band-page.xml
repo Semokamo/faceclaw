@@ -61,7 +61,11 @@
                     <Switch col="1" checked="{{ enabled }}" verticalAlignment="center" margin="0" />
                 </GridLayout>
                 <GridLayout columns="*,auto" class="m-t-4">
-                    <Label col="0" text="Pinch and twist to scroll (streams the band's gyroscope; uses more battery)" textWrap="true" verticalAlignment="center" />
+                    <Label col="0" text="Pinch and twist: volume or brightness on the hub (streams the band's motion; uses more of its battery)" textWrap="true" verticalAlignment="center" />
+                    <Switch col="1" checked="{{ twist }}" verticalAlignment="center" margin="0" />
+                </GridLayout>
+                <GridLayout columns="*,auto" class="m-t-4">
+                    <Label col="0" text="Twist scrolls elsewhere" textWrap="true" verticalAlignment="center" />
                     <Switch col="1" checked="{{ twistScroll }}" verticalAlignment="center" margin="0" />
                 </GridLayout>
                 <GridLayout columns="*,auto" class="m-t-4">

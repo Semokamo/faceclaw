@@ -7,6 +7,7 @@ import {
   neuralBandEnabledSetting,
   neuralBandHapticsSetting,
   neuralBandTwistScrollSetting,
+  neuralBandTwistSetting,
 } from "../ui/dashboard-settings";
 import { formatErrorMessage } from "../util/format-error";
 
@@ -80,7 +81,7 @@ export class NeuralBandViewModel extends Observable {
     for (const property of [
       "statusLine", "supportedVisibility", "unsupportedVisibility", "bandVisibility", "bandTitle", "bandDetail",
       "handLabel", "handVisibility", "metaLabel", "metaButtonLabel", "metaDetail", "scanLabel", "pairVisibility",
-      "emptyScanVisibility", "reconnectVisibility", "enabled", "twistScroll", "haptics", "notice", "noticeVisibility",
+      "emptyScanVisibility", "reconnectVisibility", "enabled", "twist", "twistScroll", "haptics", "notice", "noticeVisibility",
       "pairStatusVisibility", "claimVisibility", "importVisibility", "importLabel",
     ] as const) {
       this.notifyPropertyChange(property, this[property]);
@@ -306,6 +307,14 @@ export class NeuralBandViewModel extends Observable {
 
   set enabled(value: boolean) {
     if (value !== neuralBandEnabledSetting.get()) neuralBandEnabledSetting.set(value);
+  }
+
+  get twist(): boolean {
+    return neuralBandTwistSetting.get();
+  }
+
+  set twist(value: boolean) {
+    if (value !== neuralBandTwistSetting.get()) neuralBandTwistSetting.set(value);
   }
 
   get twistScroll(): boolean {

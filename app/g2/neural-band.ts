@@ -19,6 +19,7 @@ import {
   neuralBandEnabledSetting,
   neuralBandHapticsSetting,
   neuralBandTwistScrollSetting,
+  neuralBandTwistSetting,
   onAnySettingChanged,
 } from "../ui/dashboard-settings";
 import { type HandwritingListener, type HandwritingSource } from "../ui/shell/handwriting-input";
@@ -26,7 +27,7 @@ import { shell } from "../ui/shell/shell";
 import { formatErrorMessage } from "../util/format-error";
 import { handwritingDialogPhase, NEURAL_BAND_MIDDLE_FINGER, neuralBandBatteryLevel, neuralBandInputFor, suppressedWhileWriting } from "./neural-band-core";
 import type { WearRemoteInputKind } from "./wear-remote";
-import { bandTwistHandler, bandTwistWanted, onBandTwistDemandChanged } from "../native/band-twist-demand";
+import { bandTwistHandler, onBandTwistDemandChanged } from "../native/band-twist-demand";
 
 export type NeuralBandRemoteHost = {
   injectInput: (kind: WearRemoteInputKind) => Promise<void>;
@@ -37,8 +38,6 @@ export type NeuralBandRemoteHost = {
   batteryChanged: () => void;
 };
 
-/** Twist (the band's motion stream) stays on this long after nothing wants it any more. */
-const TWIST_OFF_DELAY_MS = 30_000;
 /** Screen off: two middle taps this close together count as the wake double tap. */
 const WAKE_TAP_GAP_MS = 700;
 
@@ -59,7 +58,6 @@ export class NeuralBandRemote implements HandwritingSource {
   private status: NeuralBandStatus = neuralBand.getStatus();
   private lastEnabled: boolean | null = null;
   private lastTwistScroll: boolean | null = null;
-  private twistOffTimer: ReturnType<typeof setTimeout> | null = null;
   /** Screen off: when a lone middle tap came (0: none waiting for its pair). */
   private lastMiddleTapAtMs = 0;
   private lastHaptics: boolean | null = null;
@@ -117,23 +115,13 @@ export class NeuralBandRemote implements HandwritingSource {
   private applySettings(): void {
     // Pinch-and-twist only where something takes it (the hub's volume or brightness, an app in
     // front) or with "Pinch and twist to scroll"; otherwise the band's motion stream stays off.
-    // On at once; off only after a while without demand, so moving between the hub and apps
-    // (or the screen going off and on) doesn't switch the band's motion stream back and forth.
-    const twist = neuralBandTwistScrollSetting.get() || bandTwistWanted();
-    if (twist) {
-      if (this.twistOffTimer !== null) clearTimeout(this.twistOffTimer);
-      this.twistOffTimer = null;
-      if (this.lastTwistScroll !== true) {
-        this.lastTwistScroll = true;
-        neuralBand.setTwistScroll(true);
-      }
-    } else if (this.lastTwistScroll !== false && this.twistOffTimer === null) {
-      this.twistOffTimer = setTimeout(() => {
-        this.twistOffTimer = null;
-        if (neuralBandTwistScrollSetting.get() || bandTwistWanted()) return;
-        this.lastTwistScroll = false;
-        neuralBand.setTwistScroll(false);
-      }, TWIST_OFF_DELAY_MS);
+    // On (the setting) the whole time the band is connected: switching the band's motion
+    // stream on and off as screens change upset the link. Where nothing takes a twist it
+    // does nothing. Off, the band sends gestures only.
+    const twist = neuralBandTwistSetting.get();
+    if (twist !== this.lastTwistScroll) {
+      this.lastTwistScroll = twist;
+      neuralBand.setTwistScroll(twist);
     }
     const haptics = neuralBandHapticsSetting.get();
     if (haptics !== this.lastHaptics) {
@@ -286,11 +274,15 @@ export class NeuralBandRemote implements HandwritingSource {
   private dispatch(gesture: string, finger: number | undefined): void {
     const kind = neuralBandInputFor(gesture, finger);
     if (!kind || !this.takesInput()) return;
-    // A twist: what the screen in front takes it for, else scrolling.
-    const onTurn = gesture === "dial-up" || gesture === "dial-down" ? bandTwistHandler() : null;
-    if (onTurn) {
-      onTurn(gesture === "dial-up" ? 1 : -1);
-      return;
+    // A twist: what the screen in front takes it for (the hub's volume or brightness, an
+    // app's own use), scrolling with "Pinch and twist to scroll", else nothing.
+    if (gesture === "dial-up" || gesture === "dial-down") {
+      const onTurn = bandTwistHandler();
+      if (onTurn) {
+        onTurn(gesture === "dial-up" ? 1 : -1);
+        return;
+      }
+      if (!neuralBandTwistScrollSetting.get()) return;
     }
     if (gesture === "tap" || gesture === "double-tap") {
       const middle = finger === NEURAL_BAND_MIDDLE_FINGER;

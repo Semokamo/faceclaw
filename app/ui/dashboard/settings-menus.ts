@@ -101,6 +101,7 @@ import {
   neuralBandEnabledSetting,
   neuralBandHapticsSetting,
   neuralBandTwistScrollSetting,
+  neuralBandTwistSetting,
   neuralBandStandbySetting,
 } from "../dashboard-settings";
 import { neuralBand } from "../../native/neural-band";
@@ -238,6 +239,7 @@ function settingsSections(): SettingsSection[] {
       // Meta Neural Band (app/g2/neural-band.ts); paired from the phone app's Neural Band page.
       items: [
         toggleSettingMenuItem(neuralBandEnabledSetting),
+        toggleSettingMenuItem(neuralBandTwistSetting),
         toggleSettingMenuItem(neuralBandTwistScrollSetting),
         toggleSettingMenuItem(neuralBandHapticsSetting),
         toggleSettingMenuItem(neuralBandStandbySetting),
