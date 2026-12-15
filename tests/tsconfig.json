@@ -51,6 +51,7 @@
     "../app/g2/glasses-display-state.ts",
     "../app/g2/glance-state.ts",
     "../app/g2/neural-band-core.ts",
+    "../app/g2/gesture-timing.ts",
     "../app/native/neural-band-types.ts",
     "../app/native/imu-types.ts",
     "../app/ui/shell/notification-modal-queue.ts",

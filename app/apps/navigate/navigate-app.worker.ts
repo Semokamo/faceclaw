@@ -84,6 +84,7 @@ import {
   type GeocodeCandidate,
   type Route,
   type RouteProfile,
+  type RouteStep,
   type StaticMapCamera,
 } from "../../native/mapbox";
 import { calibrateHeading, normalizeHeading } from "../compass/calibration";
@@ -1715,8 +1716,19 @@ const TURN_GLYPH = 48;
 /** A transit step's instruction, above the turn: lines at most, and the gap around it. */
 const TRANSIT_INSTRUCTION_LINES = 4;
 const INSTRUCTION_GAP = 8;
-/** Where the next transit step starts (the stop to board at), ringed on the guidance map. */
-const STOP_RING = 5;
+/**
+ * Public transport on the maps: a ride is a solid line edged in black so it stands out from
+ * the roads (the display has one colour), a walk stays dotted, and each stop to board at gets
+ * a bright box with the line's code.
+ */
+const RIDE_WIDTH = 3;
+const RIDE_EDGE = 1;
+const MINI_WALK_DOT = 3;
+const MINI_WALK_STEP = 8;
+const STOP_PAD = 2;
+const STOP_CODE_CHARS = 6;
+/** The route ahead drawn, in meters. */
+const AHEAD_METERS = 4000;
 const TURN_TEXT_GAP = 10;
 /** Pixels round the world at zoom 0 for 256px tiles: the scale used without a map picture. */
 const WORLD_TILE = 256;
@@ -1760,20 +1772,85 @@ function thickLine(image: GrayImage, x0: number, y0: number, x1: number, y1: num
 }
 
 /** A dotted line; `offset` carries the dot spacing on from the previous segment. */
-function dottedLine(image: GrayImage, x0: number, y0: number, x1: number, y1: number, offset: number, value: number): number {
+function dottedLine(image: GrayImage, x0: number, y0: number, x1: number, y1: number, offset: number, value: number,
+  dot = ROUTE_DOT, step = ROUTE_DOT_STEP): number {
   const length = Math.hypot(x1 - x0, y1 - y0);
+  const half = Math.floor(dot / 2);
   let at = offset;
-  for (; at <= length; at += ROUTE_DOT_STEP) {
+  for (; at <= length; at += step) {
     const t = length ? at / length : 0;
-    image.fillRect(Math.round(x0 + (x1 - x0) * t) - 1, Math.round(y0 + (y1 - y0) * t) - 1, ROUTE_DOT, ROUTE_DOT, value);
+    image.fillRect(Math.round(x0 + (x1 - x0) * t) - half, Math.round(y0 + (y1 - y0) * t) - half, dot, dot, value);
   }
   return at - length;
+}
+
+/** A bus, tram or train step (Google's transit steps); walking is everything else. */
+function isRide(step: RouteStep): boolean {
+  return step.maneuverType === "transit";
+}
+
+/**
+ * The route ahead on a map, `toMap` placing points: on public transport rides solid (edged
+ * in black) and walks dotted, with the boarding stops boxed; otherwise `plain` draws it.
+ */
+function paintRouteAhead(image: GrayImage, toMap: (point: [number, number]) => [number, number], walk: { dot: number; step: number },
+  rideWidth: number, plain: (points: Array<[number, number]>) => void): void {
+  if (!follower || !progress) return;
+  if (profile !== "transit") {
+    plain(routeAhead().map(toMap));
+    return;
+  }
+  const pieces = follower.piecesAhead(progress.alongMeters, AHEAD_METERS, isRide);
+  // Edges first, so a ride's black edge never cuts into a walk drawn next to it.
+  for (const piece of pieces) {
+    if (!piece.ride) continue;
+    const points = simplifyPath(piece.points, 200).map(toMap);
+    for (let i = 1; i < points.length; i++) {
+      thickLine(image, points[i - 1]![0], points[i - 1]![1], points[i]![0], points[i]![1], rideWidth + 2 * RIDE_EDGE, 0);
+    }
+  }
+  for (const piece of pieces) {
+    const points = simplifyPath(piece.points, 200).map(toMap);
+    let dotPhase = 0;
+    for (let i = 1; i < points.length; i++) {
+      const [x0, y0] = points[i - 1]!;
+      const [x1, y1] = points[i]!;
+      if (piece.ride) thickLine(image, x0, y0, x1, y1, rideWidth, ROUTE_VALUE);
+      else dotPhase = dottedLine(image, x0, y0, x1, y1, dotPhase, ROUTE_VALUE, walk.dot, walk.step);
+    }
+  }
+  const steps = follower.route.steps;
+  for (let i = progress.nextStepIndex; i < steps.length; i++) {
+    const step = steps[i]!;
+    if (!isRide(step)) continue;
+    const [x, y] = toMap(step.location);
+    if (x < 0 || y < 0 || x >= image.width || y >= image.height) continue;
+    drawStopMarker(image, x, y, lineCode(step));
+  }
+}
+
+/** The line's short name ("42", "U2"), from the step or its instruction ("Take U2 toward ..."). */
+function lineCode(step: RouteStep): string {
+  const name = step.name.trim() || /^Take (\S+)/.exec(step.instruction)?.[1] || "";
+  return name.slice(0, STOP_CODE_CHARS);
+}
+
+/** A bright box centred on the stop, the line's code dark inside it, edged in black. */
+function drawStopMarker(image: GrayImage, x: number, y: number, code: string): void {
+  const textWidth = code ? smallFont.measureText(code) : smallFont.lineHeight / 2;
+  const width = Math.ceil(textWidth) + 2 * STOP_PAD;
+  const height = smallFont.lineHeight + 2 * STOP_PAD;
+  const left = Math.round(x - width / 2);
+  const top = Math.round(y - height / 2);
+  image.fillRect(left - 1, top - 1, width + 2, height + 2, 0);
+  image.fillRect(left, top, width, height, ROUTE_VALUE);
+  if (code) image.drawText(smallFont, left + STOP_PAD, top + STOP_PAD, code, 0);
 }
 
 /** The route ahead, from where the wearer is. */
 function routeAhead(): Array<[number, number]> {
   if (!follower || !progress) return [];
-  return [progress.snapped, ...simplifyPath(follower.routeSliceAround(progress.alongMeters, 0, 4000), 200)];
+  return [progress.snapped, ...simplifyPath(follower.routeSliceAround(progress.alongMeters, 0, AHEAD_METERS), 200)];
 }
 
 /**
@@ -1814,17 +1891,11 @@ function paintMiniMap(image: GrayImage, x: number, y: number): void {
     const ry = wy - py;
     return [cx + rx * cos + ry * sin, cy - rx * sin + ry * cos];
   };
-  const points = routeAhead().map(toScreen);
-  for (let i = 1; i < points.length; i++) {
-    thickLine(mini, points[i - 1]![0], points[i - 1]![1], points[i]![0], points[i]![1], MINI_ROUTE_WIDTH, ROUTE_VALUE);
-  }
-  // The stop to board at, on public transport.
-  const next = follower && progress ? follower.route.steps[progress.nextStepIndex] : null;
-  if (profile === "transit" && next?.maneuverType === "transit") {
-    const [sx, sy] = toScreen(next.location);
-    mini.drawRect(Math.round(sx) - STOP_RING, Math.round(sy) - STOP_RING, 2 * STOP_RING + 1, 2 * STOP_RING + 1, 0);
-    mini.drawRect(Math.round(sx) - STOP_RING + 1, Math.round(sy) - STOP_RING + 1, 2 * STOP_RING - 1, 2 * STOP_RING - 1, ROUTE_VALUE);
-  }
+  paintRouteAhead(mini, toScreen, { dot: MINI_WALK_DOT, step: MINI_WALK_STEP }, MINI_ROUTE_WIDTH, (points) => {
+    for (let i = 1; i < points.length; i++) {
+      thickLine(mini, points[i - 1]![0], points[i - 1]![1], points[i]![0], points[i]![1], MINI_ROUTE_WIDTH, ROUTE_VALUE);
+    }
+  });
   drawChevron(mini, cx, cy, 0);
   image.bitBlt(mini, x, y);
 }
@@ -1920,11 +1991,12 @@ function paintFullMap(image: GrayImage, win: NavWindow): void {
     const [wx, wy] = worldXY(point, mapWorldPixels);
     return [mapImage!.width / 2 + wx - fx, mapImage!.height / 2 + wy - fy];
   };
-  const points = routeAhead().map(toImage);
-  let dotPhase = 0;
-  for (let i = 1; i < points.length; i++) {
-    dotPhase = dottedLine(map, points[i - 1]![0], points[i - 1]![1], points[i]![0], points[i]![1], dotPhase, ROUTE_VALUE);
-  }
+  paintRouteAhead(map, toImage, { dot: ROUTE_DOT, step: ROUTE_DOT_STEP }, RIDE_WIDTH, (points) => {
+    let dotPhase = 0;
+    for (let i = 1; i < points.length; i++) {
+      dotPhase = dottedLine(map, points[i - 1]![0], points[i - 1]![1], points[i]![0], points[i]![1], dotPhase, ROUTE_VALUE);
+    }
+  });
   const route = follower?.route.coordinates;
   if (route?.length) {
     const [dx, dy] = toImage(route[route.length - 1]!);

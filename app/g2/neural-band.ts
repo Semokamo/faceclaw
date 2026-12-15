@@ -28,6 +28,7 @@ import { formatErrorMessage } from "../util/format-error";
 import { handwritingDialogPhase, NEURAL_BAND_MIDDLE_FINGER, neuralBandBatteryLevel, neuralBandInputFor, suppressedWhileWriting } from "./neural-band-core";
 import type { WearRemoteInputKind } from "./wear-remote";
 import { bandTwistHandler, onBandTwistDemandChanged } from "../native/band-twist-demand";
+import { gestureReceived, gestureStage, type GestureTiming } from "./gesture-timing";
 
 export type NeuralBandRemoteHost = {
   injectInput: (kind: WearRemoteInputKind) => Promise<void>;
@@ -54,7 +55,9 @@ export class NeuralBandRemote implements HandwritingSource {
   /** Gestures are delivered in order: a press must reach the shell before the click it began. */
   private queue: Promise<void> = Promise.resolve();
   /** A single tap waiting to see whether a double tap follows (see TAP_WAIT_MS). */
-  private pendingTap: { finger: number | undefined; timer: ReturnType<typeof setTimeout> } | null = null;
+  private pendingTap: { finger: number | undefined; timer: ReturnType<typeof setTimeout>; timing: GestureTiming } | null = null;
+  /** The gesture being handled, timed for the gesture timing report (gesture-timing.ts). */
+  private timing: GestureTiming | null = null;
   private status: NeuralBandStatus = neuralBand.getStatus();
   private lastEnabled: boolean | null = null;
   private lastTwistScroll: boolean | null = null;
@@ -182,6 +185,7 @@ export class NeuralBandRemote implements HandwritingSource {
 
   private handleGesture(gesture: string, finger: number | undefined): void {
     if (!neuralBandEnabledSetting.get()) return;
+    this.timing = gestureReceived(finger === undefined ? gesture : `${finger === NEURAL_BAND_MIDDLE_FINGER ? "middle" : "index"} ${gesture}`);
     if (suppressedWhileWriting(gesture, this.handwritingListener !== null, Date.now() - this.lastCharacterAtMs)) return;
     // Screen off: only a double tap gets through, so a stray pinch while the
     // glasses sleep does nothing. Either finger wakes: back to the open app if
@@ -236,13 +240,14 @@ export class NeuralBandRemote implements HandwritingSource {
       // ring does, so games that act on it (Flappy's flap, Pinball's flipper) don't wait.
       // Apps that don't take touch-downs ignore it, and the click that follows doesn't act twice
       // (PressTracker).
-      if (finger !== NEURAL_BAND_MIDDLE_FINGER && this.takesInput()) this.inject("ring-press");
+      if (finger !== NEURAL_BAND_MIDDLE_FINGER && this.takesInput()) this.inject("ring-press", null);
+      const timing = this.timing!;
       const timer = setTimeout(() => {
         if (this.pendingTap?.timer !== timer) return;
         this.pendingTap = null;
-        this.dispatch("tap", finger);
+        this.dispatchTimed(timing, "tap", finger);
       }, TAP_WAIT_MS);
-      this.pendingTap = { finger, timer };
+      this.pendingTap = { finger, timer, timing };
       return;
     }
     if (gesture === "double-tap" && this.pendingTap) {
@@ -274,7 +279,18 @@ export class NeuralBandRemote implements HandwritingSource {
     if (!pending) return;
     clearTimeout(pending.timer);
     this.pendingTap = null;
-    this.dispatch("tap", pending.finger);
+    this.dispatchTimed(pending.timing, "tap", pending.finger);
+  }
+
+  /** Dispatch a gesture held back earlier, timed as itself. */
+  private dispatchTimed(timing: GestureTiming, gesture: string, finger: number | undefined): void {
+    const current = this.timing;
+    this.timing = timing;
+    try {
+      this.dispatch(gesture, finger);
+    } finally {
+      this.timing = current;
+    }
   }
 
   private dispatch(gesture: string, finger: number | undefined): void {
@@ -285,7 +301,9 @@ export class NeuralBandRemote implements HandwritingSource {
     if (gesture === "dial-up" || gesture === "dial-down") {
       const onTurn = bandTwistHandler();
       if (onTurn) {
+        gestureStage(this.timing, "dispatched");
         onTurn(gesture === "dial-up" ? 1 : -1);
+        gestureStage(this.timing, "handled");
         return;
       }
       if (!neuralBandTwistScrollSetting.get()) return;
@@ -321,7 +339,7 @@ export class NeuralBandRemote implements HandwritingSource {
   }
 
   private releaseHolds(): void {
-    for (const _finger of this.holding) this.inject("long-press-release");
+    for (const _finger of this.holding) this.inject("long-press-release", null);
     this.holding.clear();
   }
 
@@ -331,17 +349,23 @@ export class NeuralBandRemote implements HandwritingSource {
 
   /** A band-only action on the shell, in order with the injected gestures. */
   private runOnShell(action: () => boolean, name = "action"): void {
+    const timing = this.timing;
+    gestureStage(timing, "dispatched");
     this.queue = this.queue
       .then(() => {
         shell.noteUserActivity();
         action();
+        gestureStage(timing, "handled");
       })
       .catch((error) => this.host.appendLog(`Neural Band: ${name} failed: ${(error as Error)?.message ?? String(error)}`));
   }
 
-  private inject(kind: WearRemoteInputKind): void {
+  /** timing: the gesture it answers (default the one being handled); null for none. */
+  private inject(kind: WearRemoteInputKind, timing: GestureTiming | null = this.timing): void {
+    gestureStage(timing, "dispatched");
     this.queue = this.queue
       .then(() => this.host.injectInput(kind))
+      .then(() => gestureStage(timing, "handled"))
       .catch((error) => this.host.appendLog(`Neural Band: ${kind} failed: ${(error as Error)?.message ?? String(error)}`));
   }
 }

@@ -155,6 +155,7 @@ function fixture() {
       knownFolders: { documents: () => ({ path: '/tmp' }) }, path },
     '../native/ios-voice-input': { iosVoiceInput: { handleSessionEnded() {}, stopPhoneCapture() {}, setRawSession() {}, recordTo() {}, onSpeechEnd: () => () => {} } },
     '../native/cloud-stt-provider': { transcriptionKey: voice => voice.provider },
+    './gesture-timing': { gestureFrameDrawn: () => [], gestureFrameSent() {} },
     '../native/keep-awake': { setKeepAwake: () => {} },
     '../ui/shell/voice-activity': { voiceActivity: { setActive() {}, isActive: () => false, subscribe: () => () => {} } },
     '../native/faceclaw-communicator.ios': { FaceclawCommunicatorBridge, resolveIosPeripherals: async addresses => addresses },

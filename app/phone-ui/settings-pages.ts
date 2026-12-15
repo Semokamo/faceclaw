@@ -8,6 +8,7 @@ import { type TelegramChatKind } from "../apps/telegram/telegram-client";
 import { BUILD_STAMP } from "../build-stamp";
 import { openConversationsPage } from "./conversations-page";
 import { openDestinationsPage } from "./destinations-page";
+import { openGestureTimingPage } from "./gesture-timing-page";
 import { telegramAnonymousSetting } from "../apps/telegram/telegram-settings";
 import { favoriteChatIds, MAX_FAVORITES, onFavoritesChanged, toggleFavoriteChat } from "../apps/telegram/telegram-favorites";
 import { appleHealthProblem, appleHealthSyncAvailable, connectAppleHealth } from "../health/apple-health-sync";
@@ -44,7 +45,7 @@ export function settingsRootSpec(model: SettingsViewModel): SettingsPageSpec {
     sections: () => {
       const sections: SettingsSection[] = [
         // Which build is installed.
-        { rows: [{ kind: "info", label: "Build", value: BUILD_STAMP }] },
+        { rows: [{ kind: "info", label: "Build", value: BUILD_STAMP }, { kind: "nav", label: "Gesture timing", open: openGestureTimingPage }] },
         {
           header: "Glasses",
           rows: [

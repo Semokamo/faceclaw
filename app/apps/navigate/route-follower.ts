@@ -3,7 +3,7 @@
  * progress toward the next maneuver, and detect off-route/arrival. Pure
  * geometry over the Directions response — no network, no Android.
  */
-import type { Route } from "../../native/mapbox";
+import type { Route, RouteStep } from "../../native/mapbox";
 
 const EARTH_RADIUS_M = 6_371_000;
 /** Perpendicular distance that counts as off the route. */
@@ -126,6 +126,52 @@ export class RouteFollower {
       slice.push(this.route.coordinates[i]!);
     }
     return slice.length >= 2 ? slice : this.route.coordinates.slice(0, 2);
+  }
+
+  /**
+   * The route from alongMeters to aheadMeters past it, cut where its steps change
+   * between riding (`ride` true: a bus, tram or train) and walking: each piece's points.
+   */
+  piecesAhead(alongMeters: number, aheadMeters: number, ride: (step: RouteStep) => boolean): Array<{ ride: boolean; points: Array<[number, number]> }> {
+    const to = Math.min(this.totalMeters, alongMeters + aheadMeters);
+    const pieces: Array<{ ride: boolean; from: number; to: number }> = [];
+    for (let i = 0; i < this.route.steps.length; i++) {
+      const from = Math.max(alongMeters, this.stepStartMeters[i]!);
+      const end = Math.min(to, this.stepStartMeters[i + 1] ?? this.totalMeters);
+      if (end <= from) continue;
+      const riding = ride(this.route.steps[i]!);
+      const last = pieces[pieces.length - 1];
+      if (last && last.ride === riding && last.to >= from) last.to = end;
+      else pieces.push({ ride: riding, from, to: end });
+    }
+    return pieces.map((piece) => ({ ride: piece.ride, points: this.slice(piece.from, piece.to) }));
+  }
+
+  /** The geometry between two distances along the route, its ends interpolated. */
+  private slice(from: number, to: number): Array<[number, number]> {
+    const points: Array<[number, number]> = [this.pointAt(from)];
+    for (let i = 0; i < this.route.coordinates.length; i++) {
+      const at = this.vertexMeters[i]!;
+      if (at <= from) continue;
+      if (at >= to) break;
+      points.push(this.route.coordinates[i]!);
+    }
+    points.push(this.pointAt(to));
+    return points;
+  }
+
+  private pointAt(meters: number): [number, number] {
+    const coordinates = this.route.coordinates;
+    for (let i = 1; i < coordinates.length; i++) {
+      const end = this.vertexMeters[i]!;
+      if (end < meters) continue;
+      const start = this.vertexMeters[i - 1]!;
+      const t = end > start ? (meters - start) / (end - start) : 0;
+      const [x0, y0] = coordinates[i - 1]!;
+      const [x1, y1] = coordinates[i]!;
+      return [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t];
+    }
+    return coordinates[coordinates.length - 1]!;
   }
 
   /**

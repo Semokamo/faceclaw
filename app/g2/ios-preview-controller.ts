@@ -65,6 +65,7 @@ import { onAnySettingChanged,
   openAiApiKeySetting, sonioxApiKeySetting, googleCloudKey, googleSpeechModelSetting, whisperServerApiKeySetting, whisperServerLanguageSetting,
   whisperServerModelSetting, whisperServerUrlSetting, effectiveRingConnectionMode, type RingConnectionMode, saveRecordingSetting, screenTimeoutSetting, screenTimeoutSettingToMs, keepAwakeSetting, neuralBandStandbySetting, glassesTypeSetting, glassesModelName, shouldPopUpNewNotification } from '../ui/dashboard-settings'
 import { transcriptionKey, type VoiceProviderSelection } from '../native/cloud-stt-provider'
+import { gestureFrameDrawn, gestureFrameSent, type GestureTiming } from './gesture-timing'
 import { setKeepAwake } from '../native/keep-awake'
 import type { PhoneGesture } from '../phone-ui/phone-gestures'
 import { claimGlassesOnboardingAutoLaunch, ONBOARDING_APP_ID } from '../apps/onboarding/onboarding-progress'
@@ -124,7 +125,9 @@ export class IosPreviewController {
     setSurfaceDepth: async (id, depth) => { await this.display?.setSurfaceDepth(id, depth) },
     setScreenBlanked: async blanked => { await this.display?.setScreenBlanked(blanked); this.schedulePreviewUpdate() },
     submitSurfaceFrame: async (id, pixels, rect, fingerprint, paintMs, frameId, draws) => {
+      const answered = gestureFrameDrawn()
       await this.display?.submitSurfaceFrame(id, pixels, rect, fingerprint, paintMs, frameId, draws); this.schedulePreviewUpdate()
+      gestureFrameSent(answered)
     },
   }
   private readonly glance = new GlanceHost({
@@ -610,8 +613,10 @@ export class IosPreviewController {
     if (!display || !live()) return
     const fingerprint = planesFingerprint(planes)
     const { image, draws } = flattenPlanesWithDraws(planes)
+    const answered = gestureFrameDrawn()
     await display.submitSurfaceFrame(id, image.pixels, { x: 0, y: 0, width: image.width, height: image.height },
       fingerprint, -1, 0, prepareFrameDraws(draws))
+    gestureFrameSent(answered)
     this.schedulePreviewUpdate()
   }
   /** Worker windows ship baked pixels; every submit is new content to the compositor. */
@@ -619,7 +624,9 @@ export class IosPreviewController {
     await this.displayReady
     const display = this.display
     if (!display) return
+    const answered = gestureFrameDrawn()
     await display.submitSurfaceFrame(id, pixels, { x: 0, y: 0, width, height }, `${id}#${++this.nextWorkerFrame}`, -1, 0, draws)
+    gestureFrameSent(answered)
     this.schedulePreviewUpdate()
   }
   private setWindowSurfaceVisible(id: string, visible: boolean): void {
@@ -650,9 +657,11 @@ export class IosPreviewController {
     const unblank = this.unblankAfterShellRender
     this.unblankAfterShellRender = false
     const frameId = this.allocateFrameId()
+    let answered: GestureTiming[] = []
     try {
       const startedAt = Date.now()
       const bytes = shell.paintScene()
+      answered = gestureFrameDrawn()
       await display.submitShellScene(bytes, Date.now() - startedAt, frameId)
     } finally {
       // Even if the render failed, so the screen doesn't stay dark; not if it
@@ -662,6 +671,7 @@ export class IosPreviewController {
     // Backpressure: the next shell render waits for this one to reach the
     // glasses (the preview target resolves immediately; nothing transmits).
     await display.waitForFrameFinished(frameId, FRAME_TRANSMIT_BACKPRESSURE_TIMEOUT_MS)
+    gestureFrameSent(answered)
     this.schedulePreviewUpdate()
   }
   private allocateFrameId(): number {

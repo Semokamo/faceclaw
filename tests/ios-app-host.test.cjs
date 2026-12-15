@@ -210,6 +210,7 @@ test('iOS bandwidth footer toggles live, polls only in foreground and resets its
     '../apps/all-apps': { ALL_APPS: [] },
     '../g2/ios-preview-controller': { IosPreviewController: class { resume() {} pause() {} } },
     './phone-gestures': { PhoneGestureRecognizer: class { cancel() {} } },
+    './gesture-timing': require('../.test-build/app/g2/gesture-timing.js'),
     './ble-bandwidth-meter': require('../.test-build/app/phone-ui/ble-bandwidth-meter.js'),
     '../native/ble-traffic': { sampleBleTraffic: () => totals },
     '../ui/dashboard-settings': { phoneInputStyleSetting: { get: () => 'watch' }, showBleBandwidthSetting: { get: () => enabled },
@@ -252,6 +253,7 @@ test('iOS configures an in-process surface before submitting constructor-trigger
       '../ui/shell/geometry': { appViewportRect: () => ({ x: 0, y: 0, width: 2, height: 1 }) },
       '../graphics/plane': { flattenPlanesWithDraws: planes => ({ image: planes[0], draws: [] }), planesFingerprint: () => 'fp' },
       '../graphics/glyph-wire': { prepareFrameDraws: () => null },
+      './gesture-timing': { gestureFrameDrawn: () => [], gestureFrameSent() {} },
     })[name] ?? {},
     console,
   });
