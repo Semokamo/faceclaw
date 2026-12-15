@@ -472,6 +472,8 @@ export function createMusicAppWindow(options: InProcessAppOptions): InProcessWin
     }
   };
   let releaseTwist: (() => void) | null = null;
+  /** While lyrics are shown the window has no frame and the screen stays on (a middle hold still turns it off). */
+  let lyricsShown = false;
   const app = createInProcessWindow({
     appId: "music",
     windowId: MUSIC_WINDOW_ID,
@@ -491,7 +493,12 @@ export function createMusicAppWindow(options: InProcessAppOptions): InProcessWin
           label: "Lyrics only",
           onSelect: (ctx: LayerContext) => {
             ctx.stack.pop();
-            ctx.stack.push(new LyricsLayer(() => app.requestRender()));
+            lyricsShown = true;
+            app.setImmersive(true);
+            ctx.stack.push(new LyricsLayer(() => app.requestRender(), () => {
+              lyricsShown = false;
+              app.setImmersive(false);
+            }));
           },
         },
         ...(global.isIOS ? [] : [{
@@ -507,6 +514,7 @@ export function createMusicAppWindow(options: InProcessAppOptions): InProcessWin
     actions: options.actions,
     baseLayer: new YieldAtRootLayer(musicLayer),
     holdOpensMenu: true,
+    keepsScreenOn: () => lyricsShown,
     // In front, the band's pinch-and-twist turns the volume (up/down pick songs).
     onForegroundChanged: (foreground) => {
       releaseTwist?.();
@@ -518,6 +526,7 @@ export function createMusicAppWindow(options: InProcessAppOptions): InProcessWin
     onClosed: () => {
       releaseTwist?.();
       releaseTwist = null;
+      lyricsShown = false;
       stopProgressTimer();
       unsubscribe?.();
       unsubscribe = null;

@@ -41,7 +41,11 @@ export class LyricsLayer implements Layer {
   private plainTop = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
 
-  constructor(private readonly requestRender: () => void) {}
+  /** onClosed runs once, when the layer leaves the stack. */
+  constructor(
+    private readonly requestRender: () => void,
+    private readonly onClosed: () => void = () => {},
+  ) {}
 
   paint(ctx: LayerContext): GrayImage {
     const { width, height, padding } = ctx.stack.getBaseSize();
@@ -179,6 +183,7 @@ export class LyricsLayer implements Layer {
   onRemoved(): void {
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
+    this.onClosed();
   }
 }
 

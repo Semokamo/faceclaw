@@ -8,10 +8,10 @@ import { type GlanceWidget } from "../glanceboard/widget";
 const PAD = 8;
 /** Space between two notifications. */
 const GAP = 6;
-/** The newest this many are read; as many as fit are shown. */
-const MAX_READ = 8;
 /** Lines of a notification's text under its app and title. */
 const TEXT_LINES = 2;
+/** Text past this many characters cannot fit in TEXT_LINES, so it is never wrapped. */
+const MAX_TEXT_CHARS = 160;
 const TITLE_VALUE = 235;
 const TEXT_VALUE = 200;
 const HINT_VALUE = 120;
@@ -43,7 +43,9 @@ export class NotificationsCard implements GlanceWidget {
     const width = image.width - 2 * PAD;
     const bottom = image.height - PAD;
     let y = PAD;
-    const notifications = readActiveNotifications(MAX_READ)
+    // Read only as many as could fit (each takes at least its app line and title).
+    const fits = Math.max(1, Math.ceil((bottom - y) / (lineStep(small) + lineStep(title) + GAP)));
+    const notifications = readActiveNotifications(fits)
       .filter((notification) => !notification.foregroundService)
       .sort((a, b) => (b.postTime || b.when) - (a.postTime || a.when));
     if (!notifications.length) {
@@ -51,18 +53,22 @@ export class NotificationsCard implements GlanceWidget {
       return;
     }
     for (const notification of notifications) {
-      const heading = notification.title || notification.appName;
-      const text = (notification.bigText || notification.text || notification.lines.join(" ")).replace(/\s+/g, " ").trim();
+      const heading = (notification.title || notification.appName).slice(0, MAX_TEXT_CHARS);
+      const text = (notification.bigText || notification.text || notification.lines.join(" "))
+        .slice(0, MAX_TEXT_CHARS)
+        .replace(/\s+/g, " ")
+        .trim();
       const meta = `${notification.appName} · ${age(notification.postTime || notification.when)}`;
       if (y + small.lineHeight + title.lineHeight > bottom) break;
       image.drawText(small, PAD, y, truncateText(small, meta, width), HINT_VALUE);
       y += lineStep(small);
       image.drawText(title, PAD, y, truncateText(title, heading, width), TITLE_VALUE);
       y += lineStep(title);
-      const lines = text && text !== heading ? wrapText(body, text, width).slice(0, TEXT_LINES) : [];
+      const wrapped = text && text !== heading ? wrapText(body, text, width) : [];
+      const lines = wrapped.slice(0, TEXT_LINES);
       for (const [index, line] of lines.entries()) {
         if (y + body.lineHeight > bottom) return;
-        const last = index === TEXT_LINES - 1 && wrapText(body, text, width).length > TEXT_LINES;
+        const last = index === TEXT_LINES - 1 && wrapped.length > TEXT_LINES;
         image.drawText(body, PAD, y, last ? truncateText(body, `${line}…`, width) : line, TEXT_VALUE);
         y += lineStep(body);
       }
