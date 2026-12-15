@@ -12,6 +12,9 @@ NS_ASSUME_NONNULL_BEGIN
  */
 @interface FaceclawMetaAuth : NSObject
 + (instancetype)shared;
+/** Where the sign-in went (scheme, host and path only: never a query or token), for the band log. */
+@property (nonatomic, copy, nullable) void (^logHandler)(NSString *line);
+- (void)log:(NSString *)line;
 - (BOOL)signedIn;
 - (void)signOut;
 /** Present Meta's sign-in page. completion(nil) once a session is stored; else a message ("cancelled" when closed). */

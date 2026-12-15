@@ -107,7 +107,7 @@ static UIViewController *TopController(void) {
 
 #pragma mark - The sign-in page
 
-@interface FaceclawMetaSignInController : UIViewController <WKNavigationDelegate>
+@interface FaceclawMetaSignInController : UIViewController <WKNavigationDelegate, WKUIDelegate>
 @property (nonatomic, copy) void (^finished)(NSString *error);
 @end
 
@@ -139,6 +139,8 @@ static UIViewController *TopController(void) {
     _web = [[WKWebView alloc] initWithFrame:self.view.bounds configuration:config];
     _web.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     _web.navigationDelegate = self;
+    // Meta's "Continue as …" opens a new window: it loads here instead (as kinesis does).
+    _web.UIDelegate = self;
     _web.hidden = YES;
     [self.view addSubview:_web];
     _status = [UILabel new];
@@ -169,6 +171,7 @@ static UIViewController *TopController(void) {
     _done = YES;
     [_web stopLoading];
     _web.navigationDelegate = nil;
+    _web.UIDelegate = nil;
     void (^finished)(NSString *) = self.finished;
     self.finished = nil;
     [self.navigationController dismissViewControllerAnimated:YES completion:nil];
@@ -189,6 +192,7 @@ static UIViewController *TopController(void) {
         NSString *token = StringValue(json[@"native_sso_token"]);
         NSString *etoken = StringValue(json[@"native_sso_etoken"]);
         if (error || !token || !etoken) {
+            [[FaceclawMetaAuth shared] log:[NSString stringWithFormat:@"tokens query failed: %@", error ?: @"no tokens"]];
             [strongSelf setStatus:error ?: @"Meta didn't return sign-in tokens. Try again."];
             return;
         }
@@ -220,7 +224,7 @@ static UIViewController *TopController(void) {
     }
     NSString *expected = [Sha256Hex(_ssoToken) substringToIndex:kCallbackTokenLength];
     BOOL matches = token.length == kCallbackTokenLength && [token isEqualToString:expected];
-    NSLog(@"[FaceclawMetaAuth] login callback: blob %@, token %@", blob ? @"present" : @"missing", matches ? @"matches" : @"doesn't match");
+    [[FaceclawMetaAuth shared] log:[NSString stringWithFormat:@"login callback: blob %@, token %@", blob ? @"present" : @"missing", matches ? @"matches" : @"doesn't match"]];
     if (!blob || !matches) {
         [self setStatus:@"Meta didn't confirm this sign-in. Try again."];
         return;
@@ -237,6 +241,7 @@ static UIViewController *TopController(void) {
     FaceclawMetaAuth *auth = [FaceclawMetaAuth shared];
     __weak typeof(self) weakSelf = self;
     void (^failed)(NSString *) = ^(NSString *message) {
+        [[FaceclawMetaAuth shared] log:[@"exchange failed: " stringByAppendingString:message]];
         FaceclawMetaSignInController *strongSelf = weakSelf;
         if (!strongSelf || strongSelf->_done) return;
         strongSelf->_exchanging = NO;
@@ -259,7 +264,7 @@ static UIViewController *TopController(void) {
             NSString *userId = StringValue(login[@"user_id"]);
             if (loginError || !access || !userId) { failed(loginError ?: @"Meta didn't return an account session. Try again."); return; }
             if (![auth saveSessionToken:access userId:userId]) { failed(@"Couldn't store the Meta session on this phone."); return; }
-            NSLog(@"[FaceclawMetaAuth] Meta sign-in complete");
+            [auth log:@"signed in"];
             FaceclawMetaSignInController *strongSelf = weakSelf;
             [strongSelf finish:nil];
         }];
@@ -278,7 +283,7 @@ static UIViewController *TopController(void) {
         return;
     }
     BOOL allowed = [url.scheme isEqualToString:@"https"] || [text isEqualToString:@"about:blank"];
-    if (action.targetFrame.isMainFrame) NSLog(@"[FaceclawMetaAuth] navigate %@", Describe(url));
+    if (action.targetFrame.isMainFrame) [[FaceclawMetaAuth shared] log:[@"navigate " stringByAppendingString:Describe(url)]];
     decisionHandler(allowed ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
 
@@ -294,7 +299,25 @@ static UIViewController *TopController(void) {
         return;
     }
     if (error.code == NSURLErrorCancelled) return;
+    [[FaceclawMetaAuth shared] log:[NSString stringWithFormat:@"load failed (%ld)", (long)error.code]];
     if (!_exchanging) [self setStatus:[NSString stringWithFormat:@"Meta's page failed to load (%@). Cancel and try again.", error.localizedDescription]];
+}
+
+#pragma mark WKUIDelegate
+
+/** A new window (target=_blank, window.open): load it in this one. */
+- (WKWebView *)webView:(WKWebView *)webView createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration
+   forNavigationAction:(WKNavigationAction *)action windowFeatures:(WKWindowFeatures *)windowFeatures {
+    [[FaceclawMetaAuth shared] log:[@"new window " stringByAppendingString:Describe(action.request.URL)]];
+    if (!action.targetFrame) [webView loadRequest:action.request];
+    return nil;
+}
+
+- (void)webView:(WKWebView *)webView runJavaScriptAlertPanelWithMessage:(NSString *)message
+    initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(void))completionHandler {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:nil message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { completionHandler(); }]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)webView:(WKWebView *)webView didReceiveServerRedirectForProvisionalNavigation:(WKNavigation *)navigation {
@@ -320,6 +343,11 @@ static UIViewController *TopController(void) {
         instance.http = [NSURLSession sessionWithConfiguration:config];
     });
     return instance;
+}
+
+- (void)log:(NSString *)line {
+    NSLog(@"[FaceclawMetaAuth] %@", line);
+    if (self.logHandler) self.logHandler([@"meta sign-in: " stringByAppendingString:line]);
 }
 
 #pragma mark The session in the Keychain

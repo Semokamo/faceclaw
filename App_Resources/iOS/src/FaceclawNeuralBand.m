@@ -59,6 +59,8 @@ static const NSUInteger kReadChunk = 4096;
     if ((self = [super init])) {
         _outbox = [NSMutableData data];
         _discovered = [NSMutableDictionary dictionary];
+        __weak typeof(self) weakSelf = self;
+        [FaceclawMetaAuth shared].logHandler = ^(NSString *line) { [weakSelf emit:@{@"t": @"log", @"message": line}]; };
         _phase = [self loadBandFile] ? @"idle" : @"nokey";
         _central = [[CBCentralManager alloc] initWithDelegate:self queue:dispatch_get_main_queue()
                                                       options:@{CBCentralManagerOptionRestoreIdentifierKey: kRestoreIdentifier,
