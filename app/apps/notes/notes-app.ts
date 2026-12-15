@@ -9,7 +9,7 @@ import { lineStep } from "../../ui/metrics";
 import { createInProcessWindow, YieldAtRootLayer, type InProcessAppOptions, type InProcessWindow } from "../../ui/shell/in-process-window";
 import { shell } from "../../ui/shell/shell";
 import { WINDOW_MENU_LAYOUT } from "../../ui/window-menu";
-import { addNote, appendToNote, deleteNote, listNotes, onNotesChanged, type Note } from "./notes-store";
+import { addNote, appendToNote, deleteAllNotes, deleteNote, listNotes, onNotesChanged, type Note } from "./notes-store";
 
 export const NOTES_WINDOW_ID = "notes";
 export const NOTES_SURFACE_ID = `window:${NOTES_WINDOW_ID}`;
@@ -115,6 +115,17 @@ export function createNotesAppWindow(options: InProcessAppOptions): InProcessWin
     iconLetter: "No",
     icon: "file-text",
     closeable: true,
+    // The window's own menu (band hold): delete every note, after asking.
+    menuItems: () => listNotes().length ? [{
+      label: "Delete all notes",
+      onSelect: (ctx: LayerContext) => {
+        ctx.stack.pop();
+        ctx.stack.push(new MenuLayer(`Delete all ${listNotes().length} notes?`, [
+          { label: "Delete all", onSelect: (confirm) => { confirm.stack.pop(); deleteAllNotes(); } },
+          { label: "Cancel", onSelect: (confirm) => confirm.stack.pop() },
+        ], WINDOW_MENU_LAYOUT));
+      },
+    }] : [],
     actions: options.actions,
     receiveTextInput: (text) => {
       if (target.kind === "append") appendToNote(target.id, text);

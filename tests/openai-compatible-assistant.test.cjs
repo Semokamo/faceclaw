@@ -120,16 +120,16 @@ test('Open WebUI memory and thinking off reach the request; Venice gets no featu
     apiKey: 'fixture-key', baseUrl, ...extra,
   } });
   const openWebUi = assistant({ baseUrl: 'https://openwebui.example/api' });
-  openWebUi.session.configure(llm('https://openwebui.example/api', { memory: true, thinkingOff: true }));
+  openWebUi.session.configure(llm('https://openwebui.example/api', { memory: false, thinkingOff: true }));
   openWebUi.send('What do you remember?');
   const body = JSON.parse(JSON.stringify(openWebUi.requests[0].body));
-  assert.deepEqual(body.features, { memory: true });
+  assert.deepEqual(body.features, { memory: false });
   assert.equal(body.reasoning_effort, 'none');
   assert.equal(body.think, false);
   openWebUi.session.cancel();
 
   const level = assistant({ baseUrl: 'https://openwebui.example/api' });
-  level.session.configure(llm('https://openwebui.example/api', { effort: 'medium' }));
+  level.session.configure(llm('https://openwebui.example/api', { effort: 'medium', memory: true }));
   level.send('Hi');
   assert.equal(level.requests[0].body.reasoning_effort, 'medium');
   assert.equal('think' in level.requests[0].body, false);

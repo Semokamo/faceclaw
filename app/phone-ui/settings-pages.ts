@@ -9,6 +9,7 @@ import { BUILD_STAMP } from "../build-stamp";
 import { openConversationsPage } from "./conversations-page";
 import { openDestinationsPage } from "./destinations-page";
 import { openGestureTimingPage } from "./gesture-timing-page";
+import { openNotesPage } from "./notes-page";
 import { telegramAnonymousSetting } from "../apps/telegram/telegram-settings";
 import { favoriteChatIds, MAX_FAVORITES, onFavoritesChanged, toggleFavoriteChat } from "../apps/telegram/telegram-favorites";
 import { appleHealthProblem, appleHealthSyncAvailable, connectAppleHealth } from "../health/apple-health-sync";
@@ -72,6 +73,7 @@ export function settingsRootSpec(model: SettingsViewModel): SettingsPageSpec {
             { kind: "nav", label: "App folders", value: `${getFolders().size}`, open: openAppFoldersPage },
             { kind: "nav", label: "Telegram", value: `${favoriteChatIds().length}`, open: openFavoritesPage },
             { kind: "nav", label: "Conversations", open: openConversationsPage },
+            { kind: "nav", label: "Notes", open: openNotesPage },
           ],
         },
         {

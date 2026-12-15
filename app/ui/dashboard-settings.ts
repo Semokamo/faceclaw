@@ -1497,7 +1497,8 @@ export const assistantThinkingOnSetting = new ConfigSettingBoolean({
   id: "assistant-thinking-on",
   label: "Thinking",
   storageKey: "assistant.thinkingOn",
-  defaultValue: true,
+  // Off: fast answers, as the assistant gave before this setting.
+  defaultValue: false,
   description: "Off: the assistant answers without thinking first (faster), where the model allows it. A chat can set its own (AI Chat > Thinking).",
 });
 

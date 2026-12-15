@@ -2111,6 +2111,9 @@ class Shell {
       if (llm.effort) llm.effort = "low";
     } else if (level !== "default" && takesLevel) {
       llm.effort = level;
+    } else if (llm.provider === "openai-compatible") {
+      // Thinking on at the model's default level: your own server may not think unless asked.
+      llm.effort = "medium";
     }
     if (llm.provider === "openai-compatible") llm.memory = openWebUiMemorySetting.get();
     return { kind: "direct", llm };

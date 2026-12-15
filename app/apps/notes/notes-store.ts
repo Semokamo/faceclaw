@@ -49,6 +49,18 @@ export function deleteNote(id: number): void {
   save(listNotes().filter((note) => note.id !== id));
 }
 
+/** Delete several notes at once; how many went. */
+export function deleteNotes(ids: number[]): number {
+  const notes = listNotes();
+  const kept = notes.filter((note) => !ids.includes(note.id));
+  save(kept);
+  return notes.length - kept.length;
+}
+
+export function deleteAllNotes(): void {
+  save([]);
+}
+
 /** Notes whose text contains `query` (any case), newest first. */
 export function searchNotes(query: string): Note[] {
   const wanted = query.trim().toLowerCase();

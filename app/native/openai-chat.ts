@@ -16,7 +16,7 @@ export type OpenAiCompatibleStreamOptions = LlmStreamOptions & {
   baseUrl: string;
   /** The server's web search: Venice's parameter on Venice, Open WebUI's `features` elsewhere. */
   webSearch?: boolean;
-  /** Open WebUI's long-term memory for this request (its `features`); other servers ignore it. */
+  /** Open WebUI's long-term memory: false turns it off for this request (its `features`); other servers ignore it. */
   memory?: boolean;
 };
 
@@ -135,9 +135,11 @@ export function streamOpenAiCompatibleChat(options: OpenAiCompatibleStreamOption
   const venice = isVeniceApiBaseUrl(baseUrl);
   if (options.webSearch === true && venice) {
     body.venice_parameters = { enable_web_search: "on" };
-  } else if (!venice && (options.webSearch === true || options.memory === true)) {
+  } else if (!venice && (options.webSearch === true || options.memory === false)) {
     // Open WebUI's switches for its own web search and memory; other servers ignore the field.
-    body.features = { ...(options.webSearch === true ? { web_search: true } : {}), ...(options.memory === true ? { memory: true } : {}) };
+    // Sent only to change something: a server may turn both on by itself, and an explicit
+    // false here would switch its automatic web search off.
+    body.features = { ...(options.webSearch === true ? { web_search: true } : {}), ...(options.memory !== undefined ? { memory: options.memory } : {}) };
   }
   // Thinking, only when asked (Settings > AI thinking / Thinking): reasoning_effort for
   // OpenAI-style servers, and Ollama's own `think` switch, which Open WebUI passes on.

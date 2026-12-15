@@ -1,4 +1,4 @@
-import { addNote, appendToNote, deleteNote, listNotes, searchNotes, type Note } from "../apps/notes/notes-store";
+import { addNote, appendToNote, deleteNotes, listNotes, searchNotes, type Note } from "../apps/notes/notes-store";
 import { toolRegistry, type ToolRegistry, type ToolResult } from "./tool-registry";
 
 /** The assistant's notes tools: write, find, add to and delete the user's notes (the Notes app). */
@@ -67,19 +67,23 @@ export function registerNotesTools(registry: ToolRegistry = toolRegistry): void 
   registry.registerSystemTool(
     {
       name: "notes.delete",
-      description: "Delete a note (its id from notes.find). Only when the user asked to delete that note.",
+      description: "Delete notes: one (id) or several (ids), from notes.find. Only the notes the user asked to delete; find them first.",
       inputSchema: {
         type: "object",
-        properties: { id: { type: "number" } },
-        required: ["id"],
+        properties: {
+          id: { type: "number", description: "One note's id." },
+          ids: { type: "array", items: { type: "number" }, description: "Several notes' ids." },
+        },
         additionalProperties: false,
       },
     },
     (args) => {
-      const id = Number(args?.id);
-      if (!listNotes().some((note) => note.id === id)) return err("No note has that id.");
-      deleteNote(id);
-      return ok("Deleted the note.");
+      const ids = [...(Array.isArray(args?.ids) ? args.ids : []), ...(args?.id !== undefined ? [args.id] : [])].map(Number);
+      const known = new Set(listNotes().map((note) => note.id));
+      const wanted = ids.filter((id) => known.has(id));
+      if (!wanted.length) return err(ids.length ? "No note has that id." : "notes.delete needs an id or ids.");
+      const deleted = deleteNotes(wanted);
+      return ok(deleted === 1 ? "Deleted the note." : `Deleted ${deleted} notes.`);
     },
   );
 }
