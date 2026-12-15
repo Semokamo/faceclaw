@@ -26,7 +26,7 @@ function fixture() {
     // The footer hint's line height sets how much of the window the map-mode map gets.
     '../../graphics/bdffont': { getFont: () => ({}) }, '../../graphics/ui-fonts': { getDefaultSmallFont: () => ({ lineHeight: 12 }) },
     '../../native/settings-store': { onSettingsStoreChanged() {}, getStringSetting: (_key, fallback) => fallback, setStringSetting() {} },
-    '../../ui/dashboard-settings': { distanceUnitSetting: { get: () => distanceUnit } },
+    '../../ui/dashboard-settings': { distanceUnitSetting: { get: () => distanceUnit }, navigateMiniMapStyleSetting: { get: () => 'flat' } },
     '../../ui/clock-format': loader({}, { './dashboard-settings': { timeFormatSetting: { get: () => timeFormat } } })('app/ui/clock-format.ts'),
     './navigation-sensors': sensor,
     './route-follower': routeMath,
@@ -79,6 +79,9 @@ function fixture() {
     setDistanceUnit: value => { distanceUnit = value; },
     setTimeFormat: value => { timeFormat = value; },
     fix: latitude => send({ type: 'navigation-sensors', event: { kind: 'location', location: fix(latitude), id: 1 } }),
+    /** A fix moving `bearingDeg` at `speedMps`, `seconds` after the first one. */
+    moving: (latitude, bearingDeg, speedMps, seconds) => send({ type: 'navigation-sensors', event: { kind: 'location', id: 1,
+      location: { ...fix(latitude), bearingDeg, speedMps, timestampMs: Date.now() + seconds * 1000 } } }),
     heading: value => compass?.({ command: 15, headingDegrees: value }),
     holdMap: () => { let resolve, reject; delayMap = new Promise((done, fail) => { resolve = done; reject = fail; });
       return { resolve: () => resolve({ pixels: new Uint8Array([0, 128, 255]) }), reject }; },
@@ -94,6 +97,23 @@ test('shared Navigate worker follows streamed GPS, uses calibrated true heading 
   h.fix(37.705); assert.ok(h.state().progress.remainingMeters < 600);
   h.fix(37.71); assert.equal(h.state().phase, 'arrived'); assert.equal(h.tracker.running, false);
   assert.equal(h.timers.size, 0); assert.deepEqual(h.errors, []);
+});
+
+test('riding, the compass is pulled toward the direction of travel, slowly', async () => {
+  const h = fixture(); const starting = h.startNavigation('Test park', 'walking');
+  h.fix(37.7); await starting; await flush();
+  // The compass says 90 (107 true, with the fit offset and declination); the bus goes north.
+  h.heading(90); assert.equal(h.state().headHeadingDeg, 107);
+  h.moving(37.7001, 0, 8, 1);
+  const afterOne = h.state().headHeadingDeg;
+  assert.ok(afterOne < 107 && afterOne > 90, `a glance's worth: ${afterOne}`);
+  for (let second = 2; second <= 120; second++) h.moving(37.7001 + second * 1e-5, 0, 8, second);
+  const settled = h.state().headHeadingDeg;
+  assert.ok(settled <= 4 || settled >= 356, `faces the way it goes: ${settled}`);
+  // Too slow for a trustworthy bearing: no pull.
+  h.moving(37.703, 180, 1, 121);
+  assert.equal(h.state().headHeadingDeg, settled);
+  assert.deepEqual(h.errors, []);
 });
 
 test('route distances follow the distance unit setting', async () => {
@@ -190,7 +210,7 @@ test('starting a destination from map mode switches to route guidance', async ()
   assert.equal(h.state().phase, 'navigating');
   assert.deepEqual(h.requests, ['geocode', 'route']);
   // The guidance map's picture, big enough to turn; the route is drawn over it on the phone.
-  assert.equal(h.maps.at(-1).width, 216);
+  assert.equal(h.maps.at(-1).width, 260);
   assert.equal(h.maps.at(-1).routePath, undefined);
   assert.deepEqual(h.errors, []);
 });

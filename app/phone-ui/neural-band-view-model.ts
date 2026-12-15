@@ -186,9 +186,9 @@ export class NeuralBandViewModel extends Observable {
 
   // --- iPhone: importing the owner key ---------------------------------------
 
-  /** Claiming (Meta sign-in, scan and pair) is Android-only for now. */
+  /** Claiming here: Meta sign-in, scan and pair (both phones). */
   get claimVisibility(): Visibility {
-    return global.isIOS ? "collapse" : "visible";
+    return "visible";
   }
 
   get importVisibility(): Visibility {

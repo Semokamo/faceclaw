@@ -6,9 +6,9 @@
  * app/g2/neural-band.ts treats both alike.
  *
  * Differences from Android, for now:
- * - No claiming in the app: the band's owner key is imported from a computer that claimed it
- *   with air-gestures (`air-gestures export`), via importFromClipboard. startMetaSignIn and
- *   pair say so, and the phone's Neural Band page offers the import instead.
+ * - Claiming runs natively (FaceclawMetaAuth.m signs in and asks Meta's ownership service,
+ *   band-ffi runs the ceremony); a key from air-gestures on a computer can still be imported
+ *   (importFromClipboard).
  * - Gestures come from band-core's recognizer (taps, double taps, holds, swipes): there are no
  *   separate pinch edges or dial, so a hold is reported as a press, hold and release at once.
  * - Handwriting is the band's own recognizer; the text is composed here from its symbols.
@@ -32,10 +32,7 @@ declare const UIPasteboard: any;
 type Listener = (event: NeuralBandEvent) => void;
 
 /** FaceclawNeuralBand.h's phases. */
-type NativePhase = "nokey" | "off" | "idle" | "searching" | "connecting" | "pairing" | "opening" | "starting" | "live" | "failed";
-
-const CLAIM_ELSEWHERE =
-  "On iPhone, claim the band with air-gestures on a computer, run `air-gestures export`, copy the file's text and import it here.";
+type NativePhase = "nokey" | "off" | "idle" | "searching" | "connecting" | "pairing" | "opening" | "starting" | "claiming" | "live" | "failed";
 
 const FINGER_INDEX = 0;
 const FINGER_MIDDLE = 1;
@@ -145,6 +142,7 @@ function stateFor(phase: NativePhase): NeuralBandState {
     case "pairing":
     case "opening":
     case "starting": return "connecting";
+    case "claiming": return "claiming";
     case "failed": return "error";
     case "nokey": return "idle";
     default: return "disconnected";
@@ -158,6 +156,7 @@ function messageFor(phase: NativePhase, message: string | null): string {
     case "pairing": return "pairing (accept the prompt)";
     case "opening":
     case "starting": return "starting";
+    case "claiming": return `claiming: ${message ?? "connecting"}`;
     default: return message ?? "";
   }
 }
@@ -170,6 +169,7 @@ class NeuralBandBridge {
   private battery = -1;
   private charging: boolean | null = null;
   private writing = false;
+  private scanning = false;
   private text = "";
 
   private native(): any {
@@ -211,6 +211,8 @@ class NeuralBandBridge {
       message: messageFor(this.phase, this.message),
       paired: hasBand,
       claimed: hasBand,
+      metaSignedIn: Boolean(native.metaSignedIn()),
+      scanning: this.scanning,
       name: hasBand ? String(native.bandName() ?? "") : "",
       battery: this.battery,
       charging: this.charging,
@@ -235,16 +237,30 @@ class NeuralBandBridge {
   }
 
   startMetaSignIn(): boolean {
-    this.log(CLAIM_ELSEWHERE);
-    return false;
+    return Boolean(this.native()?.startMetaSignIn());
   }
 
-  signOutMeta(): void {}
-  startScan(): void {}
-  stopScan(): void {}
+  signOutMeta(): void {
+    this.native()?.signOutMeta();
+  }
 
-  pair(_address: string, _name: string): void {
-    this.log(CLAIM_ELSEWHERE);
+  startScan(): void {
+    this.native()?.startScan();
+  }
+
+  stopScan(): void {
+    this.native()?.stopScan();
+  }
+
+  /** Claim the band (in pairing mode) for this phone; one this phone already owns just connects. */
+  pair(address: string, _name: string): void {
+    const native = this.native();
+    if (!native) return;
+    if (native.hasBand() && !native.metaSignedIn()) {
+      native.connect();
+      return;
+    }
+    native.claim(address);
   }
 
   connect(): void { this.native()?.connect(); }
@@ -361,6 +377,16 @@ class NeuralBandBridge {
         return;
       }
       case "twist":
+        return;
+      case "discovered":
+        this.emit({ type: "discovered", name: String(event.name ?? ""), address: String(event.address ?? ""), rssi: Number(event.rssi) || 0 });
+        return;
+      case "scanning":
+        this.scanning = event.on === true;
+        this.emitStatus();
+        return;
+      case "meta":
+        this.emitStatus();
         return;
       case "battery":
         this.battery = typeof event.level === "number" ? event.level : -1;

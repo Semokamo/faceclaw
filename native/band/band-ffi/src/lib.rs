@@ -10,12 +10,19 @@
 //! `{"t":"battery","level":80,"charging":false}`, `{"t":"written","index":3,"symbol":"d","letters":[26 floats]}`,
 //! `{"t":"writing","on":true}`.
 //!
+//! Claiming (`band_link_new_claim`, a band in pairing mode): `{"t":"claim-stage","stage":"…"}`,
+//! `{"t":"claim-http","kind":"pair_request"|"pair",…}` (the caller asks Meta's ownership service
+//! and answers with `band_link_claim_reply`), `{"t":"claim-pending","key":"<base64>"}` (store it
+//! before writing that step's bytes: the band may commit without confirming), then
+//! `{"t":"claimed","key":"<base64>"}` and the link goes on as an owned one.
+//!
 //! The timing rules (battery every 5 s, a stream query after 2 s of quiet, giving up after
 //! 8 s of silence once live) follow air-gesturesd's link loop.
 
 use std::ffi::{CStr, CString, c_char};
 
 use band_core::BandError;
+use band_core::ceremony::{CeremonyHttpRequest, OwnershipCeremony};
 use band_core::controls::pinch::{from_forearm, roll_or, to_forearm, up_in_band};
 use band_core::events::Event;
 use band_core::gestures::{GestureRouter, Recognized, Swipe, Tap};
@@ -28,6 +35,8 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
 const STARTUP_TIMEOUT: f64 = 30.0;
+/// Claiming waits on Meta's service twice as well as on the band: each wait gets this long.
+const CLAIM_TIMEOUT: f64 = 60.0;
 /// Battery query period: each query wakes the band's radio. A minute is plenty for a level
 /// that moves a percent in minutes (Rokid Lumen asks as often); in standby, five.
 const BATTERY_EVERY: f64 = 60.0;
@@ -175,6 +184,15 @@ pub struct Link {
     hold_waits: bool,
 }
 
+/// An owner key as the app stores it: the 32-byte private key, then the band's 65-byte key if known.
+fn owner_key_bytes(identity: &EnrollmentIdentity) -> Vec<u8> {
+    let mut key = identity.private_bytes().to_vec();
+    if let Some(band) = identity.band_key_x963() {
+        key.extend(band);
+    }
+    key
+}
+
 #[derive(Default)]
 struct Step {
     out: Vec<u8>,
@@ -236,8 +254,19 @@ impl Link {
             n => return Err(format!("the owner key should be 32 or 97 bytes, not {n}")),
         }
         .map_err(|error| describe(&error))?;
-        Ok(Self {
-            session: BandSession::new(Some(identity), None, false).with_scheme_guess(scheme_guess),
+        Ok(Self::with_session(BandSession::new(Some(identity), None, false).with_scheme_guess(scheme_guess), now))
+    }
+
+    /// Claim a band in pairing mode for a fresh owner key (Meta's ownership service signs it over).
+    pub fn new_claim(now: f64) -> Self {
+        let mut link = Self::with_session(BandSession::new(None, Some(OwnershipCeremony::default()), false), now);
+        link.deadline = now + CLAIM_TIMEOUT;
+        link
+    }
+
+    fn with_session(session: BandSession, now: f64) -> Self {
+        let mut link = Self {
+            session,
             router: GestureRouter::default(),
             start: now,
             deadline: now + STARTUP_TIMEOUT,
@@ -259,14 +288,49 @@ impl Link {
             pointer: Pointer::default(),
             twist: Twist::default(),
             hold_waits: true,
-        })
-        .map(|mut link: Self| {
-            // Nothing here reads gyro or orientation (no dial, no air mouse on iOS): gestures and
-            // the handwriting model only. In standby they come back on, so the band's silent
-            // wake shows up as their samples resuming (see `set_standby`).
-            let _ = link.session.set_motion(false);
-            link
-        })
+        };
+        // Nothing here reads gyro or orientation (no dial, no air mouse on iOS): gestures and
+        // the handwriting model only. In standby they come back on, so the band's silent
+        // wake shows up as their samples resuming (see `set_standby`).
+        let _ = link.session.set_motion(false);
+        link
+    }
+
+    /// Meta's answer to a `claim-http` event, as JSON: `{"kind":"pair_request","signature":b64,
+    /// "receipt":"…"}` or `{"kind":"pair","signature":b64,"receipt":"…","device_key":b64|null}`.
+    pub fn claim_reply(&mut self, reply: &str, now: f64) -> String {
+        let mut step = Step::default();
+        if self.ended.is_some() {
+            step.end = self.ended.clone();
+            return self.done(step);
+        }
+        let parsed: Option<(String, Vec<u8>, String, Option<Vec<u8>>)> = serde_json::from_str::<Value>(reply).ok().and_then(|value| {
+            let bytes = |name: &str| value[name].as_str().and_then(|text| STANDARD.decode(text).ok());
+            Some((value["kind"].as_str()?.to_owned(), bytes("signature")?, value["receipt"].as_str()?.to_owned(), bytes("device_key")))
+        });
+        let Some((kind, signature, receipt, device_key)) = parsed else {
+            self.finish(&mut step, "the claim service's answer couldn't be read".into());
+            return self.done(step);
+        };
+        self.deadline = now + CLAIM_TIMEOUT;
+        let result = match kind.as_str() {
+            "pair_request" => self.session.ceremony_pair_request_completed(&signature, &receipt),
+            "pair" => self.session.ceremony_pair_completed(&signature, &receipt, device_key.as_deref()),
+            _ => {
+                self.finish(&mut step, format!("unknown claim step {kind}"));
+                return self.done(step);
+            }
+        };
+        match result {
+            Ok(bytes) => {
+                if let Some(pending) = self.session.pending_identity() {
+                    step.events.push(json!({"t": "claim-pending", "key": STANDARD.encode(owner_key_bytes(&pending))}));
+                }
+                step.out = bytes;
+            }
+            Err(error) => self.fail(&mut step, error),
+        }
+        self.done(step)
     }
 
     fn done(&mut self, step: Step) -> String {
@@ -321,6 +385,32 @@ impl Link {
                 }
             }
             Event::Heartbeat => self.last_input = Some(now),
+            Event::CeremonyStage(stage) => step.events.push(json!({"t": "claim-stage", "stage": stage})),
+            Event::CeremonyHttp(request) => {
+                // Meta's service answers in seconds; the band waits meanwhile.
+                self.deadline = now + CLAIM_TIMEOUT;
+                self.last_input = Some(now);
+                step.events.push(match request {
+                    CeremonyHttpRequest::PairRequest(request) => json!({
+                        "t": "claim-http",
+                        "kind": "pair_request",
+                        "device_cert": STANDARD.encode(&request.identity.device_certificate),
+                        "serial": request.identity.serial,
+                        "secondary_cert": STANDARD.encode(&request.identity.secondary_certificate),
+                        "nonce": STANDARD.encode(&request.nonce),
+                        "app_public_key": STANDARD.encode(&request.app_public_key),
+                    }),
+                    CeremonyHttpRequest::Pair(pair) => json!({
+                        "t": "claim-http",
+                        "kind": "pair",
+                        "receipt": pair.receipt,
+                        "signature": STANDARD.encode(&pair.signature),
+                    }),
+                });
+            }
+            Event::CeremonyCompleted(identity) => {
+                step.events.push(json!({"t": "claimed", "key": STANDARD.encode(owner_key_bytes(&identity))}));
+            }
             Event::Orientation(q) if self.pointer.on => self.pointer.orientation(q),
             Event::Motion { timestamp_us, gyro } if self.pointer.on => {
                 self.pointer.heard_at = Some(now);
@@ -713,6 +803,21 @@ pub unsafe extern "C" fn band_link_new(
             std::ptr::null_mut()
         }
     }
+}
+
+/// A link that claims a band in pairing mode (see the claim events above).
+#[unsafe(no_mangle)]
+pub extern "C" fn band_link_new_claim(now: f64) -> *mut Link {
+    Box::into_raw(Box::new(Link::new_claim(now)))
+}
+
+/// # Safety
+/// `link` must be a live link; `reply` a NUL-terminated UTF-8 string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn band_link_claim_reply(link: *mut Link, reply: *const c_char, now: f64) -> *mut c_char {
+    let reply = if reply.is_null() { String::new() } else { unsafe { CStr::from_ptr(reply) }.to_string_lossy().into_owned() };
+    let link = unsafe { &mut *link };
+    into_c(guarded(|| link.claim_reply(&reply, now)))
 }
 
 /// # Safety

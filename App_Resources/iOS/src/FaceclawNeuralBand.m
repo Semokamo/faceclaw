@@ -1,4 +1,5 @@
 #import "FaceclawNeuralBand.h"
+#import "FaceclawMetaAuth.h"
 #import <CoreBluetooth/CoreBluetooth.h>
 #import <Security/Security.h>
 #import "band_ffi.h"
@@ -11,6 +12,7 @@ static NSString *const kPsmCharacteristic = @"2d41da7c-82b6-42aa-b34e-e2e01df8cc
 static NSString *const kNamePrefix = @"Meta Band";
 static NSString *const kKeychainService = @"com.faceclaw.neuralband";
 static NSString *const kKeychainAccount = @"band";
+static NSString *const kBandFileFormat = @"air-gestures-band";
 static NSString *const kKnownPeripheral = @"faceclaw.neuralband.peripheral";
 static NSString *const kRestoreIdentifier = @"faceclaw.neuralband.central";
 // The link's tick keeps only deadlines of a second or more (queries, stalls, the settings
@@ -35,6 +37,11 @@ static const NSUInteger kReadChunk = 4096;
 @property (nonatomic) BOOL bandIsWriting;
 /** The user wants the band connected: reconnect after drops. */
 @property (nonatomic) BOOL wanted;
+/** The link being opened claims the band (band_link_new_claim) instead of connecting as its owner. */
+@property (nonatomic) BOOL claiming;
+@property (nonatomic) BOOL scanning;
+/** Bands seen by the scan, by identifier, for claim:. */
+@property (nonatomic, strong) NSMutableDictionary<NSString *, CBPeripheral *> *discovered;
 @end
 
 @implementation FaceclawNeuralBand {
@@ -51,6 +58,7 @@ static const NSUInteger kReadChunk = 4096;
 - (instancetype)init {
     if ((self = [super init])) {
         _outbox = [NSMutableData data];
+        _discovered = [NSMutableDictionary dictionary];
         _phase = [self loadBandFile] ? @"idle" : @"nokey";
         _central = [[CBCentralManager alloc] initWithDelegate:self queue:dispatch_get_main_queue()
                                                       options:@{CBCentralManagerOptionRestoreIdentifierKey: kRestoreIdentifier,
@@ -116,20 +124,92 @@ static const NSUInteger kReadChunk = 4096;
 - (nullable NSString *)importBandFile:(NSString *)json {
     NSData *data = [json dataUsingEncoding:NSUTF8StringEncoding];
     id file = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-    if (![file isKindOfClass:[NSDictionary class]] || ![file[@"format"] isEqual:@"air-gestures-band"]) {
+    if (![file isKindOfClass:[NSDictionary class]] || ![file[@"format"] isEqual:kBandFileFormat]) {
         return @"That isn't an air-gestures band file (make one with `air-gestures export`).";
     }
     if (![self ownerKey:file]) return @"The owner key in that file is damaged.";
     [self disconnect];
+    NSString *error = [self storeBandFile:data];
+    if (error) return error;
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:kKnownPeripheral];
+    [self setPhase:@"idle" message:nil];
+    return nil;
+}
+
+- (nullable NSString *)storeBandFile:(NSData *)data {
     SecItemDelete((__bridge CFDictionaryRef)[self keychainQuery]);
     NSMutableDictionary *add = [[self keychainQuery] mutableCopy];
     add[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly;
     add[(__bridge id)kSecValueData] = data;
     OSStatus status = SecItemAdd((__bridge CFDictionaryRef)add, NULL);
-    if (status != errSecSuccess) return [NSString stringWithFormat:@"Couldn't save the key (%d).", (int)status];
-    [[NSUserDefaults standardUserDefaults] removeObjectForKey:kKnownPeripheral];
-    [self setPhase:@"idle" message:nil];
-    return nil;
+    return status == errSecSuccess ? nil : [NSString stringWithFormat:@"Couldn't save the key (%d).", (int)status];
+}
+
+/** Keep a key the claim produced (base64, 32 or 97 bytes) as this phone's band file. */
+- (BOOL)storeClaimedKey:(NSString *)key {
+    NSDictionary *file = @{@"format": kBandFileFormat, @"owner_key": key,
+                           @"band": @{@"name": self.peripheral.name ?: kNamePrefix}};
+    if (![self ownerKey:file]) return NO;
+    NSData *data = [NSJSONSerialization dataWithJSONObject:file options:0 error:nil];
+    NSString *error = data ? [self storeBandFile:data] : @"unreadable";
+    if (error) NSLog(@"[FaceclawNeuralBand] couldn't store the claimed key: %@", error);
+    return error == nil;
+}
+
+#pragma mark - Claiming (Meta sign-in, scan, claim)
+
+- (BOOL)metaSignedIn { return [[FaceclawMetaAuth shared] signedIn]; }
+
+- (BOOL)startMetaSignIn {
+    __weak typeof(self) weakSelf = self;
+    return [[FaceclawMetaAuth shared] signIn:^(NSString *error) {
+        if (error && ![error isEqualToString:@"cancelled"]) [weakSelf setPhase:weakSelf.phase message:error];
+        [weakSelf emit:@{@"t": @"meta"}];
+    }];
+}
+
+- (void)signOutMeta {
+    [[FaceclawMetaAuth shared] signOut];
+    [self emit:@{@"t": @"meta"}];
+}
+
+- (void)startScan {
+    if (self.central.state != CBManagerStatePoweredOn) { [self setPhase:@"off" message:nil]; return; }
+    [self.discovered removeAllObjects];
+    self.scanning = YES;
+    [self.central scanForPeripheralsWithServices:nil options:nil];
+    [self emit:@{@"t": @"scanning", @"on": @YES}];
+}
+
+- (void)stopScan {
+    if (!self.scanning) return;
+    self.scanning = NO;
+    if (![self.phase isEqualToString:@"searching"]) [self.central stopScan];
+    [self emit:@{@"t": @"scanning", @"on": @NO}];
+}
+
+- (void)claim:(NSString *)address {
+    [self stopScan];
+    if (![self metaSignedIn]) { [self setPhase:@"failed" message:@"Sign in with Meta first."]; return; }
+    if (self.central.state != CBManagerStatePoweredOn) { [self setPhase:@"off" message:nil]; return; }
+    CBPeripheral *band = self.discovered[address];
+    if (!band) {
+        NSUUID *identifier = [[NSUUID alloc] initWithUUIDString:address];
+        band = identifier ? [self.central retrievePeripheralsWithIdentifiers:@[identifier]].firstObject : nil;
+    }
+    if (!band) { [self setPhase:@"failed" message:@"That band is out of reach. Scan again."]; return; }
+    // Leave any current link first (its disconnect must land before the claim's connect);
+    // a failed claim doesn't retry by itself.
+    self.wanted = NO;
+    BOOL wasOpen = _link || self.channel || [self busy];
+    if (wasOpen) [self tearDown:nil];
+    self.claiming = YES;
+    [self setPhase:@"claiming" message:@"connecting"];
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((wasOpen ? kStopGrace : 0) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        FaceclawNeuralBand *strongSelf = weakSelf;
+        if (strongSelf && strongSelf.claiming && !strongSelf.channel) [strongSelf openPeripheral:band];
+    });
 }
 
 - (BOOL)hasBand { return [self loadBandFile] != nil; }
@@ -214,9 +294,13 @@ static const NSUInteger kReadChunk = 4096;
 
 - (void)openPeripheral:(CBPeripheral *)found {
     [self.central stopScan];
+    if (self.scanning) {
+        self.scanning = NO;
+        [self emit:@{@"t": @"scanning", @"on": @NO}];
+    }
     self.peripheral = found;
     found.delegate = self;
-    [self setPhase:@"connecting" message:nil];
+    if (!self.claiming) [self setPhase:@"connecting" message:nil];
     // A pending connect never times out on iOS: it completes whenever the band is in reach.
     [self.central connectPeripheral:found options:nil];
 }
@@ -226,6 +310,12 @@ static const NSUInteger kReadChunk = 4096;
 - (double)now { return [NSProcessInfo processInfo].systemUptime; }
 
 - (void)startProtocol {
+    if (self.claiming) {
+        _link = band_link_new_claim([self now]);
+        [self setPhase:@"claiming" message:@"reading the band identity"];
+        [self startLink];
+        return;
+    }
     NSDictionary *file = [self loadBandFile];
     NSData *key = file ? [self ownerKey:file] : nil;
     if (!key) { [self tearDown:@"No band key on this phone."]; return; }
@@ -241,6 +331,10 @@ static const NSUInteger kReadChunk = 4096;
         return;
     }
     [self setPhase:@"starting" message:nil];
+    [self startLink];
+}
+
+- (void)startLink {
     [self handleStep:band_link_request(_link)];
     [self.timer invalidate];
     __weak typeof(self) weakSelf = self;
@@ -257,12 +351,18 @@ static const NSUInteger kReadChunk = 4096;
     band_string_free(raw);
     NSDictionary *step = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
     if (![step isKindOfClass:[NSDictionary class]]) return;
+    NSArray *events = [step[@"events"] isKindOfClass:[NSArray class]] ? step[@"events"] : @[];
+    for (NSDictionary *event in events) {
+        // The band may commit the new owner without confirming: keep its key before telling it to.
+        if ([event isKindOfClass:[NSDictionary class]] && [event[@"t"] isEqual:@"claim-pending"] && [event[@"key"] isKindOfClass:[NSString class]]) {
+            [self storeClaimedKey:event[@"key"]];
+        }
+    }
     NSString *out = step[@"out"];
     if ([out isKindOfClass:[NSString class]] && out.length) {
         NSData *bytes = [[NSData alloc] initWithBase64EncodedString:out options:0];
         if (bytes.length) { [self.outbox appendData:bytes]; [self flush]; }
     }
-    NSArray *events = [step[@"events"] isKindOfClass:[NSArray class]] ? step[@"events"] : @[];
     for (NSDictionary *event in events) {
         if ([event isKindOfClass:[NSDictionary class]]) [self handleEvent:event];
     }
@@ -279,6 +379,24 @@ static const NSUInteger kReadChunk = 4096;
         [self setPhase:@"live" message:nil];
         return;
     }
+    if ([type isEqualToString:@"claim-pending"]) return;
+    if ([type isEqualToString:@"claim-stage"]) {
+        [self setPhase:@"claiming" message:[event[@"stage"] isKindOfClass:[NSString class]] ? event[@"stage"] : nil];
+        return;
+    }
+    if ([type isEqualToString:@"claim-http"]) {
+        [self answerClaim:event];
+        return;
+    }
+    if ([type isEqualToString:@"claimed"]) {
+        if ([event[@"key"] isKindOfClass:[NSString class]]) [self storeClaimedKey:event[@"key"]];
+        // Owned now: the link goes on as the owner's, and reconnects like any other.
+        self.claiming = NO;
+        self.wanted = YES;
+        [[FaceclawMetaAuth shared] signOut];
+        [self emit:@{@"t": @"meta"}];
+        return;
+    }
     if ([type isEqualToString:@"battery"]) {
         self.battery = [event[@"level"] isKindOfClass:[NSNumber class]] ? event[@"level"] : nil;
         self.charging = [event[@"charging"] isKindOfClass:[NSNumber class]] ? event[@"charging"] : nil;
@@ -286,6 +404,22 @@ static const NSUInteger kReadChunk = 4096;
         self.bandIsWriting = [event[@"on"] boolValue];
     }
     [self emit:event];
+}
+
+/** Ask Meta's ownership service, then hand its answer to the same link (if it is still open). */
+- (void)answerClaim:(NSDictionary *)request {
+    Link *asked = _link;
+    __weak typeof(self) weakSelf = self;
+    [[FaceclawMetaAuth shared] answerClaim:request completion:^(NSString *reply, NSString *error) {
+        FaceclawNeuralBand *strongSelf = weakSelf;
+        if (!strongSelf || !strongSelf->_link || strongSelf->_link != asked) return;
+        if (error || !reply) {
+            [strongSelf emit:@{@"t": @"meta"}];
+            [strongSelf tearDown:error ?: @"The band claim failed."];
+            return;
+        }
+        [strongSelf handleStep:band_link_claim_reply(strongSelf->_link, reply.UTF8String, [strongSelf now])];
+    }];
 }
 
 #pragma mark - The channel's byte streams
@@ -318,6 +452,12 @@ static const NSUInteger kReadChunk = 4096;
     }
     self.channel = nil;
     if (_link) { band_link_free(_link); _link = NULL; }
+    if (self.claiming) {
+        // A claim isn't retried on its own: the band must be in pairing mode for it.
+        self.claiming = NO;
+        self.wanted = NO;
+        if (reason) reason = [reason stringByAppendingString:@" (Claiming needs the band in pairing mode: hold its button 3 s.)"];
+    }
     [self.outbox setLength:0];
     BOOL wasWriting = self.bandIsWriting;
     self.bandIsWriting = NO;
@@ -369,11 +509,19 @@ static const NSUInteger kReadChunk = 4096;
 - (void)centralManager:(CBCentralManager *)central didDiscoverPeripheral:(CBPeripheral *)found
      advertisementData:(NSDictionary<NSString *, id> *)advertisementData RSSI:(NSNumber *)RSSI {
     NSString *name = advertisementData[CBAdvertisementDataLocalNameKey] ?: found.name ?: @"";
-    if ([name hasPrefix:kNamePrefix]) [self openPeripheral:found];
+    if (![name hasPrefix:kNamePrefix]) return;
+    if (self.scanning) {
+        NSString *address = found.identifier.UUIDString;
+        if (!self.discovered[address]) {
+            self.discovered[address] = found;
+            [self emit:@{@"t": @"discovered", @"name": name, @"address": address, @"rssi": RSSI ?: @0}];
+        }
+    }
+    if ([self.phase isEqualToString:@"searching"]) [self openPeripheral:found];
 }
 
 - (void)centralManager:(CBCentralManager *)central didConnectPeripheral:(CBPeripheral *)connected {
-    [self setPhase:@"pairing" message:nil];
+    if (!self.claiming) [self setPhase:@"pairing" message:nil];
     [connected discoverServices:@[[CBUUID UUIDWithString:kBandService]]];
 }
 
@@ -421,7 +569,7 @@ static const NSUInteger kReadChunk = 4096;
     if (value.length < 2) { [self tearDown:@"The band sent an empty channel number."]; return; }
     const uint8_t *bytes = value.bytes;
     CBL2CAPPSM psm = (CBL2CAPPSM)(bytes[0] | (bytes[1] << 8));
-    [self setPhase:@"opening" message:nil];
+    if (!self.claiming) [self setPhase:@"opening" message:nil];
     [peripheral openL2CAPChannel:psm];
 }
 

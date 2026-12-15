@@ -6,14 +6,18 @@ NS_ASSUME_NONNULL_BEGIN
  * (native/band, band_ffi.h). Called from JavaScript (app/native/neural-band.ios.ts),
  * so on the main thread; events arrive there too, as JSON on eventHandler:
  *
- *   {"t":"state","phase":"nokey|off|idle|searching|connecting|pairing|opening|starting|live|failed","message":String?}
+ *   {"t":"state","phase":"nokey|off|idle|searching|connecting|pairing|opening|starting|claiming|live|failed","message":String?}
  *   {"t":"battery","level":Int?,"charging":Bool?}
  *   {"t":"gesture","name":"swipe up"|"index tap"|"middle double tap"|…}
  *   {"t":"written","index":Int,"symbol":String,"letters":[26 floats]}
  *   {"t":"writing","on":Bool}
  *   {"t":"dial","d":Double}   (pinch-and-twist, while setTwist: is on)
+ *   {"t":"discovered","name":String,"address":String,"rssi":Int}   (while scanning)
+ *   {"t":"scanning","on":Bool}
+ *   {"t":"meta"}   (signed in or out of Meta: read metaSignedIn again)
  *
- * The owner key comes from `air-gestures export` and is kept in the Keychain (this device only).
+ * The owner key comes from claiming the band here (Meta sign-in, then claim: with the band in
+ * pairing mode) or from `air-gestures export`; it is kept in the Keychain (this device only).
  */
 @interface FaceclawNeuralBand : NSObject
 + (instancetype)shared;
@@ -23,6 +27,15 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)hasBand;
 - (nullable NSString *)bandName;
 - (void)forgetBand;
+- (BOOL)metaSignedIn;
+/** Open Meta's sign-in page (FaceclawMetaAuth). NO when nothing could present it. */
+- (BOOL)startMetaSignIn;
+- (void)signOutMeta;
+/** List nearby bands ({"t":"discovered"}) until stopScan or a claim. */
+- (void)startScan;
+- (void)stopScan;
+/** Claim the band (a discovered address, in pairing mode) for a fresh owner key, then connect. */
+- (void)claim:(NSString *)address;
 - (void)connect;
 - (void)disconnect;
 - (void)setWriting:(BOOL)on;

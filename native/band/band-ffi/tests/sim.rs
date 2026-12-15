@@ -106,3 +106,61 @@ fn a_bad_key_is_refused_with_a_message() {
     assert!(link.is_null());
     assert!(read_c(error).contains("32 or 97"));
 }
+
+/// Run a pump, answering each claim-http event the way the app answers it from Meta's service.
+fn pump_claim(link: *mut Link, band: &mut Responder, band_key: &SigningKey, first: Vec<u8>) -> Vec<Value> {
+    let mut events = Vec::new();
+    let mut to_band = first;
+    for round in 0..10 {
+        let got = pump(link, band, std::mem::take(&mut to_band), 1.0 + round as f64);
+        events.extend(got.iter().cloned());
+        let Some(http) = got.iter().find(|e| e["t"] == "claim-http") else { break };
+        let reply = match http["kind"].as_str().unwrap() {
+            "pair_request" => {
+                assert!(!http["device_cert"].as_str().unwrap().is_empty());
+                assert_eq!(STANDARD.decode(http["nonce"].as_str().unwrap()).unwrap().len(), 16);
+                serde_json::json!({"kind": "pair_request", "signature": STANDARD.encode([1u8; 71]), "receipt": "{\"pending\":1}"})
+            }
+            _ => serde_json::json!({
+                "kind": "pair",
+                "signature": STANDARD.encode([2u8; 71]),
+                "receipt": "{\"final\":1}",
+                "device_key": STANDARD.encode(band_key.verifying_key().to_encoded_point(false).as_bytes()),
+            }),
+        };
+        let text = std::ffi::CString::new(reply.to_string()).unwrap();
+        let step = parse(unsafe { band_link_claim_reply(link, text.as_ptr(), 1.5 + round as f64) });
+        assert!(step["end"].is_null(), "claim ended: {step}");
+        events.extend(step["events"].as_array().unwrap().iter().cloned());
+        to_band = out(&step);
+    }
+    events
+}
+
+#[test]
+fn a_band_in_pairing_mode_is_claimed_and_goes_live_with_the_new_key() {
+    let band_key = SigningKey::random(&mut OsRng);
+    let mut band = Responder::new(SimMode::Ceremony, band_key.clone());
+    let link = band_link_new_claim(0.0);
+    let request = parse(unsafe { band_link_request(link) });
+    let events = pump_claim(link, &mut band, &band_key, out(&request));
+
+    let kinds: Vec<_> = events.iter().filter(|e| e["t"] == "claim-http").map(|e| e["kind"].clone()).collect();
+    assert_eq!(kinds, ["pair_request", "pair"], "{events:?}");
+    let pending = events.iter().find(|e| e["t"] == "claim-pending").expect("pending key");
+    let claimed = events.iter().find(|e| e["t"] == "claimed").expect("claimed");
+    assert_eq!(pending["key"], claimed["key"]);
+    let key = STANDARD.decode(claimed["key"].as_str().unwrap()).unwrap();
+    assert_eq!(key.len(), 97, "private key and the band's key");
+    assert!(events.iter().any(|e| e["t"] == "connected"), "{events:?}");
+    unsafe { band_link_free(link) };
+
+    // The stored key then connects as the owner.
+    let mut error = std::ptr::null_mut();
+    let owned = unsafe { band_link_new(key.as_ptr(), key.len(), 0, 0.0, &mut error) };
+    assert!(!owned.is_null());
+    let mut enrolled = Responder::new(SimMode::Enrolled, band_key);
+    let request = parse(unsafe { band_link_request(owned) });
+    assert!(pump(owned, &mut enrolled, out(&request), 0.1).iter().any(|e| e["t"] == "connected"));
+    unsafe { band_link_free(owned) };
+}

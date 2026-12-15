@@ -23,6 +23,8 @@ export async function fetchMapImage(options: {
   width: number;
   height: number;
   routePath?: Array<[number, number]>;
+  /** False: no street names (Google's picture; Mapbox's style keeps them). */
+  labels?: boolean;
 }): Promise<{ image: GrayImage; bearingDeg: number; worldPixels: number }> {
   const zoom = options.camera.kind === "center" ? options.camera.zoom : 0;
   if (isMapboxConfigured()) {

@@ -118,6 +118,14 @@ const FIX_MAX_AGE_MS = 60_000;
 const BEARING_MIN_SPEED_MPS = 2.5;
 /** The head-direction chevron only redraws once the wearer has turned this far. */
 const HEADING_STEP_DEG = 4;
+/**
+ * Moving, people face where they go (nobody rides sideways for long): the compass is pulled
+ * toward the direction of travel over this many seconds, which takes out a steady error (a
+ * bus's steel, a poor calibration) but not a glance out of the window.
+ */
+const TRAVEL_CALIBRATION_SECONDS = 15;
+/** Fix gaps longer than this (seconds) count as this long. */
+const TRAVEL_CALIBRATION_MAX_STEP_S = 5;
 /** Our claim on the shared glasses magnetometer (see setCompassEnabled). */
 const COMPASS_OWNER = "navigate";
 
@@ -305,6 +313,8 @@ let mapNextRetryAtMs = 0;
 let mapLastError = "";
 /** The map picture's scale (pixels round the world at its zoom) and centre, to draw the route and position on it. */
 let mapWorldPixels = 0;
+/** Picture pixels per guidance-zoom pixel: PERSPECTIVE_DETAIL for the 3D map's picture, else 1. */
+let mapDetail = 1;
 let mapFetchedCenter: [number, number] | null = null;
 /** While navigating, a tap swaps the see-through guidance for a full-window map, north up. */
 let fullMap = false;
@@ -316,6 +326,10 @@ let compassActive = false;
 let unsubscribeCompass: (() => void) | null = null;
 /** Wearer's true heading (degrees clockwise from north) as last drawn, or null before compass data arrives. */
 let headHeadingDeg: number | null = null;
+/** The compass's true heading before the travel correction, and that correction (degrees). */
+let compassHeadingDeg: number | null = null;
+let travelOffsetDeg = 0;
+let travelCalibratedAtMs = 0;
 
 let tickTimer: ReturnType<typeof setInterval> | null = null;
 let firstFixWaiters: Array<(fix: TrackedLocation) => void> = [];
@@ -668,6 +682,7 @@ function handleFix(fix: TrackedLocation): void {
   if (!isFreshFix(fix)) return;
   if (fix.bearingDeg !== null && (fix.speedMps ?? 0) >= BEARING_MIN_SPEED_MPS) {
     lastBearingDeg = fix.bearingDeg;
+    calibrateToTravel(fix.bearingDeg, fix.timestampMs);
   }
   for (const waiter of firstFixWaiters.splice(0)) waiter(fix);
 
@@ -760,6 +775,7 @@ function reconcileCompass(): void {
     unsubscribeCompass?.();
     unsubscribeCompass = null;
     headHeadingDeg = null;
+    compassHeadingDeg = null;
   }
 }
 
@@ -770,10 +786,33 @@ function handleCompassEvent(event: CompassEvent): void {
   const magnetic = calibrateHeading(event.headingDegrees);
   const correction = currentDeclination();
   if (correction === null) return; // Keep the travel-direction arrow until true north is known.
-  const heading = normalizeHeading(magnetic + correction);
+  compassHeadingDeg = normalizeHeading(magnetic + correction);
+  updateHeadHeading();
+}
+
+function updateHeadHeading(): void {
+  if (compassHeadingDeg === null) return;
+  const heading = normalizeHeading(compassHeadingDeg + travelOffsetDeg);
   if (headHeadingDeg !== null && angularDistance(heading, headHeadingDeg) < HEADING_STEP_DEG) return;
   headHeadingDeg = heading;
   render();
+}
+
+/** Pull the compass's correction toward the direction of travel (TRAVEL_CALIBRATION_SECONDS). */
+function calibrateToTravel(travelDeg: number, atMs: number): void {
+  if (compassHeadingDeg === null) return;
+  const seconds = travelCalibratedAtMs ? Math.min(TRAVEL_CALIBRATION_MAX_STEP_S, Math.max(0, (atMs - travelCalibratedAtMs) / 1000)) : 1;
+  travelCalibratedAtMs = atMs;
+  const wanted = signedAngle(travelDeg - compassHeadingDeg);
+  const share = 1 - Math.exp(-seconds / TRAVEL_CALIBRATION_SECONDS);
+  travelOffsetDeg = signedAngle(travelOffsetDeg + signedAngle(wanted - travelOffsetDeg) * share);
+  updateHeadHeading();
+}
+
+/** An angle as -180..180 degrees. */
+function signedAngle(degrees: number): number {
+  const turned = normalizeHeading(degrees);
+  return turned > 180 ? turned - 360 : turned;
 }
 
 /** Declination at the last fix; it only varies over tens of kilometres, so cache per coarse position. */
@@ -850,7 +889,11 @@ function metersPerPixel(zoom: number, latitude: number): number {
   return (156543.03392 * Math.cos((latitude * Math.PI) / 180)) / Math.pow(2, zoom);
 }
 
-function desiredMapView(): { camera: StaticMapCamera; key: string; path: Array<[number, number]> } | null {
+function isPerspectiveMini(): boolean {
+  return phase === "navigating" && !fullMap && navigateMiniMapStyleSetting.get() === "perspective";
+}
+
+function desiredMapView(): { camera: StaticMapCamera; key: string; path: Array<[number, number]>; perspective?: boolean } | null {
   if (mapMode === "overview" && follower) {
     return {
       camera: { kind: "auto" },
@@ -860,14 +903,17 @@ function desiredMapView(): { camera: StaticMapCamera; key: string; path: Array<[
   }
   const position = currentPosition();
   if (!position) return null;
-  const zoom = currentZoom();
+  // The 3D guidance map: a closer, label-free picture (see MINI_FETCH_3D).
+  const perspective = isPerspectiveMini();
+  const zoom = currentZoom() + (perspective ? PERSPECTIVE_ZOOM_STEP : 0);
   // North up: the guidance map turns with the wearer's head on the phone (paintMiniMap),
   // and the route is drawn over the picture here, bright over the dimmed roads.
   const bearing = 0;
   return {
     camera: { kind: "center", longitude: position[0], latitude: position[1], zoom, bearingDeg: bearing },
-    key: `c|${zoom.toFixed(2)}|${bearing}|${routeGeneration}|${fullMap ? "full" : "mini"}`,
+    key: `c|${zoom.toFixed(2)}|${bearing}|${routeGeneration}|${fullMap ? "full" : perspective ? "3d" : "mini"}`,
     path: [],
+    perspective,
   };
 }
 
@@ -900,6 +946,7 @@ function maybeRefreshMap(): void {
     camera: view.camera,
     ...mapDimensions(),
     routePath: view.path.length >= 2 ? view.path : undefined,
+    labels: !view.perspective,
   })
     .then(({ image, worldPixels }) => {
       if (generation !== routeGeneration) return; // Route/mode changed mid-fetch.
@@ -907,6 +954,7 @@ function maybeRefreshMap(): void {
       levelMap(image);
       if (phase === "navigating") dimMap(image);
       mapWorldPixels = worldPixels;
+      mapDetail = view.perspective ? PERSPECTIVE_DETAIL : 1;
       mapFetchedCenter = view.camera.kind === "center" ? [view.camera.longitude, view.camera.latitude] : null;
       mapImage = image;
       mapFetchedKey = view.key;
@@ -931,7 +979,8 @@ function maybeRefreshMap(): void {
 function mapDimensions(): { width: number; height: number } {
   if (phase === "map" && window) return { width: window.viewportWidth, height: Math.max(1, footerY(window.viewport) - FOOTER_GAP) };
   if (fullMap && window) return { width: window.viewportWidth, height: Math.max(1, window.viewportHeight - topRowHeight(window.viewport)) };
-  return { width: MINI_FETCH, height: MINI_FETCH };
+  const side = isPerspectiveMini() ? MINI_FETCH_3D * PERSPECTIVE_DETAIL : MINI_FETCH;
+  return { width: side, height: side };
 }
 
 /** Dim the roads so the route, drawn at full brightness over them, stands out. */
@@ -1698,9 +1747,21 @@ function drawIdleRow({ image, item: entry, x, y, width, selected }: MenuDrawArgs
 const EXIT_NUMBER_X = 22;
 const EXIT_NUMBER_Y = 32;
 
-/** The guidance map: its size, the picture fetched for it (enough to turn it any way), and where the wearer sits in it. */
-const MINI_SIZE = 150;
-const MINI_FETCH = 216;
+/**
+ * The guidance map: its largest size (smaller when the window is short, so it stays under the
+ * top row), the picture fetched for it (enough to turn it any way), and where the wearer sits.
+ */
+const MINI_SIZE_MAX = 180;
+/** The guidance map's size this frame (paintNavigating). */
+let miniSize = MINI_SIZE_MAX;
+const MINI_FETCH = 260;
+/**
+ * The 3D guidance map's picture: this many map pixels a side at the guidance zoom, fetched one
+ * zoom closer (twice the pixels, `PERSPECTIVE_DETAIL`), so the near ground isn't blocky.
+ */
+const MINI_FETCH_3D = 312;
+const PERSPECTIVE_ZOOM_STEP = 1;
+const PERSPECTIVE_DETAIL = 2 ** PERSPECTIVE_ZOOM_STEP;
 const MINI_POSITION_Y = 0.68;
 /** Roads drawn at this share of their brightness; the route at full. */
 const ROAD_DIM = 0.5;
@@ -1866,12 +1927,12 @@ function paintMiniMap(image: GrayImage, x: number, y: number): void {
   }
   const position = currentPosition();
   if (!position) return;
-  const mini = new GrayImage(MINI_SIZE, MINI_SIZE, 0);
+  const mini = new GrayImage(miniSize, miniSize, 0);
   const facing = (facingDeg() * Math.PI) / 180;
   const cos = Math.cos(facing);
   const sin = Math.sin(facing);
-  const cx = MINI_SIZE / 2;
-  const cy = MINI_SIZE * MINI_POSITION_Y;
+  const cx = miniSize / 2;
+  const cy = miniSize * MINI_POSITION_Y;
   const world = mapImage && mapFetchedCenter ? mapWorldPixels : WORLD_TILE * Math.pow(2, currentZoom());
   const [px, py] = worldXY(position, world);
   if (mapImage && mapFetchedCenter) {
@@ -1879,14 +1940,14 @@ function paintMiniMap(image: GrayImage, x: number, y: number): void {
     const [fx, fy] = worldXY(mapFetchedCenter, world);
     const sourceX = mapImage.width / 2 + px - fx;
     const sourceY = mapImage.height / 2 + py - fy;
-    for (let v = 0; v < MINI_SIZE; v++) {
-      for (let u = 0; u < MINI_SIZE; u++) {
+    for (let v = 0; v < miniSize; v++) {
+      for (let u = 0; u < miniSize; u++) {
         const dx = u - cx;
         const dy = v - cy;
         const sx = Math.round(sourceX + dx * cos - dy * sin);
         const sy = Math.round(sourceY + dx * sin + dy * cos);
         if (sx >= 0 && sy >= 0 && sx < mapImage.width && sy < mapImage.height) {
-          mini.pixels[v * MINI_SIZE + u] = mapImage.pixels[sy * mapImage.width + sx]!;
+          mini.pixels[v * miniSize + u] = mapImage.pixels[sy * mapImage.width + sx]!;
         }
       }
     }
@@ -1914,13 +1975,16 @@ function paintMiniMap(image: GrayImage, x: number, y: number): void {
  */
 const PERSPECTIVE = {
   /** Rows above this are sky (left clear). */
-  horizon: 14,
+  horizon: 16,
   /** Where the wearer stands, as a share of the height. */
   wearerY: 0.84,
-  /** Map pixels from the eye to the wearer along the ground. */
-  eyeBehind: 30,
-  /** How far ahead (map pixels from the eye) the ground is drawn; it fades over the last `fade`. */
-  far: 150,
+  /** Map pixels (at the guidance zoom) from the eye to the wearer along the ground: further back shows more. */
+  eyeBehind: 45,
+  /**
+   * How far ahead (map pixels from the eye) the ground is drawn; it fades over the last `fade`.
+   * Inside MINI_FETCH_3D / 2 of the wearer every way, so the picture covers it at any turn.
+   */
+  far: 160,
   fade: 60,
   /** Nearest ground distance drawn: a route point closer than this to the eye is clipped. */
   near: 6,
@@ -1935,16 +1999,19 @@ type Ground = { lateral: number; depth: number };
 function paintMiniMapPerspective(image: GrayImage, x: number, y: number): void {
   const position = currentPosition();
   if (!position) return;
-  const view = new GrayImage(MINI_SIZE, MINI_SIZE, 0);
+  const view = new GrayImage(miniSize, miniSize, 0);
   const facing = (facingDeg() * Math.PI) / 180;
   const cos = Math.cos(facing);
   const sin = Math.sin(facing);
-  const cx = MINI_SIZE / 2;
-  const wearerRow = MINI_SIZE * PERSPECTIVE.wearerY;
+  const cx = miniSize / 2;
+  const wearerRow = miniSize * PERSPECTIVE.wearerY;
   // The ground at depth d (from the eye) shows at row horizon + k/d; k puts the wearer on wearerRow.
   const k = PERSPECTIVE.eyeBehind * (wearerRow - PERSPECTIVE.horizon);
   const focal = k / PERSPECTIVE.eyeBehind;
-  const world = mapImage && mapFetchedCenter ? mapWorldPixels : WORLD_TILE * Math.pow(2, currentZoom());
+  const picture = mapImage && mapFetchedCenter;
+  const world = picture ? mapWorldPixels : WORLD_TILE * Math.pow(2, currentZoom());
+  // Geometry is in guidance-zoom pixels; the picture may have more (mapDetail).
+  const detail = picture ? mapDetail : 1;
   const [px, py] = worldXY(position, world);
   // Map pixels from the wearer → (sideways, ahead of the eye).
   const toGround = (ox: number, oy: number): Ground => ({
@@ -1958,25 +2025,25 @@ function paintMiniMapPerspective(image: GrayImage, x: number, y: number): void {
     const [fx, fy] = worldXY(mapFetchedCenter, world);
     const centerX = mapImage.width / 2 + px - fx;
     const centerY = mapImage.height / 2 + py - fy;
-    for (let v = PERSPECTIVE.horizon + 1; v < MINI_SIZE; v++) {
+    for (let v = PERSPECTIVE.horizon + 1; v < miniSize; v++) {
       const depth = k / (v - PERSPECTIVE.horizon);
       if (depth > PERSPECTIVE.far) continue;
       const shade = depth <= fadeFrom ? 1 : 1 - (depth - fadeFrom) / PERSPECTIVE.fade;
       const ahead = depth - PERSPECTIVE.eyeBehind;
-      for (let u = 0; u < MINI_SIZE; u++) {
+      for (let u = 0; u < miniSize; u++) {
         const lateral = ((u - cx) * depth) / focal;
         // Back from (sideways, ahead) to map pixels: sideways = (cos, sin), ahead = (sin, -cos).
-        const sx = Math.round(centerX + lateral * cos + ahead * sin);
-        const sy = Math.round(centerY + lateral * sin - ahead * cos);
+        const sx = Math.round(centerX + (lateral * cos + ahead * sin) * detail);
+        const sy = Math.round(centerY + (lateral * sin - ahead * cos) * detail);
         if (sx >= 0 && sy >= 0 && sx < mapImage.width && sy < mapImage.height) {
-          view.pixels[v * MINI_SIZE + u] = Math.round(mapImage.pixels[sy * mapImage.width + sx]! * shade);
+          view.pixels[v * miniSize + u] = Math.round(mapImage.pixels[sy * mapImage.width + sx]! * shade);
         }
       }
     }
   }
   const groundOf = (point: [number, number]): Ground => {
     const [wx, wy] = worldXY(point, world);
-    return toGround(wx - px, wy - py);
+    return toGround((wx - px) / detail, (wy - py) / detail);
   };
   paintRoutePerspective(view, groundOf, toScreen);
   drawChevron(view, cx, wearerRow, 0);
@@ -2092,7 +2159,9 @@ function paintNavigating(image: GrayImage, win: NavWindow): void {
   if (statusMessage) image.drawText(smallFont, padding.left, below, truncateText(smallFont, statusMessage, win.viewportWidth - padding.left - padding.right), 200);
 
   const bottom = win.viewportHeight - padding.bottom;
-  paintMiniMap(image, win.viewportWidth - padding.right - MINI_SIZE, bottom - MINI_SIZE);
+  // Bottom right, its bottom and right edges where they were; never up into the top row.
+  miniSize = Math.max(0, Math.min(MINI_SIZE_MAX, bottom - below));
+  paintMiniMap(image, win.viewportWidth - padding.right - miniSize, bottom - miniSize);
 
   const step = follower && progress ? follower.route.steps[progress.nextStepIndex] : null;
   const glyphY = bottom - TURN_GLYPH;
@@ -2106,7 +2175,7 @@ function paintNavigating(image: GrayImage, win: NavWindow): void {
     image.drawText(medium, textX, glyphY + medium.lineHeight, formatSeconds(secondsToManeuver()), 220);
     // Public transport: which line to take, from which stop, and where to get off.
     if (profile === "transit" && step.instruction) {
-      const width = win.viewportWidth - padding.right - MINI_SIZE - INSTRUCTION_GAP - padding.left;
+      const width = win.viewportWidth - padding.right - miniSize - INSTRUCTION_GAP - padding.left;
       const lines = wrapText(smallFont, step.instruction, width).slice(0, TRANSIT_INSTRUCTION_LINES);
       const pitch = lineStep(smallFont);
       lines.forEach((line, i) => image.drawText(smallFont, padding.left, glyphY - INSTRUCTION_GAP - (lines.length - i) * pitch, line, 230));

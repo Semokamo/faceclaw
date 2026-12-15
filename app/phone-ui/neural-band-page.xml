@@ -18,14 +18,6 @@
             </StackLayout>
 
             <StackLayout visibility="{{ supportedVisibility }}">
-                <!-- iPhone: no claiming in the app yet; the owner key comes from a computer. -->
-                <StackLayout visibility="{{ importVisibility }}">
-                    <Label text="Band key" class="h2 pairing-section m-t-16" />
-                    <Label class="pairing-arms" textWrap="true"
-                        text="On iPhone, Faceclaw can't claim a band yet. Claim it with air-gestures on a computer, then:&#10;1. On the computer: air-gestures export, then air-gestures disconnect.&#10;2. Open air-gestures-band.json, copy all of its text and get it onto this iPhone's clipboard.&#10;3. Tap Import. The clipboard is cleared afterwards; delete the file too, since it controls the band.&#10;4. If iOS doesn't ask to pair, hold the band's button for 3 seconds and tap Reconnect." />
-                    <Button text="{{ importLabel }}" tap="{{ onImportTap }}" class="-primary m-t-8" />
-                </StackLayout>
-
                 <StackLayout visibility="{{ claimVisibility }}">
                 <!-- Meta account: needed once, to claim a band. -->
                 <Label text="Meta account" class="h2 pairing-section m-t-16" />
@@ -52,6 +44,13 @@
                         </StackLayout>
                     </Repeater.itemTemplate>
                 </Repeater>
+                </StackLayout>
+                <!-- iPhone: a key from air-gestures on a computer works too. -->
+                <StackLayout visibility="{{ importVisibility }}">
+                    <Label text="Or import a band key" class="h2 pairing-section m-t-16" />
+                    <Label class="pairing-arms" textWrap="true"
+                        text="If a computer claimed the band with air-gestures: run air-gestures export there, copy all of air-gestures-band.json's text onto this iPhone's clipboard and tap Import. The clipboard is cleared afterwards; delete the file too, since it controls the band." />
+                    <Button text="{{ importLabel }}" tap="{{ onImportTap }}" class="m-t-8" />
                 </StackLayout>
 
                 <!-- Settings (also in the glasses' Settings > Neural Band). -->

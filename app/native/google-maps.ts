@@ -42,6 +42,7 @@ const STATIC_MAP_STYLES = [
   "feature:water|element:geometry|color:0x1c1c1c",
   "feature:administrative|element:geometry|visibility:off",
 ];
+const NO_LABELS_STYLE = "element:labels|visibility:off";
 /** The route over the map: wide and light, as on the Mapbox map. */
 const ROUTE_PATH_STYLE = "weight:6|color:0xffffffd9";
 
@@ -117,6 +118,8 @@ export async function googleStaticMapGray(options: {
   width: number;
   height: number;
   routePath?: Array<[number, number]>;
+  /** False: no street names or other text (the 3D guidance map, where they'd smear). */
+  labels?: boolean;
 }): Promise<GrayImage> {
   const width = Math.max(1, Math.min(STATIC_MAP_MAX_SIDE, Math.round(options.width)));
   const height = Math.max(1, Math.min(STATIC_MAP_MAX_SIDE, Math.round(options.height)));
@@ -128,7 +131,8 @@ export async function googleStaticMapGray(options: {
   if (options.routePath && options.routePath.length >= 2) {
     params.push(`path=${encodeURIComponent(`${ROUTE_PATH_STYLE}|enc:${encodePolyline(options.routePath)}`)}`);
   }
-  for (const style of STATIC_MAP_STYLES) params.push(`style=${encodeURIComponent(style)}`);
+  const styles = options.labels === false ? [...STATIC_MAP_STYLES, NO_LABELS_STYLE] : STATIC_MAP_STYLES;
+  for (const style of styles) params.push(`style=${encodeURIComponent(style)}`);
   params.push(`key=${encodeURIComponent(getGoogleMapsKey())}`);
   const response = await withTimeout(fetchWithUserAgent(`${STATIC_MAP_URL}?${params.join("&")}`, {}), "Google map");
   if (!response.ok) {
