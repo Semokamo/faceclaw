@@ -114,6 +114,35 @@ test('Venice web search is opt-in and never leaks to other compatible providers'
   openWebUi.session.cancel();
 });
 
+test('Open WebUI memory and thinking off reach the request; Venice gets no features', () => {
+  const llm = (baseUrl, extra) => ({ kind: 'direct', llm: {
+    selection: 'openai-compatible', provider: 'openai-compatible', model: 'fixture-model',
+    apiKey: 'fixture-key', baseUrl, ...extra,
+  } });
+  const openWebUi = assistant({ baseUrl: 'https://openwebui.example/api' });
+  openWebUi.session.configure(llm('https://openwebui.example/api', { memory: true, thinkingOff: true }));
+  openWebUi.send('What do you remember?');
+  const body = JSON.parse(JSON.stringify(openWebUi.requests[0].body));
+  assert.deepEqual(body.features, { memory: true });
+  assert.equal(body.reasoning_effort, 'none');
+  assert.equal(body.think, false);
+  openWebUi.session.cancel();
+
+  const level = assistant({ baseUrl: 'https://openwebui.example/api' });
+  level.session.configure(llm('https://openwebui.example/api', { effort: 'medium' }));
+  level.send('Hi');
+  assert.equal(level.requests[0].body.reasoning_effort, 'medium');
+  assert.equal('think' in level.requests[0].body, false);
+  assert.equal('features' in level.requests[0].body, false);
+  level.session.cancel();
+
+  const venice = assistant({ baseUrl: 'https://api.venice.ai/api/v1' });
+  venice.session.configure(llm('https://api.venice.ai/api/v1', { memory: true }));
+  venice.send('Hi');
+  assert.equal('features' in venice.requests[0].body, false);
+  venice.session.cancel();
+});
+
 test('Venice and Open WebUI roots are preserved; only a complete endpoint suffix is removed', () => {
   const { normalizeOpenAiCompatibleUrl } = assistant().load('app/native/openai-chat.ts');
   assert.equal(normalizeOpenAiCompatibleUrl(' https://api.venice.ai/api/v1/ '), 'https://api.venice.ai/api/v1');

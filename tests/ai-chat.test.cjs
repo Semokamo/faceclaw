@@ -406,7 +406,7 @@ function chatLayerEnv() {
   const { createAiChatWindow } = load('app/apps/ai-chat/ai-chat-app.ts', {
     '../../graphics/image': graphics, '../../graphics/ui-fonts': { getDefaultSmallFont: () => font, getDefaultMediumFont: () => font },
     '../../graphics/textwrap': textwrap, '../../assistant/models': { assistantModelLabel: (s) => s },
-    '../../ui/dashboard-settings': { assistantBackendSetting: { get: () => 'direct' }, assistantThinkingSetting: { get: () => 'default', displayValue: () => 'Model default' } },
+    '../../ui/dashboard-settings': { assistantBackendSetting: { get: () => 'direct' }, assistantThinkingSetting: { get: () => 'default', displayValue: () => 'Model default' }, assistantThinkingOnSetting: { get: () => true } },
     '../../ui/gestures': load('app/ui/gestures.ts', {}), '../../ui/window-menu': {},
     '../../ui/shell/in-process-window': { createInProcessWindow(options) {
       windowOptions = options; return { requestRender() {} };

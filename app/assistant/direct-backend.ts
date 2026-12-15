@@ -39,6 +39,10 @@ export type DirectTurnOptions = {
   apiKey: string;
   model: string;
   effort?: "low" | "medium" | "high";
+  /** No thinking at all, where the provider allows it. */
+  thinkingOff?: boolean;
+  /** Open WebUI's long-term memory (OpenAI-compatible only). */
+  memory?: boolean;
   /** Hermes: the API root, and the server-side session this conversation maps to. */
   baseUrl?: string;
   /** Venice-only web search for this interactive turn. */
@@ -91,12 +95,14 @@ export class DirectAssistantBackend {
         return;
       }
 
-      const streamOptions: LlmStreamOptions & { webSearch?: boolean } = {
+      const streamOptions: LlmStreamOptions & { webSearch?: boolean; memory?: boolean } = {
         apiKey: options.apiKey,
         model: options.model,
         system: options.system,
         effort: options.effort,
+        thinkingOff: options.thinkingOff,
         webSearch: options.webSearch,
+        memory: options.memory,
         messages: options.messages,
         // Hermes runs its own tools; Faceclaw's are not offered to it.
         tools: options.provider === "hermes" ? [] : options.buildTools(),

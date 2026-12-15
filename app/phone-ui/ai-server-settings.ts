@@ -7,6 +7,7 @@ import {
   assistantOpenAiCompatibleModelSetting,
   assistantOpenAiCompatibleUrlSetting,
   veniceWebSearchSetting,
+  openWebUiMemorySetting,
   voiceProviderSetting,
   whisperServerApiKeySetting,
   whisperServerLanguageSetting,
@@ -192,6 +193,7 @@ export function openAiServerPage(): void {
             }),
           },
           { kind: "switch", label: "Server web search", on: veniceWebSearchSetting.get(), set: (on) => veniceWebSearchSetting.set(on) },
+          { kind: "switch", label: "Open WebUI memory", on: openWebUiMemorySetting.get(), set: (on) => openWebUiMemorySetting.set(on) },
         ],
       }, {
         header: "Transcription",

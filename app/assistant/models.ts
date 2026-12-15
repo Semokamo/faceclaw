@@ -49,6 +49,10 @@ export type ResolvedAssistantModel = {
   model: string;
   apiKey: string;
   effort?: "low" | "medium" | "high";
+  /** No thinking at all (Settings > Thinking off, or the chat's own Off). */
+  thinkingOff?: boolean;
+  /** Open WebUI's long-term memory (OpenAI-compatible). */
+  memory?: boolean;
   /** API root for Hermes or an OpenAI-compatible provider. */
   baseUrl?: string;
   /** Whether Venice web search is enabled for this interactive assistant turn. */

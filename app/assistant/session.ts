@@ -205,6 +205,8 @@ export class AssistantSession {
       apiKey: llm.apiKey,
       model: llm.model,
       effort: llm.effort,
+      thinkingOff: llm.thinkingOff,
+      memory: llm.memory,
       baseUrl: llm.baseUrl,
       webSearch: llm.webSearch,
       sessionId: this.hermesSessionId,

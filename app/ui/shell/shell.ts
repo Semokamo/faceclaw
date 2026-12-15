@@ -44,6 +44,8 @@ import {
   assistantBridgeTokenSetting,
   assistantModelSetting,
   assistantThinkingSetting,
+  assistantThinkingOnSetting,
+  openWebUiMemorySetting,
   assistantOpenAiCompatibleKeySetting,
   assistantOpenAiCompatibleModelSetting,
   assistantOpenAiCompatibleUrlSetting,
@@ -2099,10 +2101,19 @@ class Shell {
       openAiCompatibleModel: assistantOpenAiCompatibleModelSetting.get(),
       veniceWebSearch: veniceWebSearchSetting.get(),
     });
-    // The chat's own level, else the universal one (Settings > AI thinking).
-    const level = reasoning !== "default" ? reasoning : assistantThinkingSetting.get();
-    if (llm && level !== "default" && llm.effort) llm.effort = level;
-    return llm ? { kind: "direct", llm } : null;
+    if (!llm) return null;
+    // The chat's own level, else the universal one (Settings > Thinking, AI thinking).
+    const level = reasoning !== "default" ? reasoning : !assistantThinkingOnSetting.get() ? "off" : assistantThinkingSetting.get();
+    // Your own server takes the level too (reasoning_effort, Ollama's think; openai-chat.ts).
+    const takesLevel = llm.effort !== undefined || llm.provider === "openai-compatible";
+    if (level === "off") {
+      llm.thinkingOff = true;
+      if (llm.effort) llm.effort = "low";
+    } else if (level !== "default" && takesLevel) {
+      llm.effort = level;
+    }
+    if (llm.provider === "openai-compatible") llm.memory = openWebUiMemorySetting.get();
+    return { kind: "direct", llm };
   }
 
   private buildAssistantContext(): AssistantContext {

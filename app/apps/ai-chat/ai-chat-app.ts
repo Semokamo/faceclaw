@@ -4,7 +4,7 @@ import { truncateText, wrapText } from "../../graphics/textwrap";
 import { ASSISTANT_MODEL_CHOICES, assistantModelLabel, resolveAssistantModel } from "../../assistant/models";
 import type { AssistantTranscriptEntry } from "../../assistant/session";
 import type { AssistantConversations, ReasoningLevel } from "../../assistant/conversations";
-import { anthropicApiKeySetting, assistantBackendSetting, assistantThinkingSetting, assistantOpenAiCompatibleKeySetting, assistantOpenAiCompatibleModelSetting, assistantOpenAiCompatibleUrlSetting, openAiApiKeySetting } from "../../ui/dashboard-settings";
+import { anthropicApiKeySetting, assistantBackendSetting, assistantThinkingOnSetting, assistantThinkingSetting, assistantOpenAiCompatibleKeySetting, assistantOpenAiCompatibleModelSetting, assistantOpenAiCompatibleUrlSetting, openAiApiKeySetting } from "../../ui/dashboard-settings";
 import { type InputEvent } from "../../ui/gestures";
 import type { Layer, LayerContext } from "../../ui/layers";
 import type { MenuItem } from "../../ui/menu";
@@ -328,15 +328,15 @@ class AiChatLayer implements Layer {
           onSelect: (pickCtx) => { if (this.conversations.configure(model, record.reasoning)) pickCtx.stack.clearToBase(); },
         }))) },
       // This chat's thinking; "default" follows Settings > AI thinking.
-      { label: `Thinking: ${record.reasoning === "default" ? `Universal (${assistantThinkingSetting.displayValue()})` : record.reasoning}`, disabled: () => {
+      { label: `Thinking: ${record.reasoning === "default" ? `Universal (${assistantThinkingOnSetting.get() ? assistantThinkingSetting.displayValue() : "Off"})` : record.reasoning}`, disabled: () => {
         const llm = resolveAssistantModel(record.model, {
           anthropic: anthropicApiKeySetting.get(), openai: openAiApiKeySetting.get(),
           openAiCompatibleUrl: assistantOpenAiCompatibleUrlSetting.get(),
           openAiCompatibleKey: assistantOpenAiCompatibleKeySetting.get(),
           openAiCompatibleModel: assistantOpenAiCompatibleModelSetting.get(),
         });
-        return external || busy() || !llm?.effort;
-      }, onSelect: (ctx) => submenu(ctx, "Thinking", (["default", "low", "medium", "high"] as ReasoningLevel[]).map((reasoning) => ({
+        return external || busy() || !llm || (!llm.effort && llm.provider !== "openai-compatible");
+      }, onSelect: (ctx) => submenu(ctx, "Thinking", (["default", "off", "low", "medium", "high"] as ReasoningLevel[]).map((reasoning) => ({
         label: `${reasoning === record.reasoning ? "✓ " : ""}${reasoning === "default" ? "Universal setting" : reasoning}`,
         onSelect: (pickCtx) => { if (this.conversations.configure(record.model, reasoning)) pickCtx.stack.clearToBase(); },
       }))) },

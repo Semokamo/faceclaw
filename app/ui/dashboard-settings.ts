@@ -1492,6 +1492,24 @@ export const assistantThinkingSetting = new ConfigSettingEnum<AssistantThinking>
   description: "How much the assistant thinks before answering, for \"Hey Even\" and new AI chats: less is faster and cheaper, more is better at hard questions. A chat can set its own (AI Chat > Reasoning). Models without the choice ignore it.",
 });
 
+/** Thinking on or off for "Hey Even" and new chats; off asks the model not to think at all. */
+export const assistantThinkingOnSetting = new ConfigSettingBoolean({
+  id: "assistant-thinking-on",
+  label: "Thinking",
+  storageKey: "assistant.thinkingOn",
+  defaultValue: true,
+  description: "Off: the assistant answers without thinking first (faster), where the model allows it. A chat can set its own (AI Chat > Thinking).",
+});
+
+/** Open WebUI's long-term memory for the assistant, sent with each request (openai-chat.ts). */
+export const openWebUiMemorySetting = new ConfigSettingBoolean({
+  id: "open-webui-memory",
+  label: "Open WebUI memory",
+  storageKey: "assistant.openWebUiMemory",
+  defaultValue: true,
+  description: "With an Open WebUI server, the assistant uses the memories saved there (Open WebUI > Settings > Personalization > Memory). Other servers ignore it.",
+});
+
 export const mapboxApiKeySetting = new ConfigSettingString({
   id: "mapbox-api-key",
   label: "Mapbox token",

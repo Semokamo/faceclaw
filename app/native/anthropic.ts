@@ -80,6 +80,7 @@ export function streamAnthropicMessage(options: AnthropicStreamOptions): Anthrop
   if (options.system) body.system = options.system;
   if (options.tools?.length) body.tools = options.tools;
   if (options.effort) body.output_config = { effort: options.effort };
+  if (options.thinkingOff) body.thinking = { type: "disabled" };
 
   const listener: SseListener = {
     onLine: (line: string) => {

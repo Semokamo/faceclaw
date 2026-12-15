@@ -16,6 +16,8 @@ export type OpenAiCompatibleStreamOptions = LlmStreamOptions & {
   baseUrl: string;
   /** The server's web search: Venice's parameter on Venice, Open WebUI's `features` elsewhere. */
   webSearch?: boolean;
+  /** Open WebUI's long-term memory for this request (its `features`); other servers ignore it. */
+  memory?: boolean;
 };
 
 type PendingToolCall = {
@@ -130,14 +132,21 @@ export function streamOpenAiCompatibleChat(options: OpenAiCompatibleStreamOption
   }
   // Provider-specific parameters must never leak to another endpoint, even
   // when a saved Venice preference is still enabled.
-  if (options.webSearch === true && isVeniceApiBaseUrl(baseUrl)) {
+  const venice = isVeniceApiBaseUrl(baseUrl);
+  if (options.webSearch === true && venice) {
     body.venice_parameters = { enable_web_search: "on" };
-  } else if (options.webSearch === true) {
-    // Open WebUI's switch for its own web search; other servers ignore the field.
-    body.features = { web_search: true };
+  } else if (!venice && (options.webSearch === true || options.memory === true)) {
+    // Open WebUI's switches for its own web search and memory; other servers ignore the field.
+    body.features = { ...(options.webSearch === true ? { web_search: true } : {}), ...(options.memory === true ? { memory: true } : {}) };
   }
-  // Do not send provider-specific reasoning fields by default. Compatible
-  // servers vary widely; advanced reasoning controls can be added separately.
+  // Thinking, only when asked (Settings > AI thinking / Thinking): reasoning_effort for
+  // OpenAI-style servers, and Ollama's own `think` switch, which Open WebUI passes on.
+  if (options.thinkingOff) {
+    body.reasoning_effort = "none";
+    body.think = false;
+  } else if (options.effort) {
+    body.reasoning_effort = options.effort;
+  }
 
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
