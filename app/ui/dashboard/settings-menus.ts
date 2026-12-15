@@ -42,6 +42,7 @@ import {
   assistantBridgePortSetting,
   assistantBridgeTokenSetting,
   assistantModelSetting,
+  assistantThinkingSetting,
   assistantOpenAiCompatibleKeySetting,
   assistantOpenAiCompatibleModelSetting,
   assistantOpenAiCompatibleUrlSetting,
@@ -198,6 +199,7 @@ function settingsSections(): SettingsSection[] {
             textSettingMenuItem(assistantOpenAiCompatibleModelSetting),
             toggleSettingMenuItem(veniceWebSearchSetting),
           ] : []),
+          enumSettingMenuItem(assistantThinkingSetting),
           // iOS's on-phone model is Apple Intelligence; Android downloads one.
           global.isIOS ? systemModelMenuItem() : localModelMenuItem(),
           toggleSettingMenuItem(assistantSkipConfirmationSetting),

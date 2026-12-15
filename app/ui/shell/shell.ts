@@ -43,6 +43,7 @@ import {
   assistantBridgePortSetting,
   assistantBridgeTokenSetting,
   assistantModelSetting,
+  assistantThinkingSetting,
   assistantOpenAiCompatibleKeySetting,
   assistantOpenAiCompatibleModelSetting,
   assistantOpenAiCompatibleUrlSetting,
@@ -2098,7 +2099,9 @@ class Shell {
       openAiCompatibleModel: assistantOpenAiCompatibleModelSetting.get(),
       veniceWebSearch: veniceWebSearchSetting.get(),
     });
-    if (llm && reasoning !== "default" && llm.effort) llm.effort = reasoning;
+    // The chat's own level, else the universal one (Settings > AI thinking).
+    const level = reasoning !== "default" ? reasoning : assistantThinkingSetting.get();
+    if (llm && level !== "default" && llm.effort) llm.effort = level;
     return llm ? { kind: "direct", llm } : null;
   }
 

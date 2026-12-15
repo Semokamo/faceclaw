@@ -12,7 +12,7 @@ import { openGestureTimingPage } from "./gesture-timing-page";
 import { telegramAnonymousSetting } from "../apps/telegram/telegram-settings";
 import { favoriteChatIds, MAX_FAVORITES, onFavoritesChanged, toggleFavoriteChat } from "../apps/telegram/telegram-favorites";
 import { appleHealthProblem, appleHealthSyncAvailable, connectAppleHealth } from "../health/apple-health-sync";
-import { bandHeightSetting, bandWidthSetting, farsiFontSetting, keepAwakeSetting, displayLayoutSetting, googleCloudApiKeySetting, googleCloudKey, googleMapsApiKeySetting, googleSpeechModelSetting, googleTranslateSetting, useGoogleTranslate, voiceProviderSetting, newNotificationDisplaySetting, screenTimeoutSetting, onAnySettingChanged, phoneInputStyleSetting, type PhoneInputStyle } from "../ui/dashboard-settings";
+import { assistantThinkingSetting, bandHeightSetting, bandWidthSetting, farsiFontSetting, keepAwakeSetting, displayLayoutSetting, googleCloudApiKeySetting, googleCloudKey, googleMapsApiKeySetting, googleSpeechModelSetting, googleTranslateSetting, useGoogleTranslate, voiceProviderSetting, newNotificationDisplaySetting, screenTimeoutSetting, onAnySettingChanged, phoneInputStyleSetting, type PhoneInputStyle } from "../ui/dashboard-settings";
 import { aiServerLine, openAiServerPage } from "./ai-server-settings";
 import { healthShortcutSection } from "./health-shortcut";
 import { openChoicePage, openSettingsPage, openTextPage, type SettingsPageSpec, type SettingsRow, type SettingsSection } from "./settings-list";
@@ -78,6 +78,7 @@ export function settingsRootSpec(model: SettingsViewModel): SettingsPageSpec {
           header: "Services",
           rows: [
             { kind: "nav", label: "AI server", value: aiServerLine() === "Not set" ? "Not set" : "Set", open: openAiServerPage },
+            { kind: "nav", label: "AI thinking", value: assistantThinkingSetting.displayValue(), open: () => openEnumPage(assistantThinkingSetting) },
             { kind: "nav", label: "Destinations", open: openDestinationsPage },
             { kind: "nav", label: "Google Maps key", value: googleMapsApiKeySetting.get().trim() ? "Set" : "Not set", open: openGoogleMapsKeyPage },
             { kind: "nav", label: "Google speech & translation", value: voiceProviderSetting.get() === "google" || useGoogleTranslate() ? "On" : "Off", open: openGoogleSpeechPage },

@@ -4,7 +4,7 @@ import { truncateText, wrapText } from "../../graphics/textwrap";
 import { ASSISTANT_MODEL_CHOICES, assistantModelLabel, resolveAssistantModel } from "../../assistant/models";
 import type { AssistantTranscriptEntry } from "../../assistant/session";
 import type { AssistantConversations, ReasoningLevel } from "../../assistant/conversations";
-import { anthropicApiKeySetting, assistantBackendSetting, assistantOpenAiCompatibleKeySetting, assistantOpenAiCompatibleModelSetting, assistantOpenAiCompatibleUrlSetting, openAiApiKeySetting } from "../../ui/dashboard-settings";
+import { anthropicApiKeySetting, assistantBackendSetting, assistantThinkingSetting, assistantOpenAiCompatibleKeySetting, assistantOpenAiCompatibleModelSetting, assistantOpenAiCompatibleUrlSetting, openAiApiKeySetting } from "../../ui/dashboard-settings";
 import { type InputEvent } from "../../ui/gestures";
 import type { Layer, LayerContext } from "../../ui/layers";
 import type { MenuItem } from "../../ui/menu";
@@ -327,7 +327,8 @@ class AiChatLayer implements Layer {
           disabled: () => !this.conversations.available(model, record.reasoning),
           onSelect: (pickCtx) => { if (this.conversations.configure(model, record.reasoning)) pickCtx.stack.clearToBase(); },
         }))) },
-      { label: `Reasoning: ${record.reasoning}`, disabled: () => {
+      // This chat's thinking; "default" follows Settings > AI thinking.
+      { label: `Thinking: ${record.reasoning === "default" ? `Universal (${assistantThinkingSetting.displayValue()})` : record.reasoning}`, disabled: () => {
         const llm = resolveAssistantModel(record.model, {
           anthropic: anthropicApiKeySetting.get(), openai: openAiApiKeySetting.get(),
           openAiCompatibleUrl: assistantOpenAiCompatibleUrlSetting.get(),
@@ -335,8 +336,8 @@ class AiChatLayer implements Layer {
           openAiCompatibleModel: assistantOpenAiCompatibleModelSetting.get(),
         });
         return external || busy() || !llm?.effort;
-      }, onSelect: (ctx) => submenu(ctx, "Reasoning", (["default", "low", "medium", "high"] as ReasoningLevel[]).map((reasoning) => ({
-        label: `${reasoning === record.reasoning ? "✓ " : ""}${reasoning === "default" ? "Model default" : reasoning}`,
+      }, onSelect: (ctx) => submenu(ctx, "Thinking", (["default", "low", "medium", "high"] as ReasoningLevel[]).map((reasoning) => ({
+        label: `${reasoning === record.reasoning ? "✓ " : ""}${reasoning === "default" ? "Universal setting" : reasoning}`,
         onSelect: (pickCtx) => { if (this.conversations.configure(record.model, reasoning)) pickCtx.stack.clearToBase(); },
       }))) },
       ...(record.session?.isTurnActive() ? [{ label: "Cancel response", onSelect: (ctx: LayerContext) => {

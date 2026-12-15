@@ -1480,6 +1480,18 @@ export const assistantModelSetting = new ConfigSettingEnum<AssistantModel>({
     global.isIOS ? "Model used by the assistant. Auto prefers Terra with an OpenAI key, then Sonnet with an Anthropic key, then Apple Intelligence's on-device model; it never picks OpenAI-compatible or Hermes agent. Choosing either of those shows its settings below." : "Model used by the assistant. Auto prefers Terra when an OpenAI key is set, then Sonnet when an Anthropic key is set, then the downloaded on-phone model; it never picks OpenAI-compatible or Hermes agent. Choosing either of those shows its settings below.",
 });
 
+/** How hard the assistant thinks (shell.ts resolveAssistantConfiguration); a chat's own Reasoning (AI Chat) wins. */
+export type AssistantThinking = "default" | "low" | "medium" | "high";
+export const assistantThinkingSetting = new ConfigSettingEnum<AssistantThinking>({
+  id: "assistant-thinking",
+  label: "AI thinking",
+  storageKey: "assistant.thinking",
+  defaultValue: "default",
+  values: ["default", "low", "medium", "high"],
+  formatValue: (value) => (value === "default" ? "Model default" : value[0]!.toUpperCase() + value.slice(1)),
+  description: "How much the assistant thinks before answering, for \"Hey Even\" and new AI chats: less is faster and cheaper, more is better at hard questions. A chat can set its own (AI Chat > Reasoning). Models without the choice ignore it.",
+});
+
 export const mapboxApiKeySetting = new ConfigSettingString({
   id: "mapbox-api-key",
   label: "Mapbox token",
