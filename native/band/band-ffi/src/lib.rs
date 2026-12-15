@@ -184,6 +184,9 @@ pub struct Link {
     hold_waits: bool,
 }
 
+/// A claim reply's step, the server's signature, its receipt and the band's key (if it gave one).
+type ClaimReply = (String, Vec<u8>, String, Option<Vec<u8>>);
+
 /// An owner key as the app stores it: the 32-byte private key, then the band's 65-byte key if known.
 fn owner_key_bytes(identity: &EnrollmentIdentity) -> Vec<u8> {
     let mut key = identity.private_bytes().to_vec();
@@ -304,7 +307,7 @@ impl Link {
             step.end = self.ended.clone();
             return self.done(step);
         }
-        let parsed: Option<(String, Vec<u8>, String, Option<Vec<u8>>)> = serde_json::from_str::<Value>(reply).ok().and_then(|value| {
+        let parsed: Option<ClaimReply> = serde_json::from_str::<Value>(reply).ok().and_then(|value| {
             let bytes = |name: &str| value[name].as_str().and_then(|text| STANDARD.decode(text).ok());
             Some((value["kind"].as_str()?.to_owned(), bytes("signature")?, value["receipt"].as_str()?.to_owned(), bytes("device_key")))
         });
