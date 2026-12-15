@@ -15,6 +15,7 @@ const DEFAULT_ASSIGNMENTS: Record<string, string> = {
   blocks: "Games",
   freecell: "Games",
   minesweeper: "Games",
+  crates: "Games",
   fuse: "Games",
   pinball: "Games",
   flappy: "Games",

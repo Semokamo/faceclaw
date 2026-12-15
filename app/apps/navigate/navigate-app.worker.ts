@@ -35,6 +35,7 @@ import {
   navigateDestinationNameDraftSetting,
   navigateRememberRecentSetting,
   navigateDisplayLayoutSetting,
+  navigateMiniMapStyleSetting,
   mapboxApiKeySetting,
   distanceUnitSetting,
   DISTANCE_UNIT_SETTING_KEY,
@@ -1118,6 +1119,7 @@ function windowMenuItems(): MenuItem[] {
     });
   }
   items.push(enumSettingMenuItem(navigateDisplayLayoutSetting));
+  items.push(enumSettingMenuItem(navigateMiniMapStyleSetting));
   items.push(submenuItem("Saved destinations", (ctx) => {
     ctx.stack.push(new WindowMenuLayer("Saved destinations", savedDestinationMenuItems()));
   }));
@@ -1858,6 +1860,10 @@ function routeAhead(): Array<[number, number]> {
  * the route ahead bright and thick, and an arrow where they are.
  */
 function paintMiniMap(image: GrayImage, x: number, y: number): void {
+  if (navigateMiniMapStyleSetting.get() === "perspective") {
+    paintMiniMapPerspective(image, x, y);
+    return;
+  }
   const position = currentPosition();
   if (!position) return;
   const mini = new GrayImage(MINI_SIZE, MINI_SIZE, 0);
@@ -1898,6 +1904,149 @@ function paintMiniMap(image: GrayImage, x: number, y: number): void {
   });
   drawChevron(mini, cx, cy, 0);
   image.bitBlt(mini, x, y);
+}
+
+/**
+ * The guidance map seen in perspective, as if from just behind and above the wearer: the
+ * ground (the map picture, flat) tilts away to a horizon, the way ahead is up, far parts fade,
+ * and the route lies on the ground, nearer parts thicker. Points behind the eye are clipped,
+ * so a route turning back never streaks across the view.
+ */
+const PERSPECTIVE = {
+  /** Rows above this are sky (left clear). */
+  horizon: 14,
+  /** Where the wearer stands, as a share of the height. */
+  wearerY: 0.84,
+  /** Map pixels from the eye to the wearer along the ground. */
+  eyeBehind: 30,
+  /** How far ahead (map pixels from the eye) the ground is drawn; it fades over the last `fade`. */
+  far: 150,
+  fade: 60,
+  /** Nearest ground distance drawn: a route point closer than this to the eye is clipped. */
+  near: 6,
+  /** Map pixels between route pieces, so widths taper smoothly. */
+  routeStep: 12,
+  walkDot: 3,
+  walkStep: 9,
+} as const;
+
+type Ground = { lateral: number; depth: number };
+
+function paintMiniMapPerspective(image: GrayImage, x: number, y: number): void {
+  const position = currentPosition();
+  if (!position) return;
+  const view = new GrayImage(MINI_SIZE, MINI_SIZE, 0);
+  const facing = (facingDeg() * Math.PI) / 180;
+  const cos = Math.cos(facing);
+  const sin = Math.sin(facing);
+  const cx = MINI_SIZE / 2;
+  const wearerRow = MINI_SIZE * PERSPECTIVE.wearerY;
+  // The ground at depth d (from the eye) shows at row horizon + k/d; k puts the wearer on wearerRow.
+  const k = PERSPECTIVE.eyeBehind * (wearerRow - PERSPECTIVE.horizon);
+  const focal = k / PERSPECTIVE.eyeBehind;
+  const world = mapImage && mapFetchedCenter ? mapWorldPixels : WORLD_TILE * Math.pow(2, currentZoom());
+  const [px, py] = worldXY(position, world);
+  // Map pixels from the wearer → (sideways, ahead of the eye).
+  const toGround = (ox: number, oy: number): Ground => ({
+    lateral: ox * cos + oy * sin,
+    depth: ox * sin - oy * cos + PERSPECTIVE.eyeBehind,
+  });
+  const toScreen = ({ lateral, depth }: Ground): [number, number] =>
+    [cx + (lateral * focal) / depth, PERSPECTIVE.horizon + k / depth];
+  const fadeFrom = PERSPECTIVE.far - PERSPECTIVE.fade;
+  if (mapImage && mapFetchedCenter) {
+    const [fx, fy] = worldXY(mapFetchedCenter, world);
+    const centerX = mapImage.width / 2 + px - fx;
+    const centerY = mapImage.height / 2 + py - fy;
+    for (let v = PERSPECTIVE.horizon + 1; v < MINI_SIZE; v++) {
+      const depth = k / (v - PERSPECTIVE.horizon);
+      if (depth > PERSPECTIVE.far) continue;
+      const shade = depth <= fadeFrom ? 1 : 1 - (depth - fadeFrom) / PERSPECTIVE.fade;
+      const ahead = depth - PERSPECTIVE.eyeBehind;
+      for (let u = 0; u < MINI_SIZE; u++) {
+        const lateral = ((u - cx) * depth) / focal;
+        // Back from (sideways, ahead) to map pixels: sideways = (cos, sin), ahead = (sin, -cos).
+        const sx = Math.round(centerX + lateral * cos + ahead * sin);
+        const sy = Math.round(centerY + lateral * sin - ahead * cos);
+        if (sx >= 0 && sy >= 0 && sx < mapImage.width && sy < mapImage.height) {
+          view.pixels[v * MINI_SIZE + u] = Math.round(mapImage.pixels[sy * mapImage.width + sx]! * shade);
+        }
+      }
+    }
+  }
+  const groundOf = (point: [number, number]): Ground => {
+    const [wx, wy] = worldXY(point, world);
+    return toGround(wx - px, wy - py);
+  };
+  paintRoutePerspective(view, groundOf, toScreen);
+  drawChevron(view, cx, wearerRow, 0);
+  image.bitBlt(view, x, y);
+}
+
+/** The route ahead on the perspective map: clipped to the visible ground, wider when near. */
+function paintRoutePerspective(view: GrayImage, groundOf: (point: [number, number]) => Ground,
+  toScreen: (ground: Ground) => [number, number]): void {
+  if (!follower || !progress) return;
+  const pieces = profile === "transit"
+    ? follower.piecesAhead(progress.alongMeters, AHEAD_METERS, isRide)
+    : [{ ride: true, points: routeAhead() }];
+  const width = (depth: number) => Math.max(1, Math.round((MINI_ROUTE_WIDTH * PERSPECTIVE.eyeBehind) / depth));
+  for (const pass of ["edge", "line"] as const) {
+    for (const piece of pieces) {
+      if (pass === "edge" && !(piece.ride && profile === "transit")) continue;
+      let dotPhase = 0;
+      const ground = simplifyPath(piece.points, 200).map(groundOf);
+      for (let i = 1; i < ground.length; i++) {
+        const segment = clipGround(ground[i - 1]!, ground[i]!);
+        if (!segment) continue;
+        // Short pieces, so the width follows the depth along the way.
+        const [a, b] = segment;
+        const length = Math.hypot(b.lateral - a.lateral, b.depth - a.depth);
+        const steps = Math.max(1, Math.ceil(length / PERSPECTIVE.routeStep));
+        for (let step = 0; step < steps; step++) {
+          const from = lerpGround(a, b, step / steps);
+          const to = lerpGround(a, b, (step + 1) / steps);
+          const [x0, y0] = toScreen(from);
+          const [x1, y1] = toScreen(to);
+          const w = width((from.depth + to.depth) / 2);
+          if (pass === "edge") thickLine(view, x0, y0, x1, y1, w + 2 * RIDE_EDGE, 0);
+          else if (piece.ride) thickLine(view, x0, y0, x1, y1, w, ROUTE_VALUE);
+          else dotPhase = dottedLine(view, x0, y0, x1, y1, dotPhase, ROUTE_VALUE, PERSPECTIVE.walkDot, PERSPECTIVE.walkStep);
+        }
+      }
+    }
+  }
+  if (profile !== "transit") return;
+  const steps = follower.route.steps;
+  for (let i = progress.nextStepIndex; i < steps.length; i++) {
+    const step = steps[i]!;
+    if (!isRide(step)) continue;
+    const ground = groundOf(step.location);
+    if (ground.depth < PERSPECTIVE.near || ground.depth > PERSPECTIVE.far) continue;
+    const [x, y] = toScreen(ground);
+    if (x < 0 || x >= view.width) continue;
+    drawStopMarker(view, x, y, lineCode(step));
+  }
+}
+
+function lerpGround(a: Ground, b: Ground, t: number): Ground {
+  return { lateral: a.lateral + (b.lateral - a.lateral) * t, depth: a.depth + (b.depth - a.depth) * t };
+}
+
+/** The part of a ground segment between the near and far limits, or null when none is. */
+function clipGround(a: Ground, b: Ground): [Ground, Ground] | null {
+  let from = a;
+  let to = b;
+  for (const [limit, keepAbove] of [[PERSPECTIVE.near, true], [PERSPECTIVE.far, false]] as const) {
+    const inside = (g: Ground) => (keepAbove ? g.depth >= limit : g.depth <= limit);
+    if (!inside(from) && !inside(to)) return null;
+    if (inside(from) && inside(to)) continue;
+    const t = (limit - from.depth) / (to.depth - from.depth);
+    const cut = lerpGround(from, to, t);
+    if (inside(from)) to = cut;
+    else from = cut;
+  }
+  return [from, to];
 }
 
 /** Time to the next turn, at the route's own pace. */

@@ -13,7 +13,7 @@ import { openNotesPage } from "./notes-page";
 import { telegramAnonymousSetting } from "../apps/telegram/telegram-settings";
 import { favoriteChatIds, MAX_FAVORITES, onFavoritesChanged, toggleFavoriteChat } from "../apps/telegram/telegram-favorites";
 import { appleHealthProblem, appleHealthSyncAvailable, connectAppleHealth } from "../health/apple-health-sync";
-import { assistantThinkingOnSetting, assistantThinkingSetting, bandHeightSetting, bandWidthSetting, farsiFontSetting, keepAwakeSetting, displayLayoutSetting, googleCloudApiKeySetting, googleCloudKey, googleMapsApiKeySetting, googleSpeechModelSetting, googleTranslateSetting, useGoogleTranslate, voiceProviderSetting, newNotificationDisplaySetting, screenTimeoutSetting, onAnySettingChanged, phoneInputStyleSetting, type PhoneInputStyle } from "../ui/dashboard-settings";
+import { navigateMiniMapStyleSetting, assistantThinkingOnSetting, assistantThinkingSetting, bandHeightSetting, bandWidthSetting, farsiFontSetting, keepAwakeSetting, displayLayoutSetting, googleCloudApiKeySetting, googleCloudKey, googleMapsApiKeySetting, googleSpeechModelSetting, googleTranslateSetting, useGoogleTranslate, voiceProviderSetting, newNotificationDisplaySetting, screenTimeoutSetting, onAnySettingChanged, phoneInputStyleSetting, type PhoneInputStyle } from "../ui/dashboard-settings";
 import { aiServerLine, openAiServerPage } from "./ai-server-settings";
 import { healthShortcutSection } from "./health-shortcut";
 import { openChoicePage, openSettingsPage, openTextPage, type SettingsPageSpec, type SettingsRow, type SettingsSection } from "./settings-list";
@@ -83,6 +83,7 @@ export function settingsRootSpec(model: SettingsViewModel): SettingsPageSpec {
             { kind: "switch", label: "AI thinking", on: assistantThinkingOnSetting.get(), set: (on: boolean) => assistantThinkingOnSetting.set(on) },
             ...(assistantThinkingOnSetting.get() ? [{ kind: "nav" as const, label: "Thinking level", value: assistantThinkingSetting.displayValue(), open: () => openEnumPage(assistantThinkingSetting) }] : []),
             { kind: "nav", label: "Destinations", open: openDestinationsPage },
+            { kind: "nav", label: "Navigate map", value: navigateMiniMapStyleSetting.displayValue(), open: () => openEnumPage(navigateMiniMapStyleSetting) },
             { kind: "nav", label: "Google Maps key", value: googleMapsApiKeySetting.get().trim() ? "Set" : "Not set", open: openGoogleMapsKeyPage },
             { kind: "nav", label: "Google speech & translation", value: voiceProviderSetting.get() === "google" || useGoogleTranslate() ? "On" : "Off", open: openGoogleSpeechPage },
             ...(appleHealthSyncAvailable() ? [{ kind: "nav" as const, label: "Health", open: openHealthPage }] : []),

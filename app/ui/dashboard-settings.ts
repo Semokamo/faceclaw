@@ -1511,6 +1511,18 @@ export const openWebUiMemorySetting = new ConfigSettingBoolean({
   description: "With an Open WebUI server, the assistant uses the memories saved there (Open WebUI > Settings > Personalization > Memory). Other servers ignore it.",
 });
 
+/** Navigate's guidance map: flat (north turned to the way you face) or in perspective (navigate-app.worker.ts). */
+export type NavigateMiniMapStyle = "flat" | "perspective";
+export const navigateMiniMapStyleSetting = new ConfigSettingEnum<NavigateMiniMapStyle>({
+  id: "navigate-mini-map",
+  label: "Guidance map",
+  storageKey: "navigate.miniMapStyle",
+  defaultValue: "flat",
+  values: ["flat", "perspective"],
+  formatValue: (value) => (value === "flat" ? "Flat" : "3D view"),
+  description: "Navigate's small map while guiding: flat from above, or a 3D view looking ahead from just behind you.",
+});
+
 export const mapboxApiKeySetting = new ConfigSettingString({
   id: "mapbox-api-key",
   label: "Mapbox token",
