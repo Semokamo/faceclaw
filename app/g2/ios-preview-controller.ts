@@ -68,7 +68,6 @@ import { transcriptionKey, type VoiceProviderSelection } from '../native/cloud-s
 import { gestureFrameDrawn, gestureFrameSent, type GestureTiming } from './gesture-timing'
 import { setKeepAwake } from '../native/keep-awake'
 import type { PhoneGesture } from '../phone-ui/phone-gestures'
-import { claimGlassesOnboardingAutoLaunch, ONBOARDING_APP_ID } from '../apps/onboarding/onboarding-progress'
 
 /** How long after the screen goes off the band goes into standby (when enabled). */
 const BAND_STANDBY_DELAY_MS = 10_000
@@ -177,7 +176,6 @@ export class IosPreviewController {
   private glassesWorn: boolean | null = null
   private glassesLocked = false
   private lockEnabled = lockScreenEnabledSetting.get()
-  private acknowledgedFrames = 0
   private logLines: string[] = []
   private logTimer: ReturnType<typeof setTimeout> | null = null
   // Windows that want continuous capture, and what each needs of it (a
@@ -968,7 +966,6 @@ export class IosPreviewController {
   private emitState(): void {
     if (this.state.phase !== 'connected') resetRingInputFilter()
     this.pushBrightness()
-    this.maybeLaunchOnboarding(this.state)
     if (this.state.phase !== 'connected' && this.state.phase !== 'connecting') this.glassesWorn = null
     // Unbound first, so a speech capture ending below doesn't hand the mic back to the dead session.
     this.syncRawMicSession()
@@ -1095,7 +1092,6 @@ export class IosPreviewController {
         if (this.communicator !== communicator) return
         this.state = { ...this.state, frames: this.state.frames + 1 }
         this.onActivity()
-        this.maybeLaunchOnboarding(this.state)
         if (this.active) this.onConnectionState({ ...this.state })
         this.schedulePreviewUpdate()
       }),
@@ -1254,14 +1250,6 @@ export class IosPreviewController {
     this.syncRawMicSession()
     this.glance.reset()
     await communicator.close().catch(error => this.logBluetooth(`Close: ${String(error)}`))
-  }
-  private maybeLaunchOnboarding(state: SessionState): void {
-    const firstNewFrame = state.frames > this.acknowledgedFrames
-    this.acknowledgedFrames = state.frames
-    // Match Android: wait for an acknowledged frame (a warm session, so the
-    // onboarding's welcome jingle isn't dropped) before opening it.
-    if (!firstNewFrame || state.phase !== 'connected' || !claimGlassesOnboardingAutoLaunch()) return
-    void this.launchApp(ONBOARDING_APP_ID)
   }
   startVoiceInput(): void { if (!this.glassesLocked) shell.startVoiceInput() }
   private async prepareVoiceCapture(): Promise<boolean> {

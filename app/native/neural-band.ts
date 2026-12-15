@@ -145,6 +145,9 @@ class NeuralBandBridge {
     this.getJava()?.setTwistScroll(enabled);
   }
 
+  /** iPhone only: Android's band link always waits (see neural-band.ios.ts). */
+  setHoldWaits(_on: boolean): void {}
+
   setGestureHaptics(enabled: boolean): void {
     this.getJava()?.setGestureHaptics(enabled);
   }

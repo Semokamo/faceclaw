@@ -170,6 +170,9 @@ pub struct Link {
     settings_read: bool,
     pointer: Pointer,
     twist: Twist,
+    /// With the twist on, whether an index hold waits for its release (to tell it from a
+    /// twist). Only where a twist does something (`set_hold_waits`); elsewhere it goes at once.
+    hold_waits: bool,
 }
 
 #[derive(Default)]
@@ -255,6 +258,7 @@ impl Link {
             settings_read: false,
             pointer: Pointer::default(),
             twist: Twist::default(),
+            hold_waits: true,
         })
         .map(|mut link: Self| {
             // Nothing here reads gyro or orientation (no dial, no air mouse on iOS): gestures and
@@ -365,7 +369,7 @@ impl Link {
                     self.twist.twisting = false;
                 }
                 if let Some(gesture) = self.router.gesture(&message, now) {
-                    if self.twist.on && !self.pointer.on && matches!(gesture, Recognized::Tap(Tap::IndexHold)) {
+                    if self.twist.on && self.hold_waits && !self.pointer.on && matches!(gesture, Recognized::Tap(Tap::IndexHold)) {
                         // Wait for the release: a turned pinch was the dial, not a hold.
                         self.twist.hold_pending = true;
                     } else {
@@ -616,6 +620,13 @@ impl Link {
         self.done(step)
     }
 
+    /// Whether an index hold waits for its release while the twist is on: yes where a twist
+    /// does something (the hub, Music), no elsewhere, so the menu opens while still held.
+    pub fn set_hold_waits(&mut self, on: bool) -> String {
+        self.hold_waits = on;
+        self.done(Step::default())
+    }
+
     /// Whether motion should stream: pointer mode, the dial, or standby (see `set_standby`).
     fn motion_wanted(&self) -> bool {
         self.pointer.on || self.twist.on || self.standby
@@ -760,6 +771,14 @@ pub unsafe extern "C" fn band_link_set_pointer(link: *mut Link, on: bool) -> *mu
 pub unsafe extern "C" fn band_link_set_twist(link: *mut Link, on: bool) -> *mut c_char {
     let link = unsafe { &mut *link };
     into_c(guarded(|| link.set_twist(on)))
+}
+
+/// # Safety
+/// `link` must be a live link.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn band_link_set_hold_waits(link: *mut Link, on: bool) -> *mut c_char {
+    let link = unsafe { &mut *link };
+    into_c(guarded(|| link.set_hold_waits(on)))
 }
 
 /// # Safety

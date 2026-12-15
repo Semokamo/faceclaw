@@ -264,6 +264,14 @@ class NeuralBandBridge {
 
   private twist = false;
   private readonly dial = new DialSteps();
+
+  /** With the twist on: whether an index hold waits for its release (FaceclawNeuralBand -setHoldWaits:). */
+  setHoldWaits(on: boolean): void {
+    this.holdWaits = on;
+    if (this.phase === "live") this.native()?.setHoldWaits(on);
+  }
+
+  private holdWaits = true;
   setGestureHaptics(_enabled: boolean): void {}
 
   /**
@@ -338,6 +346,7 @@ class NeuralBandBridge {
         this.phase = String(event.phase) as NativePhase;
         // A new link starts without motion: the dial goes back on.
         if (this.phase === "live" && !wasLive && this.twist) this.native()?.setTwist(true);
+        if (this.phase === "live" && !wasLive && !this.holdWaits) this.native()?.setHoldWaits(false);
         // ...and without pointer mode: Canvas, if open, gets it back.
         if (this.phase === "live" && !wasLive && this.pointerListeners.size) this.native()?.setPointer(true);
         // A new link asks the band for active by itself.

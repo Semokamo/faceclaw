@@ -27,7 +27,7 @@ import { shell } from "../ui/shell/shell";
 import { formatErrorMessage } from "../util/format-error";
 import { handwritingDialogPhase, NEURAL_BAND_MIDDLE_FINGER, neuralBandBatteryLevel, neuralBandInputFor, suppressedWhileWriting } from "./neural-band-core";
 import type { WearRemoteInputKind } from "./wear-remote";
-import { bandTwistHandler, onBandTwistDemandChanged } from "../native/band-twist-demand";
+import { bandTwistHandler, bandTwistWanted, onBandTwistDemandChanged } from "../native/band-twist-demand";
 import { gestureReceived, gestureStage, type GestureTiming } from "./gesture-timing";
 
 export type NeuralBandRemoteHost = {
@@ -60,6 +60,7 @@ export class NeuralBandRemote implements HandwritingSource {
   private timing: GestureTiming | null = null;
   private status: NeuralBandStatus = neuralBand.getStatus();
   private lastEnabled: boolean | null = null;
+  private lastHoldWaits: boolean | null = null;
   private lastTwistScroll: boolean | null = null;
   /** Screen off: when a lone middle tap came (0: none waiting for its pair). */
   private lastMiddleTapAtMs = 0;
@@ -125,6 +126,13 @@ export class NeuralBandRemote implements HandwritingSource {
     if (twist !== this.lastTwistScroll) {
       this.lastTwistScroll = twist;
       neuralBand.setTwistScroll(twist);
+    }
+    // A held index pinch waits for its release (twist or hold?) only where a twist does
+    // something; elsewhere the menu opens while it is still held.
+    const holdWaits = bandTwistWanted() || neuralBandTwistScrollSetting.get();
+    if (holdWaits !== this.lastHoldWaits) {
+      this.lastHoldWaits = holdWaits;
+      neuralBand.setHoldWaits(holdWaits);
     }
     const haptics = neuralBandHapticsSetting.get();
     if (haptics !== this.lastHaptics) {

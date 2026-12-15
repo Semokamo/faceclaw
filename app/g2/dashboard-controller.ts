@@ -59,7 +59,6 @@ import { GlanceHost } from "./glance-host";
 import { mirrorToPanelFraction, phonePreviewCrop } from "./phone-preview-crop";
 import { type GlanceEvent } from "./glance-state";
 import { isPreviewOnlyMode } from "../phone-ui/onboarding-state";
-import { claimGlassesOnboardingAutoLaunch, ONBOARDING_APP_ID } from "../apps/onboarding/onboarding-progress";
 import { beginRenderPass, endRenderPass } from "../util/render-freshness";
 import { VoiceReplay, voiceControlBridge } from "../native/voice-control";
 import { voiceActivity } from "../ui/shell/voice-activity";
@@ -1733,14 +1732,6 @@ class DashboardController {
           // the glasses to accept a mic enable, so this is where a capture
           // parked by the previous session (or by an EvenHub suspend) resumes.
           this.resumeVoiceCapture();
-          // A rendered frame means the session is warmed up (fixedLayoutCreated),
-          // so the onboarding's welcome jingle won't be dropped. Open the
-          // on-glasses onboarding if this version hasn't been through it.
-          if (claimGlassesOnboardingAutoLaunch()) {
-            this.launchApp(ONBOARDING_APP_ID).catch((error) => {
-              this.appendLog(`onboarding launch failed: ${this.formatError(error)}`);
-            });
-          }
         }
       });
       // A menu slide reaches the glasses as one frame whose display list

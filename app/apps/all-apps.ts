@@ -33,7 +33,6 @@ import flappyApp from "./flappy";
 import developerApp from "./developer";
 import evenhubApp from "./evenhub";
 import settingsApp from "./settings";
-import onboardingApp from "./onboarding";
 
 /**
  * Every app, in launcher-grid order (the launcher itself is first but hidden
@@ -97,7 +96,6 @@ const APPS_IN_ORDER: readonly AppDefinition[] = [
   developerApp,
   evenhubApp,
   settingsApp,
-  onboardingApp,
 ];
 
 export const ALL_APPS: readonly AppDefinition[] = APPS_IN_ORDER.map(hideUnused);
