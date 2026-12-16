@@ -526,7 +526,7 @@ export const farsiFontSetting = new ConfigSettingEnum<"auto" | "smooth" | "sharp
   defaultValue: "auto",
   values: ["auto", "smooth", "sharp", "pixel"],
   formatValue: (value) => ({ auto: "Auto", smooth: "Smooth", sharp: "Sharp", pixel: "Pixel (Unifont)" })[value],
-  description: "How Persian text is drawn. Smooth is Vazirmatn; Sharp draws it with crisp on/off pixels; Pixel is a crisp 16px pixel face. Auto is Sharp with a Terminus UI font, else Smooth.",
+  description: "How Persian text is drawn. Smooth is Vazirmatn; Sharp draws it with crisp on/off pixels; Pixel is a crisp 16px pixel face (Sharp where text is much bigger or smaller). Auto is Sharp with a Terminus UI font, else Smooth.",
 });
 
 /** Persian text's size beside the text around it (ui-fonts.ts FARSI_SIZE_KEY and FarsiSize; keep in sync). */
@@ -537,7 +537,7 @@ export const farsiSizeSetting = new ConfigSettingEnum<"smaller" | "normal" | "la
   defaultValue: "normal",
   values: ["smaller", "normal", "larger"],
   formatValue: (value) => ({ smaller: "Smaller", normal: "Normal", larger: "Larger" })[value],
-  description: "Persian text's size next to the English around it. Pixel comes in two sizes (16 and 32px): Larger switches to 32 sooner.",
+  description: "Persian text's size next to the English around it. Pixel has one size: where Persian should be bigger or smaller than that, it is drawn Sharp.",
 });
 
 export type BandHeight = "standard" | "taller" | "large";
@@ -1489,9 +1489,12 @@ export const geminiModelSetting = new ConfigSettingString({
   editorTitle: "Gemini model ID",
 });
 
-/** The Gemini key, else the Google Cloud key (it works too once the Gemini API is on for it). */
+/**
+ * Gemini's key: the one Google key (speech, translation, Gemini; a Gemini key from AI Studio is
+ * a Google Cloud key too), else a separate Gemini key saved by an earlier version.
+ */
 export function geminiKey(): string {
-  return geminiApiKeySetting.get().trim() || googleCloudApiKeySetting.get().trim();
+  return googleCloudKey() || geminiApiKeySetting.get().trim();
 }
 
 /** Where the assistant model choice is stored (the shell follows changes to it). */

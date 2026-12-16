@@ -31,15 +31,10 @@ test('Terminus borrows characters it lacks (emoji, stars) from its glyph source,
   assert.equal(font.measureText('a★'), font.getGlyph(97).dwidthX + 9);
 });
 
-test('the Pixel Persian face doubles pixel for pixel for big text', () => {
+
+test('spaces and invisible marks a face lacks are never drawn as boxes', () => {
   const font = BdfFont.parse(appFile('fonts/unifont/unifont-arabic.bdf'));
-  const big = font.scaled(2);
-  assert.deepEqual([big.ascent, big.lineHeight], [font.ascent * 2, font.lineHeight * 2]);
-  const small = font.getGlyph(0xfeb3);
-  const glyph = big.getGlyph(0xfeb3);
-  assert.deepEqual([glyph.bbxWidth, glyph.bbxHeight, glyph.dwidthX, glyph.bbxY], [small.bbxWidth * 2, small.bbxHeight * 2, small.dwidthX * 2, small.bbxY * 2]);
-  const pixel = (g, x, y) => ((g.bitmapRows[y] >> (Math.ceil(g.bbxWidth / 8) * 8 - 1 - x)) & 1) === 1;
-  for (let y = 0; y < small.bbxHeight; y++) for (let x = 0; x < small.bbxWidth; x++) {
-    for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) assert.equal(pixel(glyph, x * 2 + dx, y * 2 + dy), pixel(small, x, y), `${x},${y}`);
-  }
+  const space = font.getGlyph(32);
+  for (const cp of [0x00a0, 0x2009, 0x202f, 0x3000]) assert.equal(font.getGlyph(cp), space, cp.toString(16));
+  for (const cp of [0x200b, 0x200d, 0x200f, 0xfe0f, 0xfeff]) assert.equal(font.getGlyph(cp).dwidthX, 0, cp.toString(16));
 });

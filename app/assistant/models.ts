@@ -103,6 +103,8 @@ const MODEL_DEFINITIONS: Record<Exclude<AssistantModel, "auto">, ModelDefinition
 export const GEMINI_API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai";
 /** Google's alias for its newest Flash model: quick, cheap, good with tools. */
 export const GEMINI_DEFAULT_MODEL = "gemini-flash-latest";
+/** Translation with Gemini: Google's alias for its newest Flash-Lite, the cheapest. */
+export const GEMINI_TRANSLATE_MODEL = "gemini-flash-lite-latest";
 
 export function assistantModelLabel(value: AssistantModel): string {
   return value === "auto" ? "Auto" : MODEL_DEFINITIONS[value].label;

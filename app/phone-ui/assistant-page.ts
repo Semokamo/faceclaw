@@ -29,7 +29,7 @@ function choices(): Choice[] {
   const all: Choice[] = [
     { model: "openai-compatible", label: "Your AI server", detail: assistantOpenAiCompatibleUrlSetting.get().trim() ? "Set up on the AI server page" : "Not set up yet (AI server page)" },
     { model: "qwen", label: "On-phone", detail: "Offline; simple requests" },
-    { model: "gemini", label: "Gemini", detail: geminiKey() ? geminiModelSetting.get().trim() || GEMINI_DEFAULT_MODEL : "Needs a key (below)" },
+    { model: "gemini", label: "Gemini", detail: geminiKey() ? geminiModelSetting.get().trim() || GEMINI_DEFAULT_MODEL : "Needs the Google key (below)" },
     { model: "auto", label: "Auto", detail: "A cloud key if set, else on-phone" },
   ];
   return all.filter((choice) => ASSISTANT_MODEL_CHOICES.includes(choice.model));
@@ -51,18 +51,18 @@ export function openAssistantPage(): void {
         kind: "check", label: choice.label, detail: choice.detail, checked: current === choice.model,
         choose: () => assistantModelSetting.set(choice.model),
       }));
-      const ownKey = geminiApiKeySetting.get().trim();
+      const ownKey = googleCloudApiKeySetting.get().trim();
       return [
         { header: "Answers with", footer: "The open chat switches too. Other models: the glasses' Settings > Assistant.", rows },
         {
           header: "Gemini",
-          footer: "A free key from aistudio.google.com (API keys). Without one, the Google Cloud key is used if it has the Gemini API on.",
+          footer: "One Google key for Gemini, speech and translation (a key from aistudio.google.com works). In Google Cloud, turn on the Generative Language API for it (and the Translation and Speech APIs to use those).",
           rows: [
             {
-              kind: "nav", label: "Key", value: ownKey ? "Set" : googleCloudApiKeySetting.get().trim() ? "Google Cloud key" : "None",
+              kind: "nav", label: "Google key", value: ownKey ? "Set" : geminiKey() ? "Maps key" : "Not set",
               open: () => openTextPage({
-                title: "Gemini key", value: ownKey, secure: true, hint: "AIza…",
-                save: (text) => { geminiApiKeySetting.set(text.trim()); },
+                title: "Google key", value: ownKey, secure: true, hint: "AIza…",
+                save: (text) => { googleCloudApiKeySetting.set(text.trim()); geminiApiKeySetting.set(""); },
               }),
             },
             {

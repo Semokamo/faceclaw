@@ -31,37 +31,35 @@ function isPrintable(codePoint: number): boolean {
   return codePoint > LAST_C0_CONTROL && (codePoint < FIRST_DEL_OR_C1 || codePoint > LAST_C1_CONTROL);
 }
 
-const BITS_PER_BYTE = 8;
-/** The widest scaled row a 32-bit bitmap row holds. */
-const MAX_ROW_BITS = 32;
+const SPACE_CODE_POINT = 32;
+/** No-break space: below it (ASCII and controls) nothing is a special space or invisible mark. */
+const FIRST_SPECIAL_SPACE = 0xa0;
+/** Unicode space characters (Zs) past ASCII: no-break, en/em, thin, hair, narrow no-break, ideographic. */
+const SPACE_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [0x00a0, 0x00a0], [0x1680, 0x1680], [0x2000, 0x200a], [0x202f, 0x202f], [0x205f, 0x205f], [0x3000, 0x3000],
+];
+/**
+ * Characters that take no room: soft hyphen, format controls (zero-width space and joiner,
+ * direction marks and embeddings, word joiner, byte-order mark), variation selectors and the
+ * tag characters in flag emoji. Explicit ranges: the iOS runtime cannot parse Unicode property regexes.
+ */
+const INVISIBLE_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [0x00ad, 0x00ad], [0x061c, 0x061c], [0x180e, 0x180e], [0x200b, 0x200f], [0x202a, 0x202e],
+  [0x2060, 0x2064], [0x2066, 0x206f], [0xfe00, 0xfe0f], [0xfeff, 0xfeff], [0xe0000, 0xe007f],
+];
 
-/** A row's width in bits: BDF pads each row to whole bytes. */
-function rowBits(width: number): number {
-  return Math.ceil(width / BITS_PER_BYTE) * BITS_PER_BYTE;
+function inRanges(codePoint: number, ranges: ReadonlyArray<readonly [number, number]>): boolean {
+  return ranges.some(([first, last]) => codePoint >= first && codePoint <= last);
 }
 
-function scaleGlyph(glyph: Glyph, factor: number): Glyph {
-  const width = glyph.bbxWidth * factor;
-  const fromBits = rowBits(glyph.bbxWidth);
-  const toBits = rowBits(width);
-  if (factor === 1 || toBits > MAX_ROW_BITS || glyph.coverage) return glyph;
-  const rows: number[] = [];
-  for (const row of glyph.bitmapRows) {
-    let bits = 0;
-    for (let col = 0; col < width; col++) {
-      if ((row >> (fromBits - 1 - Math.floor(col / factor))) & 1) bits |= 1 << (toBits - 1 - col);
-    }
-    for (let copy = 0; copy < factor; copy++) rows.push(bits);
-  }
-  return {
-    encoding: glyph.encoding,
-    dwidthX: glyph.dwidthX * factor,
-    bbxWidth: width,
-    bbxHeight: glyph.bbxHeight * factor,
-    bbxX: glyph.bbxX * factor,
-    bbxY: glyph.bbxY * factor,
-    bitmapRows: rows,
-  };
+const EMPTY_GLYPH: Glyph = { encoding: 0, dwidthX: 0, bbxWidth: 0, bbxHeight: 0, bbxX: 0, bbxY: 0, bitmapRows: [] };
+
+/**
+ * Invisible marks (a zero-width joiner inside an emoji, direction marks) draw as nothing,
+ * even in faces like Unifont that give them a visible dashed box.
+ */
+function invisibleGlyph(codePoint: number): Glyph | undefined {
+  return codePoint >= FIRST_SPECIAL_SPACE && inRanges(codePoint, INVISIBLE_RANGES) ? { ...EMPTY_GLYPH, encoding: codePoint } : undefined;
 }
 
 let nextFontFingerprintId = 1;
@@ -235,7 +233,9 @@ export class BdfFont {
 
   getGlyph(codePoint: number): Glyph | undefined {
     return (
+      invisibleGlyph(codePoint) ??
       this.getExactGlyph(codePoint) ??
+      this.spaceGlyph(codePoint) ??
       this.sourceGlyph(codePoint) ??
       this.glyphs.get(this.defaultChar) ??
       this.glyphs.get(63) ??
@@ -243,14 +243,9 @@ export class BdfFont {
     );
   }
 
-  /**
-   * This face `factor` times larger, each pixel a factor-by-factor block (the pixel Persian
-   * face beside big text). Bitmap rows are 32-bit, so scaled glyphs must stay within 32 pixels.
-   */
-  scaled(factor: number, atlasKey?: string): BdfFont {
-    const glyphs = new Map<number, Glyph>();
-    for (const [encoding, glyph] of this.glyphs) glyphs.set(encoding, scaleGlyph(glyph, factor));
-    return new BdfFont({ ascent: this.ascent * factor, descent: this.descent * factor, defaultChar: this.defaultChar, glyphs, atlasKey });
+  /** A space the face lacks (the narrow no-break space iOS puts before "AM") draws as a space, not a box. */
+  private spaceGlyph(codePoint: number): Glyph | undefined {
+    return codePoint >= FIRST_SPECIAL_SPACE && inRanges(codePoint, SPACE_RANGES) ? this.getExactGlyph(SPACE_CODE_POINT) : undefined;
   }
 
   hasGlyph(codePoint: number): boolean {

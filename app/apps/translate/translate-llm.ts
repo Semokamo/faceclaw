@@ -7,11 +7,11 @@ import { streamAnthropicMessage } from "../../native/anthropic";
 import { streamLocalModel } from "../../native/local-llm";
 import { streamOpenAiResponse } from "../../native/openai";
 import { streamOpenAiCompatibleChat } from "../../native/openai-chat";
-import { resolveAssistantModel, type ResolvedAssistantModel } from "../../assistant/models";
+import { GEMINI_TRANSLATE_MODEL, resolveAssistantModel, type ResolvedAssistantModel } from "../../assistant/models";
 import { type LlmStreamHandle, type LlmStreamOptions } from "../../assistant/llm-protocol";
 import {
   anthropicApiKeySetting, assistantModelSetting, assistantOpenAiCompatibleKeySetting,
-  assistantOpenAiCompatibleModelSetting, geminiKey, geminiModelSetting, assistantOpenAiCompatibleUrlSetting, openAiApiKeySetting,
+  assistantOpenAiCompatibleModelSetting, geminiKey, assistantOpenAiCompatibleUrlSetting, openAiApiKeySetting,
 } from "../../ui/dashboard-settings";
 import { buildTranslateUserMessage, translateSystemPrompt } from "../../prompts";
 import { type TranslationTurn } from "./translation-model";
@@ -31,7 +31,8 @@ export function resolveTranslationModel(): ResolvedAssistantModel | null {
     openAiCompatibleKey: assistantOpenAiCompatibleKeySetting.get(),
     openAiCompatibleModel: assistantOpenAiCompatibleModelSetting.get(),
     gemini: geminiKey(),
-    geminiModel: geminiModelSetting.get(),
+    // Translating is light work: Gemini's cheapest model, whatever the assistant uses.
+    geminiModel: GEMINI_TRANSLATE_MODEL,
   });
 }
 

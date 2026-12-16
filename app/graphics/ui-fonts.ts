@@ -402,26 +402,28 @@ function farsiLineShare(): number {
   return RTL_FACE_LINE_SHARE[chosen] ?? RTL_FACE_LINE_SHARE.normal;
 }
 
-/** Unifont comes in one size; lines with room for it twice draw it doubled (bitmap rows are 32 pixels, so no more). */
-const PIXEL_MAX_SCALE = 2;
-const pixelFaces = new Map<number, BdfFont>();
+/**
+ * Unifont comes in one size (16px): it draws Persian only where that is about the size asked
+ * for; anywhere else (big text, Smaller or Larger) the Sharp face does, at the right size,
+ * since doubling Unifont's pixels drew Persian far too large.
+ */
+const PIXEL_FIT = { min: 0.8, max: 1.4 } as const;
+let pixelFace: BdfFont | null = null;
 
 /**
- * Unifont's Persian at `scale`, with every other character (digits, Latin, punctuation,
- * emoji) borrowed from Terminus of the same height, so a Persian line drops nothing.
+ * Unifont's Persian, with every other character (digits, Latin, punctuation, emoji)
+ * borrowed from Terminus of the same height, so a Persian line drops nothing.
  */
-function pixelPersianFont(scale: number): BdfFont {
-  let font = pixelFaces.get(scale);
-  if (font) return font;
-  const unifont = getUnifontArabic();
-  font = scale === 1 ? unifont : unifont.scaled(scale, `unifont-arabic@${scale}`);
+function pixelPersianFont(): BdfFont {
+  if (pixelFace) return pixelFace;
+  const font = getUnifontArabic();
   const height = font.lineHeight;
   font.setGlyphSource(() => {
     const size = [...TERMINUS_SIZES].reverse().find((candidate) => candidate <= height) ?? TERMINUS_SIZES[0];
     const terminus = getTerminusFont(size, false);
     return terminus ? withScalableFallback(terminus, false) : null;
   });
-  pixelFaces.set(scale, font);
+  pixelFace = font;
   return font;
 }
 
@@ -432,12 +434,14 @@ function rtlFaceFor(lineHeight: number): RtlFace | null {
   const cached = rtlFaces.get(lineHeight);
   if (cached !== undefined) return cached;
   let face: RtlFace | null = null;
-  const kind = global.isAndroid || global.isIOS ? farsiFont() : "smooth";
+  let kind = global.isAndroid || global.isIOS ? farsiFont() : "smooth";
   const room = Math.floor(lineHeight * farsiLineShare());
   if (kind === "pixel") {
-    const scale = Math.min(PIXEL_MAX_SCALE, Math.max(1, Math.floor(room / getUnifontArabic().lineHeight)));
-    face = bitmapRtlFace(pixelPersianFont(scale));
-  } else if (global.isAndroid || global.isIOS) {
+    const fit = room / getUnifontArabic().lineHeight;
+    if (fit >= PIXEL_FIT.min && fit <= PIXEL_FIT.max) face = bitmapRtlFace(pixelPersianFont());
+    else kind = "sharp";
+  }
+  if (!face && (global.isAndroid || global.isIOS)) {
     const path = bundledFontPath(kind === "sharp" ? RTL_SHARP_FACE_FILE : RTL_FACE_FILE);
     for (let size = room; size >= RTL_FACE_MIN_SIZE && !face; size--) {
       const font = kind === "sharp" ? TtfFont.load(path, size, RTL_SHARP_GAMMA, RTL_SHARP_THRESHOLD) : TtfFont.load(path, size);

@@ -167,7 +167,7 @@ function openGoogleSpeechPage(): void {
       const keySet = googleCloudKey().length > 0;
       return [
         {
-          footer: "Empty uses the Google Maps key. Either way, turn on, for the key in Google Cloud: Generative Language API (Gemini), Cloud Speech-to-Text API and Cloud Translation API.",
+          footer: "One key for Gemini (Assistant), speech and translation; empty uses the Google Maps key. In Google Cloud, turn on for it: Generative Language API (Gemini), Cloud Speech-to-Text API and Cloud Translation API.",
           rows: [{
             kind: "nav", label: "Key", value: ownKey ? "Own key" : keySet ? "Maps key" : "Not set",
             open: () => openTextPage({
