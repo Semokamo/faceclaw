@@ -4,7 +4,7 @@ import { createNotificationsAppWindow, NOTIFICATIONS_SURFACE_ID, NOTIFICATIONS_W
 
 const notificationsApp: AppDefinition = {
   appId: "notifications",
-  title: "Notifications",
+  title: "Alerts",
   icon: "bell",
   launch: (ctx) => {
     // Without notification-listener access (or with a listener Android won't

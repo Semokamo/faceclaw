@@ -19,6 +19,7 @@ import { type GrayImage } from "../../graphics/image";
 import { openEhpk, parseManifest, utf8Decode, type EhpkIndex, type EvenHubManifest } from "./ehpk";
 
 const STORAGE_KEY = "evenhub.installedApps.v1";
+/** Also in ui/shell/geometry.ts (EVENHUB_INSTALLED_APP_PREFIX); keep in sync. */
 const APP_ID_PREFIX = "evenhub-installed:";
 
 export type InstalledEvenHubApp = {

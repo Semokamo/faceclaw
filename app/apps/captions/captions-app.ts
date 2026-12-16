@@ -301,7 +301,7 @@ export function createCaptionsAppWindow(options: CaptionsAppOptions): InProcessW
     closeAfterBackgroundMs: LISTENING_APP_BACKGROUND_MS,
     appId: windowId,
     windowId,
-    title: options.translate ? "Live Translate" : "Captions",
+    title: options.translate ? "Translate" : "Captions",
     iconLetter: options.translate ? "LT" : "CC",
     icon: options.translate ? "languages" : "mic",
     closeable: true,

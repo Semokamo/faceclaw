@@ -25,7 +25,7 @@ const { ChatView } = load('app/apps/telegram/chat-view.ts', {
   '../../graphics/image': { GrayImage: function GrayImage() { return fakeImage(); } },
   '../../graphics/rtl-text': { containsRtl: () => false, isRtlParagraph: () => false },
   '../../graphics/textwrap': { wrapText, truncateText: (_f, text) => text },
-  '../../graphics/ui-fonts': { getDefaultLargeFont: () => large, getDefaultSmallFont: () => small },
+  '../../graphics/ui-fonts': { getDefaultLargeFont: () => large, getDefaultMediumFont: () => large, getDefaultSmallFont: () => small },
   '../../ui/clock-format': { formatClockTime: () => '12:00', formatClockDate: () => 'Mon 1 Jan' },
   '../../ui/metrics': { lineStep: (f) => f.lineHeight },
 });

@@ -45,9 +45,13 @@ export const SMALL_FONT_MAX_LINE_HEIGHT = 21;
 
 /** Terminus sizes the UI text may use (within the small font's line-height range), smallest first. */
 export const TERMINUS_UI_SIZES = [12, 14, 16, 18, 20] as const;
-/** The Terminus sizes headings (medium) and titles (large) use beside each UI size. */
-const TERMINUS_MEDIUM: Record<number, number> = { 12: 16, 14: 18, 16: 20, 18: 22, 20: 24 };
-const TERMINUS_LARGE: Record<number, number> = { 12: 24, 14: 28, 16: 28, 18: 32, 20: 32 };
+/**
+ * The Terminus sizes headings (medium) and titles (large) use beside each UI size: a
+ * step or two up. Terminus fills its line far more than a smooth face does, so the
+ * smooth faces' line-height floors (MEDIUM/LARGE_MIN_LINE_HEIGHT) made titles shout.
+ */
+const TERMINUS_MEDIUM: Record<number, number> = { 12: 16, 14: 16, 16: 18, 18: 20, 20: 22 };
+const TERMINUS_LARGE: Record<number, number> = { 12: 18, 14: 20, 16: 22, 18: 24, 20: 24 };
 const TERMINUS_DEFAULT_SIZE = 12;
 
 /** Whether a small-font selection at this path+size satisfies the UI bound. */

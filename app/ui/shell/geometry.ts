@@ -200,7 +200,13 @@ export function switcherRect(heightMode: WindowHeightMode, appId?: string): { x:
  * side strip always has its lines.
  */
 /** Apps drawn without a window frame: the hub, and see-through views over the world. */
-const UNFRAMED_APPS: ReadonlySet<string> = new Set(["home", "glanceboard", "navigate", "translate", "captions", "live-translate", "conversate"]);
+const UNFRAMED_APPS: ReadonlySet<string> = new Set(["home", "glanceboard", "navigate", "translate", "captions", "live-translate", "conversate", "evenhub"]);
+/** Installed Even Hub apps draw their own screens: no frame round them either (keep in sync with evenhub/installed-apps.ts APP_ID_PREFIX). */
+const EVENHUB_INSTALLED_APP_PREFIX = "evenhub-installed:";
+
+function unframedApp(appId: string): boolean {
+  return UNFRAMED_APPS.has(appId) || appId.startsWith(EVENHUB_INSTALLED_APP_PREFIX);
+}
 
 export function windowBorder(): WindowBorder {
   return sideStrip() ? "all" : windowBorderSetting.get();
@@ -218,7 +224,7 @@ export function windowBorder(): WindowBorder {
  * row next to the window serves.
  */
 export function windowFramed(appId?: string): boolean {
-  if (fullWidth(appId) || windowBorder() !== "all" || (appId !== undefined && UNFRAMED_APPS.has(appId))) return false;
+  if (fullWidth(appId) || windowBorder() !== "all" || (appId !== undefined && unframedApp(appId))) return false;
   switch (switcherPosition()) {
     case "bottom":
       return switcherRowHeight(appId) > 0;

@@ -1,7 +1,7 @@
 import { GrayImage, type UiFont } from "../../graphics/image";
 import { containsRtl, isRtlParagraph } from "../../graphics/rtl-text";
 import { truncateText, wrapText } from "../../graphics/textwrap";
-import { getDefaultLargeFont, getDefaultSmallFont } from "../../graphics/ui-fonts";
+import { getDefaultLargeFont, getDefaultMediumFont, getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { formatClockDate, formatClockTime } from "../../ui/clock-format";
 import { lineStep } from "../../ui/metrics";
 import { type TelegramClient, type TelegramMessage, type TelegramReaction } from "./telegram-client";
@@ -330,7 +330,7 @@ export class ChatView {
   }
 
   private bubble(message: TelegramMessage, areaWidth: number, previous: TelegramMessage | null): Bubble {
-    const body = getDefaultLargeFont();
+    const body = getDefaultMediumFont();
     const small = getDefaultSmallFont();
     const inner = Math.floor(areaWidth * BUBBLE_WIDTH_SHARE) - 2 * BUBBLE_PAD_X;
     // The whole message: a long one scrolls a page at a time (see move). A photo shows as
@@ -375,7 +375,7 @@ export class ChatView {
   }
 
   private drawBubble(image: GrayImage, bubble: Bubble, area: ChatArea, top: number, selected: boolean): void {
-    const body = getDefaultLargeFont();
+    const body = getDefaultMediumFont();
     const small = getDefaultSmallFont();
     if (bubble.day) {
       // A day label, centred above the day's first message.

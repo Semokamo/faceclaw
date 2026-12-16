@@ -18,4 +18,4 @@ const app = (appId: string, title: string, windowId: string, translate: boolean)
 });
 
 export const captionsApp = app("captions", "Captions", CAPTIONS_WINDOW_ID, false);
-export const liveTranslateApp = app("live-translate", "Live Translate", LIVE_TRANSLATE_WINDOW_ID, true);
+export const liveTranslateApp = app("live-translate", "Translate", LIVE_TRANSLATE_WINDOW_ID, true);

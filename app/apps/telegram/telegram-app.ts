@@ -185,7 +185,7 @@ class TelegramLayer implements Layer {
     wrap: false,
     rowGap: CHAT_ROW_GAP,
     highlight: { radius: 6 },
-    getHeight: () => lineStep(getDefaultLargeFont()) + lineStep(getDefaultMediumFont()) + 2 * CHAT_ROW_PAD + CHAT_ROW_GAP,
+    getHeight: () => lineStep(getDefaultMediumFont()) + lineStep(getDefaultSmallFont()) + 2 * CHAT_ROW_PAD + CHAT_ROW_GAP,
     draw: ({ image, item, x, y, width }) => this.drawChatRow(image, item, x, y, width),
     onSelect: (chat) => {
       if (chat.id === LOAD_MORE_ID) {
@@ -311,21 +311,21 @@ class TelegramLayer implements Layer {
     image.drawText(font, left + KIND_ICON_SIZE + KIND_CARD_PAD, middle - Math.round(font.lineHeight / 2), label, TEXT_VALUE);
   }
 
-  /** A chat: its name (large) with the unread count, and its last message. */
+  /** A chat: its name (medium) with the unread count, and its last message. */
   private drawChatRow(image: GrayImage, chat: TelegramChat, x: number, y: number, width: number): void {
-    const large = getDefaultLargeFont();
-    const medium = getDefaultMediumFont();
+    const name = getDefaultMediumFont();
+    const preview = getDefaultSmallFont();
     const top = y + CHAT_ROW_PAD;
     if (chat.id === LOAD_MORE_ID) {
-      image.drawText(large, x + CHAT_ROW_PAD, top, chat.title, HINT_VALUE);
+      image.drawText(name, x + CHAT_ROW_PAD, top, chat.title, HINT_VALUE);
       return;
     }
     const unread = chat.unread > 0 ? String(chat.unread) : "";
-    const unreadWidth = unread ? large.measureText(unread) + UNREAD_GAP : 0;
-    drawLine(image, large, x + CHAT_ROW_PAD, top, width - 2 * CHAT_ROW_PAD - unreadWidth, chat.title || "(no title)", TEXT_VALUE);
-    if (unread) image.drawText(large, x + width - CHAT_ROW_PAD - large.measureText(unread), top, unread, TEXT_VALUE);
-    const preview = chat.lastSender && chat.lastSender !== chat.title && chat.kind === "group" ? `${chat.lastSender}: ${chat.lastText}` : chat.lastText;
-    drawLine(image, medium, x + CHAT_ROW_PAD, top + lineStep(large), width - 2 * CHAT_ROW_PAD, preview.replace(/\s+/g, " "), HINT_VALUE);
+    const unreadWidth = unread ? name.measureText(unread) + UNREAD_GAP : 0;
+    drawLine(image, name, x + CHAT_ROW_PAD, top, width - 2 * CHAT_ROW_PAD - unreadWidth, chat.title || "(no title)", TEXT_VALUE);
+    if (unread) image.drawText(name, x + width - CHAT_ROW_PAD - name.measureText(unread), top, unread, TEXT_VALUE);
+    const last = chat.lastSender && chat.lastSender !== chat.title && chat.kind === "group" ? `${chat.lastSender}: ${chat.lastText}` : chat.lastText;
+    drawLine(image, preview, x + CHAT_ROW_PAD, top + lineStep(name), width - 2 * CHAT_ROW_PAD, last.replace(/\s+/g, " "), HINT_VALUE);
   }
 
   private paintChat(image: GrayImage, ctx: LayerContext, area: { x: number; y: number; width: number; height: number }): void {
