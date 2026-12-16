@@ -213,8 +213,10 @@ export class AssistantSession {
       system: llm.provider === "hermes" ? HERMES_SYSTEM_PROMPT
         : isLocal ? ASSISTANT_SYSTEM_PROMPT_BASE : buildAssistantSystemPrompt(ctx),
       messages: turnMessages,
-      // Your own server's model is usually small: it gets only the tools this request is about.
-      buildTools: () => this.buildToolDefinitions(llm.provider === "openai-compatible"
+      // Small models (your own server's, the on-phone one) get only the tools this request is
+      // about: given all 30+, the on-phone model guessed its own few and could leave out the one
+      // needed ("open AI chat" answered "opened" without opening it). Gemini takes the full list.
+      buildTools: () => this.buildToolDefinitions(isLocal || (llm.provider === "openai-compatible" && llm.selection !== "gemini")
         ? (specs) => relevantTools(specs, text, ctx.foregroundApp, this.usedTools) : undefined),
       registry: this.registry,
       resolveToolName: (apiName) => {

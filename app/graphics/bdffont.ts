@@ -31,6 +31,39 @@ function isPrintable(codePoint: number): boolean {
   return codePoint > LAST_C0_CONTROL && (codePoint < FIRST_DEL_OR_C1 || codePoint > LAST_C1_CONTROL);
 }
 
+const BITS_PER_BYTE = 8;
+/** The widest scaled row a 32-bit bitmap row holds. */
+const MAX_ROW_BITS = 32;
+
+/** A row's width in bits: BDF pads each row to whole bytes. */
+function rowBits(width: number): number {
+  return Math.ceil(width / BITS_PER_BYTE) * BITS_PER_BYTE;
+}
+
+function scaleGlyph(glyph: Glyph, factor: number): Glyph {
+  const width = glyph.bbxWidth * factor;
+  const fromBits = rowBits(glyph.bbxWidth);
+  const toBits = rowBits(width);
+  if (factor === 1 || toBits > MAX_ROW_BITS || glyph.coverage) return glyph;
+  const rows: number[] = [];
+  for (const row of glyph.bitmapRows) {
+    let bits = 0;
+    for (let col = 0; col < width; col++) {
+      if ((row >> (fromBits - 1 - Math.floor(col / factor))) & 1) bits |= 1 << (toBits - 1 - col);
+    }
+    for (let copy = 0; copy < factor; copy++) rows.push(bits);
+  }
+  return {
+    encoding: glyph.encoding,
+    dwidthX: glyph.dwidthX * factor,
+    bbxWidth: width,
+    bbxHeight: glyph.bbxHeight * factor,
+    bbxX: glyph.bbxX * factor,
+    bbxY: glyph.bbxY * factor,
+    bitmapRows: rows,
+  };
+}
+
 let nextFontFingerprintId = 1;
 
 /**
@@ -208,6 +241,16 @@ export class BdfFont {
       this.glyphs.get(63) ??
       this.fallback?.getGlyph(codePoint)
     );
+  }
+
+  /**
+   * This face `factor` times larger, each pixel a factor-by-factor block (the pixel Persian
+   * face beside big text). Bitmap rows are 32-bit, so scaled glyphs must stay within 32 pixels.
+   */
+  scaled(factor: number, atlasKey?: string): BdfFont {
+    const glyphs = new Map<number, Glyph>();
+    for (const [encoding, glyph] of this.glyphs) glyphs.set(encoding, scaleGlyph(glyph, factor));
+    return new BdfFont({ ascent: this.ascent * factor, descent: this.descent * factor, defaultChar: this.defaultChar, glyphs, atlasKey });
   }
 
   hasGlyph(codePoint: number): boolean {

@@ -14,7 +14,7 @@ import { openUiFontPage, uiFontLabel } from "./ui-font-page";
 import { telegramAnonymousSetting } from "../apps/telegram/telegram-settings";
 import { favoriteChatIds, MAX_FAVORITES, onFavoritesChanged, toggleFavoriteChat } from "../apps/telegram/telegram-favorites";
 import { appleHealthProblem, appleHealthSyncAvailable, connectAppleHealth } from "../health/apple-health-sync";
-import { navigateMiniMapStyleSetting, assistantThinkingOnSetting, assistantThinkingSetting, bandHeightSetting, bandWidthSetting, farsiFontSetting, keepAwakeSetting, displayLayoutSetting, googleCloudApiKeySetting, googleCloudKey, googleMapsApiKeySetting, googleSpeechModelSetting, googleTranslateSetting, useGoogleTranslate, voiceProviderSetting, newNotificationDisplaySetting, screenTimeoutSetting, onAnySettingChanged, phoneInputStyleSetting, type PhoneInputStyle } from "../ui/dashboard-settings";
+import { navigateMiniMapStyleSetting, assistantThinkingOnSetting, assistantThinkingSetting, bandHeightSetting, bandWidthSetting, farsiFontSetting, farsiSizeSetting, keepAwakeSetting, displayLayoutSetting, googleCloudApiKeySetting, googleCloudKey, googleMapsApiKeySetting, googleSpeechModelSetting, googleTranslateSetting, useGoogleTranslate, voiceProviderSetting, newNotificationDisplaySetting, screenTimeoutSetting, onAnySettingChanged, phoneInputStyleSetting, type PhoneInputStyle } from "../ui/dashboard-settings";
 import { aiServerLine, openAiServerPage } from "./ai-server-settings";
 import { assistantLine, openAssistantPage } from "./assistant-page";
 import { healthShortcutSection } from "./health-shortcut";
@@ -57,6 +57,7 @@ export function settingsRootSpec(model: SettingsViewModel): SettingsPageSpec {
             { kind: "nav", label: "Band width", value: bandWidthSetting.displayValue(), open: () => openEnumPage(bandWidthSetting) },
             { kind: "nav", label: "English font", value: uiFontLabel(), open: openUiFontPage },
             { kind: "nav", label: "Farsi font", value: farsiFontSetting.displayValue(), open: () => openEnumPage(farsiFontSetting) },
+            { kind: "nav", label: "Farsi size", value: farsiSizeSetting.displayValue(), open: () => openEnumPage(farsiSizeSetting) },
             { kind: "nav", label: "Screen timeout", value: screenTimeoutSetting.displayValue(), open: () => openEnumPage(screenTimeoutSetting) },
             { kind: "nav", label: "Notification pop-ups", value: newNotificationDisplaySetting.displayValue(), open: () => openEnumPage(newNotificationDisplaySetting) },
             ...(global.isIOS ? [{ kind: "switch" as const, label: "Stay awake in background", on: keepAwakeSetting.get(), set: (on: boolean) => keepAwakeSetting.set(on) }] : []),

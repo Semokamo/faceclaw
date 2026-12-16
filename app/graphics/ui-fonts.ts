@@ -8,7 +8,7 @@
  * broadcast, matching the old getDefaultSmallFont pattern (these getters are
  * called per menu row per paint).
  */
-import { getFont, getTerminusFont, getUnifontArabic, type BdfFont } from "./bdffont";
+import { getFont, getTerminusFont, getUnifontArabic, TERMINUS_SIZES, type BdfFont } from "./bdffont";
 import type { GrayImage, UiFont } from "./image";
 import { TtfFont } from "./ttf-font";
 import { bundledFontPath, ensurePreinstalledFonts, getInstalledFont, installedFontPath } from "./installed-fonts";
@@ -146,6 +146,9 @@ const UI_FONT_KEYS: readonly string[] = [UI_FONT_SELECTION_KEY, LEGACY_UI_FONT_K
 /** The Persian face (dashboard-settings.ts farsiFontSetting; keep the key and values in sync). */
 export const FARSI_FONT_KEY = "display.farsiFont";
 export type FarsiFont = "auto" | "smooth" | "sharp" | "pixel";
+/** Persian's size beside the line's other text (dashboard-settings.ts farsiSizeSetting; keep the key and values in sync). */
+export const FARSI_SIZE_KEY = "display.farsiSize";
+export type FarsiSize = "smaller" | "normal" | "larger";
 
 /**
  * The three role fonts for one selection source, resolved lazily and cached
@@ -186,7 +189,7 @@ function installInvalidation(): void {
       if (fonts.keys.includes(key)) fonts.clear();
     }
     if (key === TERMINAL_FONT_SELECTION_KEY) cachedTerminalConfig = null;
-    if (key === FARSI_FONT_KEY || UI_FONT_KEYS.includes(key)) rtlFaces.clear();
+    if (key === FARSI_FONT_KEY || key === FARSI_SIZE_KEY || UI_FONT_KEYS.includes(key)) rtlFaces.clear();
   });
 }
 
@@ -392,7 +395,35 @@ const RTL_FACE_MIN_SIZE = 6;
  * fitting it into the line drew Persian about a quarter smaller than the Latin beside it,
  * thin enough to read as one joined stroke. It shares the line's baseline (drawText).
  */
-const RTL_FACE_LINE_SHARE = 1.3;
+const RTL_FACE_LINE_SHARE: Record<FarsiSize, number> = { smaller: 1.15, normal: 1.3, larger: 1.5 };
+
+function farsiLineShare(): number {
+  const chosen = getStringSetting(FARSI_SIZE_KEY, "normal") as FarsiSize;
+  return RTL_FACE_LINE_SHARE[chosen] ?? RTL_FACE_LINE_SHARE.normal;
+}
+
+/** Unifont comes in one size; lines with room for it twice draw it doubled (bitmap rows are 32 pixels, so no more). */
+const PIXEL_MAX_SCALE = 2;
+const pixelFaces = new Map<number, BdfFont>();
+
+/**
+ * Unifont's Persian at `scale`, with every other character (digits, Latin, punctuation,
+ * emoji) borrowed from Terminus of the same height, so a Persian line drops nothing.
+ */
+function pixelPersianFont(scale: number): BdfFont {
+  let font = pixelFaces.get(scale);
+  if (font) return font;
+  const unifont = getUnifontArabic();
+  font = scale === 1 ? unifont : unifont.scaled(scale, `unifont-arabic@${scale}`);
+  const height = font.lineHeight;
+  font.setGlyphSource(() => {
+    const size = [...TERMINUS_SIZES].reverse().find((candidate) => candidate <= height) ?? TERMINUS_SIZES[0];
+    const terminus = getTerminusFont(size, false);
+    return terminus ? withScalableFallback(terminus, false) : null;
+  });
+  pixelFaces.set(scale, font);
+  return font;
+}
 
 const rtlFaces = new Map<number, RtlFace | null>();
 
@@ -402,10 +433,12 @@ function rtlFaceFor(lineHeight: number): RtlFace | null {
   if (cached !== undefined) return cached;
   let face: RtlFace | null = null;
   const kind = global.isAndroid || global.isIOS ? farsiFont() : "smooth";
-  if (kind === "pixel") face = bitmapRtlFace(getUnifontArabic());
-  else if (global.isAndroid || global.isIOS) {
+  const room = Math.floor(lineHeight * farsiLineShare());
+  if (kind === "pixel") {
+    const scale = Math.min(PIXEL_MAX_SCALE, Math.max(1, Math.floor(room / getUnifontArabic().lineHeight)));
+    face = bitmapRtlFace(pixelPersianFont(scale));
+  } else if (global.isAndroid || global.isIOS) {
     const path = bundledFontPath(kind === "sharp" ? RTL_SHARP_FACE_FILE : RTL_FACE_FILE);
-    const room = Math.floor(lineHeight * RTL_FACE_LINE_SHARE);
     for (let size = room; size >= RTL_FACE_MIN_SIZE && !face; size--) {
       const font = kind === "sharp" ? TtfFont.load(path, size, RTL_SHARP_GAMMA, RTL_SHARP_THRESHOLD) : TtfFont.load(path, size);
       if (!font) break; // missing file or no renderer: no size will load

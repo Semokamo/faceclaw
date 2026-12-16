@@ -6,8 +6,9 @@ import { glanceFont } from "../glanceboard/glance-font";
 import { type GlanceWidget } from "../glanceboard/widget";
 
 const PAD = 8;
-/** Space between two notifications. */
-const GAP = 6;
+/** Space between two notifications, with a faint line across its middle. */
+const GAP = 16;
+const DIVIDER_VALUE = 60;
 /** Lines of a notification's text under its app and title. */
 const TEXT_LINES = 2;
 /** Text past this many characters cannot fit in TEXT_LINES, so it is never wrapped. */
@@ -52,7 +53,7 @@ export class NotificationsCard implements GlanceWidget {
       image.drawText(body, PAD, y, "No notifications", HINT_VALUE);
       return;
     }
-    for (const notification of notifications) {
+    for (const [position, notification] of notifications.entries()) {
       const heading = (notification.title || notification.appName).slice(0, MAX_TEXT_CHARS);
       const text = (notification.bigText || notification.text || notification.lines.join(" "))
         .slice(0, MAX_TEXT_CHARS)
@@ -60,6 +61,8 @@ export class NotificationsCard implements GlanceWidget {
         .trim();
       const meta = `${notification.appName} · ${age(notification.postTime || notification.when)}`;
       if (y + small.lineHeight + title.lineHeight > bottom) break;
+      // Only between two that are both shown: never a line under the last.
+      if (position > 0) image.fillRect(PAD, y - Math.ceil(GAP / 2), width, 1, DIVIDER_VALUE);
       image.drawText(small, PAD, y, truncateText(small, meta, width), HINT_VALUE);
       y += lineStep(small);
       image.drawText(title, PAD, y, truncateText(title, heading, width), TITLE_VALUE);

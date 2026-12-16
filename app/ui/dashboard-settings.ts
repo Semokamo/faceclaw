@@ -529,6 +529,17 @@ export const farsiFontSetting = new ConfigSettingEnum<"auto" | "smooth" | "sharp
   description: "How Persian text is drawn. Smooth is Vazirmatn; Sharp draws it with crisp on/off pixels; Pixel is a crisp 16px pixel face. Auto is Sharp with a Terminus UI font, else Smooth.",
 });
 
+/** Persian text's size beside the text around it (ui-fonts.ts FARSI_SIZE_KEY and FarsiSize; keep in sync). */
+export const farsiSizeSetting = new ConfigSettingEnum<"smaller" | "normal" | "larger">({
+  id: "farsi-size",
+  label: "Farsi size",
+  storageKey: "display.farsiSize",
+  defaultValue: "normal",
+  values: ["smaller", "normal", "larger"],
+  formatValue: (value) => ({ smaller: "Smaller", normal: "Normal", larger: "Larger" })[value],
+  description: "Persian text's size next to the English around it. Pixel comes in two sizes (16 and 32px): Larger switches to 32 sooner.",
+});
+
 export type BandHeight = "standard" | "taller" | "large";
 
 /** How tall Band windows are: the stock 288px, or a little taller (see geometry.ts). */
