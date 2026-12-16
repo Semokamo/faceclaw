@@ -81,6 +81,18 @@ export class AssistantConversations {
     this.changed();
     return true;
   }
+  /**
+   * The assistant model setting changed (or the app started): the open conversation moves to
+   * it, keeping its history, so a switch on the phone (On-phone AI, the AI server) takes effect
+   * at once instead of only in conversations started afterwards. False when it can't now
+   * (a reply in progress, or the model isn't available).
+   */
+  followDefault(): boolean {
+    const model = this.defaultModel();
+    const record = this.current();
+    if (record.model === model) return true;
+    return this.configure(model, record.reasoning);
+  }
   available(model: AssistantModel, reasoning: ReasoningLevel): boolean { return this.resolve(model, reasoning) !== null; }
   ensureSession(): AssistantSession | null {
     const record = this.current();

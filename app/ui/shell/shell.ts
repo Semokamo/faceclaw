@@ -31,7 +31,7 @@ import { AssistantLayer } from "./assistant";
 import { AssistantSession, type AssistantBackendConfig } from "../../assistant/session";
 import { resolveAssistantModel, type AssistantModel } from "../../assistant/models";
 import { AssistantConversations, type ReasoningLevel } from "../../assistant/conversations";
-import { getStringSetting, setStringSetting } from "../../native/settings-store";
+import { getStringSetting, onSettingsStoreChanged, setStringSetting } from "../../native/settings-store";
 import type { AssistantContext } from "../../assistant/types";
 import { SingleNotificationLayer } from "../notifications";
 import {
@@ -43,6 +43,7 @@ import {
   assistantBridgePortSetting,
   assistantBridgeTokenSetting,
   assistantModelSetting,
+  ASSISTANT_MODEL_STORAGE_KEY,
   assistantThinkingSetting,
   assistantThinkingOnSetting,
   openWebUiMemorySetting,
@@ -616,6 +617,9 @@ class Shell {
         (value) => setStringSetting("assistant.conversations", value),
         getStringSetting("assistant.conversations", ""),
       );
+      const conversations = this.conversations;
+      conversations.followDefault();
+      onSettingsStoreChanged((key) => { if (key === ASSISTANT_MODEL_STORAGE_KEY) conversations.followDefault(); });
     }
     return this.conversations;
   }

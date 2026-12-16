@@ -1460,10 +1460,12 @@ export const anthropicApiKeySetting = new ConfigSettingString({
   description: "Anthropic API key, used when an Anthropic model is selected for the voice assistant.",
 });
 
+/** Where the assistant model choice is stored (the shell follows changes to it). */
+export const ASSISTANT_MODEL_STORAGE_KEY = "assistant.model";
 export const assistantModelSetting = new ConfigSettingEnum<AssistantModel>({
   id: "assistant-model",
   label: "Assistant model",
-  storageKey: "assistant.model",
+  storageKey: ASSISTANT_MODEL_STORAGE_KEY,
   defaultValue: "auto",
   values: ASSISTANT_MODEL_CHOICES,
   formatValue: assistantModelLabel,
