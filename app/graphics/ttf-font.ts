@@ -37,6 +37,8 @@ declare const global: any;
  * per-draw is not possible.
  */
 const DEFAULT_TTF_GAMMA = 0.75;
+/** The brightest 4bpp level. */
+const FULL_NIBBLE = 15;
 
 const loadedFonts = new Map<string, TtfFont | null>();
 
@@ -54,6 +56,8 @@ export class TtfFont implements GlyphFont {
     readonly path: string,
     readonly sizePx: number,
     readonly gamma: number,
+    /** 0: shaded edges; else the 8-bit coverage at which a pixel turns fully on (below it, off). */
+    readonly threshold: number,
     ascent: number,
     descent: number,
   ) {
@@ -61,16 +65,16 @@ export class TtfFont implements GlyphFont {
     this.descent = descent;
     this.lineHeight = ascent + descent;
     const basename = path.slice(path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
-    this.atlasKey = `ttf:${basename}:${fnv32(path).toString(36)}@${sizePx}g${gamma}`;
+    this.atlasKey = `ttf:${basename}:${fnv32(path).toString(36)}@${sizePx}g${gamma}${threshold ? `t${threshold}` : ""}`;
   }
 
   /**
    * Load (or return the memoized) font at a pixel size. Null when the font
    * file is missing/unloadable or the platform has no renderer — callers fall back to a BDF
-   * face.
+   * face. A nonzero `threshold` draws two-level (on/off) glyphs: crisp, no soft edges.
    */
-  static load(path: string, sizePx: number, gamma = DEFAULT_TTF_GAMMA): TtfFont | null {
-    const key = `${path}@${sizePx}g${gamma}`;
+  static load(path: string, sizePx: number, gamma = DEFAULT_TTF_GAMMA, threshold = 0): TtfFont | null {
+    const key = `${path}@${sizePx}g${gamma}t${threshold}`;
     const cached = loadedFonts.get(key);
     if (cached !== undefined) return cached;
     let font: TtfFont | null = null;
@@ -81,7 +85,7 @@ export class TtfFont implements GlyphFont {
         if (parts.length === 3 && parts.every((part) => Number.isFinite(part))) {
           const [ascent, descent] = parts as [number, number, number];
           if (ascent + descent > 0 && ascent + descent <= 255) {
-            font = new TtfFont(path, sizePx, gamma, ascent, descent);
+            font = new TtfFont(path, sizePx, gamma, threshold, ascent, descent);
           }
         }
       } catch (error) {
@@ -262,7 +266,9 @@ export class TtfFont implements GlyphFont {
     const coverage = new Uint8Array(width * height);
     let hasInk = false;
     for (let i = 0; i < coverage.length; i++) {
-      const nibble = coverageToNibble(bytes[10 + i]!);
+      const nibble = this.threshold
+        ? (bytes[10 + i]! >= this.threshold ? FULL_NIBBLE : 0)
+        : coverageToNibble(bytes[10 + i]!);
       coverage[i] = nibble;
       if (nibble !== 0) hasInk = true;
     }

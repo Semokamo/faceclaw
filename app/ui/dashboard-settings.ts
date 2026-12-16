@@ -525,8 +525,8 @@ export const farsiFontSetting = new ConfigSettingEnum<"auto" | "smooth" | "sharp
   storageKey: "display.farsiFont",
   defaultValue: "auto",
   values: ["auto", "smooth", "sharp", "pixel"],
-  formatValue: (value) => ({ auto: "Auto", smooth: "Smooth", sharp: "Sharp bold", pixel: "Pixel (Unifont)" })[value],
-  description: "How Persian text is drawn. Smooth is Vazirmatn; Sharp bold keeps its strokes apart on the glasses; Pixel is a crisp 16px pixel face. Auto is Sharp bold with a Terminus UI font, else Smooth.",
+  formatValue: (value) => ({ auto: "Auto", smooth: "Smooth", sharp: "Sharp", pixel: "Pixel (Unifont)" })[value],
+  description: "How Persian text is drawn. Smooth is Vazirmatn; Sharp draws it with crisp on/off pixels; Pixel is a crisp 16px pixel face. Auto is Sharp with a Terminus UI font, else Smooth.",
 });
 
 export type BandHeight = "standard" | "taller" | "large";

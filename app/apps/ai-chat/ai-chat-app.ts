@@ -66,7 +66,7 @@ class AiChatLayer implements Layer {
   constructor(private readonly conversations: AssistantConversations, options: InProcessAppOptions) {
     this.draft = new VoiceDraft(options.actions, () => shell.prepareChatVoiceCapture(),
       () => this.requestRender(), (text) => this.spokenDone(text));
-    this.hand = new HandwriteDraft(() => this.requestRender(), () => this.openOptions());
+    this.hand = new HandwriteDraft(() => this.requestRender(), () => this.openOptions(), () => shell.noteUserActivity());
   }
 
   /** Talking or writing, or something said or written waiting to be sent. */
@@ -151,6 +151,13 @@ class AiChatLayer implements Layer {
       } },
     ];
     ctx.stack.push(new WindowMenuLayer(null, items));
+    this.requestRender();
+  }
+
+  /** Stop listening and writing, keeping what was said and written (screen off, app hidden). */
+  suspendInput(): void {
+    this.draft.cancel();
+    this.hand.pause();
     this.requestRender();
   }
 
@@ -359,8 +366,9 @@ export function createAiChatWindow(options: InProcessAppOptions): InProcessWindo
     isVoiceCapturing: () => layer.draft.active,
     onSystemMenuOpened: () => layer.draft.cancel(),
     onAppMenuOpened: () => layer.draft.cancel(),
-    setScreenOn: (on) => { if (!on) layer.discard(); },
-    setSurfaceVisible: (visible) => { if (!visible) layer.discard(); options.setSurfaceVisible(visible); },
+    // Asleep or out of sight, input stops but what was said and written stays for later.
+    setScreenOn: (on) => { if (!on) layer.suspendInput(); },
+    setSurfaceVisible: (visible) => { if (!visible) layer.suspendInput(); options.setSurfaceVisible(visible); },
     menuItems: () => layer.menuItems(),
     receiveTextInput: (text) => { if (!layer.composing) layer.send(text); },
     onClosed: () => { unsubscribe(); layer.discard(); options.onClosed(); },

@@ -20,6 +20,17 @@ export type Glyph = {
   advance?: number;
 };
 
+/** What BdfFont.setGlyphSource borrows missing characters from (a TtfFont). */
+export type GlyphSource = { getGlyph(codePoint: number): Glyph | undefined };
+
+/** C0 controls, DEL and C1 controls: never drawn, so never borrowed. */
+const LAST_C0_CONTROL = 0x1f;
+const FIRST_DEL_OR_C1 = 0x7f;
+const LAST_C1_CONTROL = 0x9f;
+function isPrintable(codePoint: number): boolean {
+  return codePoint > LAST_C0_CONTROL && (codePoint < FIRST_DEL_OR_C1 || codePoint > LAST_C1_CONTROL);
+}
+
 let nextFontFingerprintId = 1;
 
 /**
@@ -111,7 +122,7 @@ export class BdfFont {
       const bitmapRows: number[] = [];
 
       for (i = i + 1; i < lines.length; i++) {
-        const inner = lines[i]!;
+        const inner = lines[i]!.trimEnd(); // Some BDFs (Unifont) end keyword lines with a space.
         if (inner.startsWith("ENCODING ")) {
           encoding = parseInt(inner.slice("ENCODING ".length), 10);
           continue;
@@ -163,9 +174,36 @@ export class BdfFont {
     return this.glyphs.get(codePoint) ?? this.fallback?.getExactGlyph(codePoint);
   }
 
+  /**
+   * A scalable face for printable characters neither this font nor its fallback
+   * has (emoji, other scripts, rarer symbols), instead of the default char. Its
+   * glyphs are baseline-relative like BDF ones, so they share this font's
+   * baseline. Set by ui-fonts.ts; resolved lazily, on the first missing character.
+   */
+  private glyphSourceProvider: (() => GlyphSource | null) | null = null;
+  private glyphSource: GlyphSource | null | undefined;
+
+  setGlyphSource(provider: () => GlyphSource | null): void {
+    this.glyphSourceProvider = provider;
+    this.glyphSource = undefined;
+  }
+
+  private sourceGlyph(codePoint: number): Glyph | undefined {
+    if (!this.glyphSourceProvider || !isPrintable(codePoint)) return undefined;
+    if (this.glyphSource === undefined) {
+      try {
+        this.glyphSource = this.glyphSourceProvider();
+      } catch {
+        this.glyphSource = null;
+      }
+    }
+    return this.glyphSource?.getGlyph(codePoint);
+  }
+
   getGlyph(codePoint: number): Glyph | undefined {
     return (
       this.getExactGlyph(codePoint) ??
+      this.sourceGlyph(codePoint) ??
       this.glyphs.get(this.defaultChar) ??
       this.glyphs.get(63) ??
       this.fallback?.getGlyph(codePoint)

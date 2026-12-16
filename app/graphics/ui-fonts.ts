@@ -225,15 +225,41 @@ function resolveRole(selection: UiFontSelection, role: UiFontRole): UiFont {
 /** Terminus at the chosen size for UI text, larger for headings and titles. */
 function terminusForRole(size: number, bold: boolean, role: UiFontRole): BdfFont {
   const pick = role === "small" ? size : role === "medium" ? TERMINUS_MEDIUM[size]! : TERMINUS_LARGE[size]!;
-  return getTerminusFont(pick, bold) ?? bitmapForRole("terminus", role);
+  const font = getTerminusFont(pick, bold);
+  return font ? withScalableFallback(font, bold) : bitmapForRole("terminus", role);
 }
 
 // Only the small (12px) bitmap font has a TerminusV alternative (it ships no
 // larger sizes); bitmap medium/large stay Terminus, as before the picker.
 function bitmapForRole(face: BitmapFace, role: UiFontRole): BdfFont {
-  if (role === "medium") return getFont("terminus16");
-  if (role === "large") return getFont("terminus24");
-  return getFont(face === "terminusv" ? "terminusv12" : "terminus12");
+  if (role === "medium") return withScalableFallback(getFont("terminus16"), false);
+  if (role === "large") return withScalableFallback(getFont("terminus24"), false);
+  return withScalableFallback(getFont(face === "terminusv" ? "terminusv12" : "terminus12"), false);
+}
+
+/**
+ * Terminus has Latin, Greek, Cyrillic and common symbols only (~1,350 characters);
+ * anything else (emoji, stars, other scripts) would draw as "?". Those come from
+ * Roboto at the largest size that fits the Terminus line, drawn by the phone's
+ * text renderer, which also falls back to the system's fonts and emoji.
+ */
+const BITMAP_FALLBACK_FILE = "Roboto-Regular.ttf";
+const BITMAP_FALLBACK_BOLD_FILE = "Roboto-Bold.ttf";
+const withFallback = new WeakSet<BdfFont>();
+
+function withScalableFallback(font: BdfFont, bold: boolean): BdfFont {
+  if (withFallback.has(font) || !(global.isAndroid || global.isIOS)) return font;
+  withFallback.add(font);
+  font.setGlyphSource(() => {
+    const path = bundledFontPath(bold ? BITMAP_FALLBACK_BOLD_FILE : BITMAP_FALLBACK_FILE);
+    for (let size = font.lineHeight; size >= RTL_FACE_MIN_SIZE; size--) {
+      const ttf = TtfFont.load(path, size);
+      if (!ttf) return null; // no renderer or file: no size will load
+      if (ttf.ascent <= font.ascent && ttf.descent <= font.descent + 1) return ttf;
+    }
+    return null;
+  });
+  return font;
 }
 
 export function getDefaultSmallFont(): UiFont {
@@ -322,9 +348,14 @@ export function getTerminalFontConfig(): TerminalFontConfig {
 
 /** The bundled face for Persian and Arabic: none of the UI faces has those letters. */
 const RTL_FACE_FILE = "Vazirmatn-Regular.ttf";
-/** The sharp face: Vazirmatn Bold with edges pushed toward full on, so strokes stay apart on the 16-level display. */
-const RTL_SHARP_FACE_FILE = "Vazirmatn-Bold.ttf";
-const RTL_SHARP_GAMMA = 0.4;
+/**
+ * The sharp face: Vazirmatn Regular drawn two-level (each pixel fully on or off, no
+ * soft edges). Bold with lifted edges smeared at glasses sizes; on/off pixels keep
+ * strokes thin and apart. A pixel lights from 40% coverage so 1px strokes never drop out.
+ */
+const RTL_SHARP_FACE_FILE = "Vazirmatn-Regular.ttf";
+const RTL_SHARP_GAMMA = 1;
+const RTL_SHARP_THRESHOLD = 102;
 
 /** The Persian face chosen; Auto is sharp beside a bitmap (Terminus) UI font, smooth beside a smooth one. */
 function farsiFont(): Exclude<FarsiFont, "auto"> {
@@ -372,7 +403,7 @@ function rtlFaceFor(lineHeight: number): RtlFace | null {
     const path = bundledFontPath(kind === "sharp" ? RTL_SHARP_FACE_FILE : RTL_FACE_FILE);
     const room = Math.floor(lineHeight * RTL_FACE_LINE_SHARE);
     for (let size = room; size >= RTL_FACE_MIN_SIZE && !face; size--) {
-      const font = kind === "sharp" ? TtfFont.load(path, size, RTL_SHARP_GAMMA) : TtfFont.load(path, size);
+      const font = kind === "sharp" ? TtfFont.load(path, size, RTL_SHARP_GAMMA, RTL_SHARP_THRESHOLD) : TtfFont.load(path, size);
       if (!font) break; // missing file or no renderer: no size will load
       if (font.lineHeight <= room) {
         face = {

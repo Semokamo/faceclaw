@@ -23,6 +23,8 @@ export class HandwriteDraft {
     private readonly changed: () => void,
     /** The band's index hold or double tap: the chat's options. */
     private readonly options: () => void,
+    /** A letter was written: the screen's idle countdown starts over, so it stays on while writing. */
+    private readonly activity: () => void = () => {},
   ) {}
 
   get text(): string {
@@ -52,6 +54,7 @@ export class HandwriteDraft {
       text: (text) => {
         if (!this.active || this.usingSymbols || text === this.rawText) return;
         this.rawText = text;
+        this.activity();
         this.changed();
       },
       symbol: (index, symbol, letters) => {
@@ -61,6 +64,7 @@ export class HandwriteDraft {
           this.composer.clear();
         }
         this.composer.addSymbol(index, symbol, letters);
+        this.activity();
         this.changed();
       },
       phase: (phase, message) => {
@@ -79,6 +83,10 @@ export class HandwriteDraft {
     if (problem) {
       this.active = false;
       this.status = problem;
+    } else if (this.text) {
+      // Carrying on (after the screen slept, or the options): the recognizer starts
+      // empty, so hand it what is there, or its first letter would replace it all.
+      kit.source.setText(this.usingSymbols ? this.composer.text : this.rawText);
     }
     this.changed();
     return problem;

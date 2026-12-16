@@ -10,6 +10,7 @@ import { openConversationsPage } from "./conversations-page";
 import { openDestinationsPage } from "./destinations-page";
 import { openGestureTimingPage } from "./gesture-timing-page";
 import { openNotesPage } from "./notes-page";
+import { openUiFontPage, uiFontLabel } from "./ui-font-page";
 import { telegramAnonymousSetting } from "../apps/telegram/telegram-settings";
 import { favoriteChatIds, MAX_FAVORITES, onFavoritesChanged, toggleFavoriteChat } from "../apps/telegram/telegram-favorites";
 import { appleHealthProblem, appleHealthSyncAvailable, connectAppleHealth } from "../health/apple-health-sync";
@@ -53,6 +54,7 @@ export function settingsRootSpec(model: SettingsViewModel): SettingsPageSpec {
             { kind: "nav", label: "Display mode", value: displayLayoutSetting.displayValue(), open: openDisplayModePage },
             { kind: "nav", label: "Band height", value: bandHeightSetting.displayValue(), open: () => openEnumPage(bandHeightSetting) },
             { kind: "nav", label: "Band width", value: bandWidthSetting.displayValue(), open: () => openEnumPage(bandWidthSetting) },
+            { kind: "nav", label: "English font", value: uiFontLabel(), open: openUiFontPage },
             { kind: "nav", label: "Farsi font", value: farsiFontSetting.displayValue(), open: () => openEnumPage(farsiFontSetting) },
             { kind: "nav", label: "Screen timeout", value: screenTimeoutSetting.displayValue(), open: () => openEnumPage(screenTimeoutSetting) },
             { kind: "nav", label: "Notification pop-ups", value: newNotificationDisplaySetting.displayValue(), open: () => openEnumPage(newNotificationDisplaySetting) },
