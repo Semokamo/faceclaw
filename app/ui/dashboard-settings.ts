@@ -1460,6 +1460,29 @@ export const anthropicApiKeySetting = new ConfigSettingString({
   description: "Anthropic API key, used when an Anthropic model is selected for the voice assistant.",
 });
 
+export const geminiApiKeySetting = new ConfigSettingString({
+  id: "gemini-api-key",
+  label: "Gemini key",
+  storageKey: "assistant.geminiKey",
+  defaultValue: "",
+  inputKind: "password",
+  editorTitle: "Gemini API key (AIza..., from Google AI Studio)",
+});
+
+/** The Gemini model; empty is Google's newest Flash (models.ts GEMINI_DEFAULT_MODEL). */
+export const geminiModelSetting = new ConfigSettingString({
+  id: "gemini-model",
+  label: "Gemini model",
+  storageKey: "assistant.geminiModel",
+  defaultValue: "",
+  editorTitle: "Gemini model ID",
+});
+
+/** The Gemini key, else the Google Cloud key (it works too once the Gemini API is on for it). */
+export function geminiKey(): string {
+  return geminiApiKeySetting.get().trim() || googleCloudApiKeySetting.get().trim();
+}
+
 /** Where the assistant model choice is stored (the shell follows changes to it). */
 export const ASSISTANT_MODEL_STORAGE_KEY = "assistant.model";
 export const assistantModelSetting = new ConfigSettingEnum<AssistantModel>({

@@ -5,6 +5,14 @@ import type {
 } from "../assistant/llm-protocol";
 import { openSseRequest, type SseListener } from "./sse";
 
+/** Google's OpenAI-compatible Gemini API root (also models.ts GEMINI_API_BASE_URL). */
+const GEMINI_API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai";
+
+/** True only for Google's Gemini API root, which rejects fields it doesn't know (Ollama's `think`, Open WebUI's `features`). */
+export function isGeminiApiBaseUrl(input: string): boolean {
+  return normalizeOpenAiCompatibleUrl(input) === GEMINI_API_BASE_URL;
+}
+
 /** True only for Venice's official API root, never for lookalike hosts. */
 export function isVeniceApiBaseUrl(input: string): boolean {
   return normalizeOpenAiCompatibleUrl(input) === "https://api.venice.ai/api/v1";
@@ -45,11 +53,13 @@ export function streamOpenAiCompatibleChat(options: OpenAiCompatibleStreamOption
   const providerMetadata: Record<string, any> = {};
   const reasoningDetails = new ReasoningDetailsAccumulator();
 
+  const gemini = isGeminiApiBaseUrl(baseUrl);
   const fail = (message: string) => {
     if (settled) return;
     settled = true;
     request?.cancel();
-    options.onError(message);
+    // Name the service the user chose: Gemini, not the protocol it speaks.
+    options.onError(gemini ? message.replace(/^OpenAI-compatible( provider)?/, "Gemini") : message);
   };
 
   const done = () => {
@@ -135,7 +145,7 @@ export function streamOpenAiCompatibleChat(options: OpenAiCompatibleStreamOption
   const venice = isVeniceApiBaseUrl(baseUrl);
   if (options.webSearch === true && venice) {
     body.venice_parameters = { enable_web_search: "on" };
-  } else if (!venice && (options.webSearch === true || options.memory === false)) {
+  } else if (!venice && !gemini && (options.webSearch === true || options.memory === false)) {
     // Open WebUI's switches for its own web search and memory; other servers ignore the field.
     // Sent only to change something: a server may turn both on by itself, and an explicit
     // false here would switch its automatic web search off.
@@ -144,8 +154,9 @@ export function streamOpenAiCompatibleChat(options: OpenAiCompatibleStreamOption
   // Thinking, only when asked (Settings > AI thinking / Thinking): reasoning_effort for
   // OpenAI-style servers, and Ollama's own `think` switch, which Open WebUI passes on.
   if (options.thinkingOff) {
-    body.reasoning_effort = "none";
-    body.think = false;
+    // Gemini: the least thinking every Gemini model takes ("none" isn't, on all of them), no Ollama switch.
+    body.reasoning_effort = gemini ? "low" : "none";
+    if (!gemini) body.think = false;
   } else if (options.effort) {
     body.reasoning_effort = options.effort;
   }

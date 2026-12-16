@@ -16,7 +16,7 @@ import {
   anthropicApiKeySetting,
   assistantModelSetting,
   assistantOpenAiCompatibleKeySetting,
-  assistantOpenAiCompatibleModelSetting,
+  assistantOpenAiCompatibleModelSetting, geminiKey, geminiModelSetting,
   assistantOpenAiCompatibleUrlSetting,
   openAiApiKeySetting,
 } from "../../ui/dashboard-settings";
@@ -29,6 +29,8 @@ export function rewriteSpokenProblem(spoken: string): Promise<string | null> {
     openAiCompatibleUrl: assistantOpenAiCompatibleUrlSetting.get(),
     openAiCompatibleKey: assistantOpenAiCompatibleKeySetting.get(),
     openAiCompatibleModel: assistantOpenAiCompatibleModelSetting.get(),
+    gemini: geminiKey(),
+    geminiModel: geminiModelSetting.get(),
   });
   if (!resolved) return Promise.resolve(null);
 

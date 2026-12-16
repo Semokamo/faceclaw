@@ -4,7 +4,7 @@ import { truncateText, wrapText } from "../../graphics/textwrap";
 import { ASSISTANT_MODEL_CHOICES, assistantModelLabel, resolveAssistantModel } from "../../assistant/models";
 import type { AssistantTranscriptEntry } from "../../assistant/session";
 import type { AssistantConversations, ReasoningLevel } from "../../assistant/conversations";
-import { anthropicApiKeySetting, assistantBackendSetting, assistantThinkingOnSetting, assistantThinkingSetting, assistantOpenAiCompatibleKeySetting, assistantOpenAiCompatibleModelSetting, assistantOpenAiCompatibleUrlSetting, openAiApiKeySetting } from "../../ui/dashboard-settings";
+import { anthropicApiKeySetting, assistantBackendSetting, assistantThinkingOnSetting, assistantThinkingSetting, assistantOpenAiCompatibleKeySetting, assistantOpenAiCompatibleModelSetting, geminiKey, geminiModelSetting, assistantOpenAiCompatibleUrlSetting, openAiApiKeySetting } from "../../ui/dashboard-settings";
 import { type InputEvent } from "../../ui/gestures";
 import type { Layer, LayerContext } from "../../ui/layers";
 import type { MenuItem } from "../../ui/menu";
@@ -341,6 +341,8 @@ class AiChatLayer implements Layer {
           openAiCompatibleUrl: assistantOpenAiCompatibleUrlSetting.get(),
           openAiCompatibleKey: assistantOpenAiCompatibleKeySetting.get(),
           openAiCompatibleModel: assistantOpenAiCompatibleModelSetting.get(),
+          gemini: geminiKey(),
+          geminiModel: geminiModelSetting.get(),
         });
         return external || busy() || !llm || (!llm.effort && llm.provider !== "openai-compatible");
       }, onSelect: (ctx) => submenu(ctx, "Thinking", (["default", "off", "low", "medium", "high"] as ReasoningLevel[]).map((reasoning) => ({

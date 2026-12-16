@@ -11,6 +11,7 @@ export const ASSISTANT_MODEL_VALUES = [
   "sol",
   "astra",
   "qwen",
+  "gemini",
   "hermes",
   "openai-compatible",
 ] as const;
@@ -39,6 +40,10 @@ export type AssistantApiKeys = {
   openAiCompatibleUrl?: string;
   openAiCompatibleKey?: string;
   openAiCompatibleModel?: string;
+  /** Google's Gemini API (Google AI Studio key; a Google Cloud key with the Gemini API on works too). */
+  gemini?: string;
+  /** Empty: GEMINI_DEFAULT_MODEL. */
+  geminiModel?: string;
   /** Venice web search, applied only when the resolved root is Venice. */
   veniceWebSearch?: boolean;
 };
@@ -90,7 +95,14 @@ const MODEL_DEFINITIONS: Record<Exclude<AssistantModel, "auto">, ModelDefinition
   // Your own Hermes Agent (its API server), with its own tools and memory.
   hermes: { label: "Hermes agent", provider: "hermes", model: "hermes-agent" },
   "openai-compatible": { label: "OpenAI-compatible", provider: "openai-compatible", model: "custom" },
+  // Google's Gemini through its OpenAI-compatible API, so it shares that client and its tools.
+  gemini: { label: "Gemini", provider: "openai-compatible", model: "gemini" },
 };
+
+/** Google's OpenAI-compatible Gemini API root (also openai-chat.ts GEMINI_API_BASE_URL). */
+export const GEMINI_API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai";
+/** Google's alias for its newest Flash model: quick, cheap, good with tools. */
+export const GEMINI_DEFAULT_MODEL = "gemini-flash-latest";
 
 export function assistantModelLabel(value: AssistantModel): string {
   return value === "auto" ? "Auto" : MODEL_DEFINITIONS[value].label;
@@ -132,6 +144,11 @@ export function resolveAssistantModel(
     const baseUrl = keys.hermesUrl?.trim() ?? "";
     if (!baseUrl) return null;
     return { selection, provider: "hermes", model: definition.model, apiKey: keys.hermesKey?.trim() ?? "", baseUrl };
+  }
+  if (resolvedSelection === "gemini") {
+    const apiKey = keys.gemini?.trim() ?? "";
+    if (!apiKey) return null;
+    return { selection, provider: "openai-compatible", model: keys.geminiModel?.trim() || GEMINI_DEFAULT_MODEL, apiKey, baseUrl: GEMINI_API_BASE_URL };
   }
   if (definition.provider === "openai-compatible") {
     const baseUrl = keys.openAiCompatibleUrl?.trim() ?? "";

@@ -16,6 +16,8 @@ function sharedEnv() {
     assistantOpenAiCompatibleUrlSetting: { get: () => 'https://provider.example/api/v1' },
     assistantOpenAiCompatibleKeySetting: { get: () => 'compatible-key' },
     assistantOpenAiCompatibleModelSetting: { get: () => 'compatible-model' },
+    geminiKey: () => '',
+    geminiModelSetting: { get: () => '' },
     openAiApiKeySetting: { get: () => '' },
   };
   const fail = provider => () => { unexpected.push(provider); };

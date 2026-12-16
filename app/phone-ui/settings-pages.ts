@@ -14,9 +14,9 @@ import { openUiFontPage, uiFontLabel } from "./ui-font-page";
 import { telegramAnonymousSetting } from "../apps/telegram/telegram-settings";
 import { favoriteChatIds, MAX_FAVORITES, onFavoritesChanged, toggleFavoriteChat } from "../apps/telegram/telegram-favorites";
 import { appleHealthProblem, appleHealthSyncAvailable, connectAppleHealth } from "../health/apple-health-sync";
-import { navigateMiniMapStyleSetting, assistantModelSetting, assistantThinkingOnSetting, assistantThinkingSetting, bandHeightSetting, bandWidthSetting, farsiFontSetting, keepAwakeSetting, displayLayoutSetting, googleCloudApiKeySetting, googleCloudKey, googleMapsApiKeySetting, googleSpeechModelSetting, googleTranslateSetting, useGoogleTranslate, voiceProviderSetting, newNotificationDisplaySetting, screenTimeoutSetting, onAnySettingChanged, phoneInputStyleSetting, type PhoneInputStyle } from "../ui/dashboard-settings";
+import { navigateMiniMapStyleSetting, assistantThinkingOnSetting, assistantThinkingSetting, bandHeightSetting, bandWidthSetting, farsiFontSetting, keepAwakeSetting, displayLayoutSetting, googleCloudApiKeySetting, googleCloudKey, googleMapsApiKeySetting, googleSpeechModelSetting, googleTranslateSetting, useGoogleTranslate, voiceProviderSetting, newNotificationDisplaySetting, screenTimeoutSetting, onAnySettingChanged, phoneInputStyleSetting, type PhoneInputStyle } from "../ui/dashboard-settings";
 import { aiServerLine, openAiServerPage } from "./ai-server-settings";
-import { ASSISTANT_MODEL_CHOICES } from "../assistant/models";
+import { assistantLine, openAssistantPage } from "./assistant-page";
 import { healthShortcutSection } from "./health-shortcut";
 import { openChoicePage, openSettingsPage, openTextPage, type SettingsPageSpec, type SettingsRow, type SettingsSection } from "./settings-list";
 import { INPUT_STYLE_HINTS, type SettingsViewModel } from "./settings-view-model";
@@ -25,10 +25,6 @@ import { INPUT_STYLE_HINTS, type SettingsViewModel } from "./settings-view-model
  * The phone's Settings pages in the standard iPhone style (settings-list.ts): the root page,
  * opened by the gear under the mirror, and the pages its rows open.
  */
-
-/** The assistant model IDs the On-phone AI switch moves between (assistant/models.ts). */
-const ON_PHONE_MODEL = "qwen";
-const ASSISTANT_MODEL_AUTO = "auto";
 
 const INPUT_STYLE_LABELS: Record<PhoneInputStyle, string> = { watch: "Swipes", ring: "Ring" };
 const FAVORITE_KINDS: ReadonlyArray<[TelegramChatKind, string]> = [["chat", "Chats"], ["group", "Groups"], ["channel", "Channels"]];
@@ -87,11 +83,8 @@ export function settingsRootSpec(model: SettingsViewModel): SettingsPageSpec {
           header: "Services",
           rows: [
             { kind: "nav", label: "AI server", value: aiServerLine() === "Not set" ? "Not set" : "Set", open: openAiServerPage },
-            // The on-phone model (Apple Intelligence on iPhone): offline, for simple requests. Off goes back to Auto.
-            ...(ASSISTANT_MODEL_CHOICES.includes(ON_PHONE_MODEL) ? [{
-              kind: "switch" as const, label: "On-phone AI", on: assistantModelSetting.get() === ON_PHONE_MODEL,
-              set: (on: boolean) => assistantModelSetting.set(on ? ON_PHONE_MODEL : ASSISTANT_MODEL_AUTO),
-            }] : []),
+            // Which model answers: your server, on-phone, Gemini or Auto, a tap each way.
+            { kind: "nav", label: "Assistant", value: assistantLine(), open: openAssistantPage },
             { kind: "switch", label: "AI thinking", on: assistantThinkingOnSetting.get(), set: (on: boolean) => assistantThinkingOnSetting.set(on) },
             ...(assistantThinkingOnSetting.get() ? [{ kind: "nav" as const, label: "Thinking level", value: assistantThinkingSetting.displayValue(), open: () => openEnumPage(assistantThinkingSetting) }] : []),
             { kind: "nav", label: "Destinations", open: openDestinationsPage },

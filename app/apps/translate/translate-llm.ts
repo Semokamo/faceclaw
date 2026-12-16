@@ -11,7 +11,7 @@ import { resolveAssistantModel, type ResolvedAssistantModel } from "../../assist
 import { type LlmStreamHandle, type LlmStreamOptions } from "../../assistant/llm-protocol";
 import {
   anthropicApiKeySetting, assistantModelSetting, assistantOpenAiCompatibleKeySetting,
-  assistantOpenAiCompatibleModelSetting, assistantOpenAiCompatibleUrlSetting, openAiApiKeySetting,
+  assistantOpenAiCompatibleModelSetting, geminiKey, geminiModelSetting, assistantOpenAiCompatibleUrlSetting, openAiApiKeySetting,
 } from "../../ui/dashboard-settings";
 import { buildTranslateUserMessage, translateSystemPrompt } from "../../prompts";
 import { type TranslationTurn } from "./translation-model";
@@ -30,6 +30,8 @@ export function resolveTranslationModel(): ResolvedAssistantModel | null {
     openAiCompatibleUrl: assistantOpenAiCompatibleUrlSetting.get(),
     openAiCompatibleKey: assistantOpenAiCompatibleKeySetting.get(),
     openAiCompatibleModel: assistantOpenAiCompatibleModelSetting.get(),
+    gemini: geminiKey(),
+    geminiModel: geminiModelSetting.get(),
   });
 }
 

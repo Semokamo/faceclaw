@@ -48,7 +48,7 @@ import {
   assistantThinkingOnSetting,
   openWebUiMemorySetting,
   assistantOpenAiCompatibleKeySetting,
-  assistantOpenAiCompatibleModelSetting,
+  assistantOpenAiCompatibleModelSetting, geminiKey, geminiModelSetting,
   assistantOpenAiCompatibleUrlSetting,
   assistantSkipConfirmationSetting,
   veniceWebSearchSetting,
@@ -2043,6 +2043,7 @@ class Shell {
     const model = this.getAssistantConversations().current().model;
     if (model === "hermes") return "Set the Hermes URL in Settings > Assistant.";
     if (model === "openai-compatible") return "Set the compatible API URL and model ID in Settings > Assistant.";
+    if (model === "gemini") return "Add a Gemini key on the phone: Settings > Assistant > Gemini.";
     return global.isIOS ? "Configure an assistant model in Settings." : "Set an API key or download the on-phone model in Settings.";
   }
 
@@ -2103,6 +2104,8 @@ class Shell {
       openAiCompatibleUrl: assistantOpenAiCompatibleUrlSetting.get(),
       openAiCompatibleKey: assistantOpenAiCompatibleKeySetting.get(),
       openAiCompatibleModel: assistantOpenAiCompatibleModelSetting.get(),
+      gemini: geminiKey(),
+      geminiModel: geminiModelSetting.get(),
       veniceWebSearch: veniceWebSearchSetting.get(),
     });
     if (!llm) return null;
@@ -2119,7 +2122,7 @@ class Shell {
       // Thinking on at the model's default level: your own server may not think unless asked.
       llm.effort = "medium";
     }
-    if (llm.provider === "openai-compatible") llm.memory = openWebUiMemorySetting.get();
+    if (llm.selection === "openai-compatible") llm.memory = openWebUiMemorySetting.get();
     return { kind: "direct", llm };
   }
 

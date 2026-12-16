@@ -106,7 +106,7 @@ async function listModels(url: string, key: string): Promise<string[]> {
 }
 
 /** Pick a model from the server's list (a checkmark page), or type one. */
-function openModelPage(options: { title: string; current: () => string; allowDefault: boolean; url: string; key: string; set: (model: string) => void }): void {
+export function openModelPage(options: { title: string; current: () => string; allowDefault: boolean; url: string; key: string; set: (model: string) => void }): void {
   openChoicePage<string>({
     title: options.title,
     current: options.current,
