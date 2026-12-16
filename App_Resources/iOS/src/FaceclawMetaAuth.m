@@ -16,6 +16,14 @@ static NSString *const kBlobsDecryptUrl = @"https://meta.graph.meta.com/webview_
 static NSString *const kLoginUrl = @"https://ar-genai.graph.meta.com/login";
 static NSString *const kAuthEntryBase =
     @"https://auth.meta.com/?native_app_id=388177446008673&source_app_id=388177446008673&native_sso_etoken=";
+/**
+ * The sign-in page presents as desktop Safari: as an iPhone in-app browser, Meta's "Continue as …"
+ * step ends on "This content is no longer available" (it hands off to Meta's apps), while the
+ * desktop clients this follows (kinesis on the Mac, air-gestures on Linux) get the flow that ends
+ * on the fb-viewapp:// callback.
+ */
+static NSString *const kDesktopUserAgent =
+    @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
 static NSString *const kPairHost = @"https://graph.facebook-hardware.com";
 static NSString *const kUniverse = @"ar";
 static NSString *const kPairProtocolVersion = @"3";
@@ -138,6 +146,8 @@ static UIViewController *TopController(void) {
     config.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
     _web = [[WKWebView alloc] initWithFrame:self.view.bounds configuration:config];
     _web.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _web.customUserAgent = kDesktopUserAgent;
+    _web.allowsBackForwardNavigationGestures = YES;
     _web.navigationDelegate = self;
     // Meta's "Continue as …" opens a new window: it loads here instead (as kinesis does).
     _web.UIDelegate = self;
