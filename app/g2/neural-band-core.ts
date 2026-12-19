@@ -101,18 +101,18 @@ export function handwritingDialogPhase(
 ): { phase: "starting" | "ready" | "stopped"; message: string } {
   switch (phase) {
     case "preparing":
-      return { phase: "starting", message: "Switching the band to handwriting…" };
+      return { phase: "starting", message: "Switching the band to writing…" };
     case "ready":
       return { phase: "ready", message: "" };
     default:
       if (problem?.includes(NO_MODEL_CONTROLS)) return { phase: "stopped", message: NO_HANDWRITING_FIRMWARE };
-      return { phase: "stopped", message: problem ? `Handwriting stopped: ${problem}` : "Handwriting stopped." };
+      return { phase: "stopped", message: problem ? `Writing stopped: ${problem}` : "Writing stopped." };
   }
 }
 
 /** BAND_NO_MODEL_CONTROLS (BandModelCapture.kt): the band's firmware has no handwriting controls. */
 const NO_MODEL_CONTROLS = "model controls are unavailable on this band";
-export const NO_HANDWRITING_FIRMWARE = "This band's firmware has no handwriting controls. A newer band firmware may add them.";
+export const NO_HANDWRITING_FIRMWARE = "This band's firmware has no writing controls. A newer band firmware may add them.";
 
 /** The band's name, or a generic one before it has said. */
 export function neuralBandName(status: NeuralBandStatus): string {

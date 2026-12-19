@@ -72,8 +72,12 @@
                     <Switch col="1" checked="{{ haptics }}" verticalAlignment="center" margin="0" />
                 </GridLayout>
                 <GridLayout columns="*,auto" class="m-t-4">
-                    <Label col="0" text="Double dot to write (two quick taps on a surface)" textWrap="true" verticalAlignment="center" />
+                    <Label col="0" text="Double dot for send options (two quick taps while writing)" textWrap="true" verticalAlignment="center" />
                     <Switch col="1" checked="{{ doubleDot }}" verticalAlignment="center" margin="0" />
+                </GridLayout>
+                <GridLayout columns="*,auto" class="m-t-4">
+                    <Label col="0" text="Screen off: index hold writes to the AI" textWrap="true" verticalAlignment="center" />
+                    <Switch col="1" checked="{{ sleepWrite }}" verticalAlignment="center" margin="0" />
                 </GridLayout>
 
                 <Label text="Gestures" class="h2 pairing-section m-t-16" />

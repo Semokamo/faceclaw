@@ -155,9 +155,8 @@ class LauncherGridLayer implements Layer {
       this.grid.resetSelection();
       return false;
     }
-    // Return to the top grid before launching, so the launcher never
-    // shows (even briefly) stale folder contents when re-entered.
-    if (this.currentFolder !== null) this.exitFolder();
+    // The folder stays open, so backing out of the app returns to it (entries() re-reads the
+    // folder on every paint, so it never shows stale contents).
     this.grid.enterRowMode();
     await this.options.launchApp(entry.appId);
     return true;

@@ -155,12 +155,6 @@ export type ShellWindow = {
    */
   takesBandHold?: () => boolean;
   /**
-   * The band's double dot (two quick dots written on a surface): start writing in the app's
-   * own way (AI Chat's draft, a Telegram message). False: the shell opens the Handwriting
-   * dialog, aimed at the assistant (a quick question).
-   */
-  startHandwriting?: () => boolean;
-  /**
    * True when the window gives swipe-left / swipe-right (watch directional
    * input) a meaning; otherwise the shell forwards directionalFallback(event).
    */
@@ -1990,12 +1984,30 @@ class Shell {
       return this.openHandwritingInput();
     } catch (error) {
       console.error("handwriting failed to start", error);
-      this.showAlert(`Handwriting failed: ${String((error as Error)?.message ?? error)}`);
+      this.showAlert(`Writing failed: ${String((error as Error)?.message ?? error)}`);
       return true;
     }
   }
 
-  private openHandwritingInput(askAssistant = false): boolean {
+  /**
+   * Screen off, the band's index hold (Screen off: hold to ask AI): Write aimed at the
+   * assistant, the dialog alone on a dark screen. Closed without asking, the screen goes back
+   * off; asked, it stays on for the answer (then times out as usual).
+   */
+  writeToAssistantFromSleep(): boolean {
+    if (this.screenOn || !this.config.handwritingSource?.() || !this.isAssistantAvailable()) return false;
+    this.wake("window");
+    let opened = false;
+    try {
+      opened = this.openHandwritingInput(true, true);
+    } catch (error) {
+      console.error("writing failed to start", error);
+    }
+    if (!opened) this.sleepKeepingPlace();
+    return opened;
+  }
+
+  private openHandwritingInput(askAssistant = false, fromSleep = false): boolean {
     const source = this.config.handwritingSource?.();
     if (!source || !this.screenOn || this.activeVoiceLayer || this.activeKeyboardLayer || this.activeHandwritingLayer) return false;
     if (!this.stack.isAtBase()) return false;
@@ -2010,6 +2022,15 @@ class Shell {
           this.activeHandwritingLayer = null;
           this.noteUserActivity();
         }
+        // Opened from sleep and closed without asking: back to sleep. (Sending starts the
+        // assistant's turn after this, so look once it has settled.)
+        if (fromSleep) {
+          setTimeout(() => {
+            if (this.screenOn && !this.assistantLayer && !this.assistantSession?.isTurnActive() && this.stack.isAtBase()) {
+              this.sleepKeepingPlace();
+            }
+          }, 0);
+        }
       },
       dismiss: () => {
         this.stack.remove(layer);
@@ -2019,36 +2040,12 @@ class Shell {
       defaultTargetIndex: !askAssistant && this.foregroundWindow()?.receiveTextInput && appIndex >= 0 ? appIndex : 0,
       wordLists: this.config.handwritingWordLists,
       preferences: this.config.handwritingPreferences,
+      blankBehind: fromSleep,
     });
     this.activeHandwritingLayer = layer;
     this.stack.push(layer);
     this.config.requestShellRender();
     return true;
-  }
-
-  /**
-   * The band's double dot outside any writing: write in the foreground app (AI Chat, a
-   * Telegram chat), else a quick question for the assistant in the Handwriting dialog.
-   * Wakes the screen first. Returns whether writing opened.
-   */
-  startHandwritingShortcut(): boolean {
-    if (!this.screenOn) {
-      this.wake("window");
-      if (!this.screenOn) return false;
-    }
-    this.noteUserActivity();
-    if (this.activeVoiceLayer || this.activeKeyboardLayer || this.activeHandwritingLayer) return false;
-    if (!this.stack.isAtBase()) {
-      this.stack.clearToBase();
-      this.config.requestShellRender();
-    }
-    if (this.foregroundWindow()?.startHandwriting?.()) return true;
-    try {
-      return this.openHandwritingInput(true);
-    } catch (error) {
-      console.error("handwriting failed to start", error);
-      return false;
-    }
   }
 
   /** The band's recognizer and the writer's choices, for an app that writes by hand in its own window (AI Chat), or null. */
@@ -2424,7 +2421,7 @@ class Shell {
       // Not over the spoken assistant (a wakeword conversation) or a voice dialog: there
       // the wearer is already talking.
       ...(this.isHandwritingAvailable() && !this.assistantLayer && !this.activeVoiceLayer ? [{
-        label: "Handwriting",
+        label: "Write",
         onSelect: (ctx: LayerContext) => {
           // Aimed at the foreground window, like Voice input.
           layer.keepWindowFocus = true;
@@ -2452,8 +2449,10 @@ class Shell {
         },
       }] : []),
     ];
-    // On the app's options when there are some, else on Brightness: past App switcher.
-    const initialSelection = 1;
+    // On the hub, on Write (the band is there to write with); elsewhere on the app's options
+    // when there are some, else on Brightness: past App switcher.
+    const writeIndex = items.findIndex((item) => item.label === "Write");
+    const initialSelection = foreground.windowId === HOME_WINDOW_ID && writeIndex >= 0 ? writeIndex : 1;
     // Closing the menu (back) returns to the app it was opened over.
     const layer = new ShellOverlayMenuLayer(items, undefined, () => this.returnFocusToWindow());
     layer.selectItem(initialSelection);

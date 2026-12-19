@@ -7,6 +7,7 @@ import {
   neuralBandEnabledSetting,
   neuralBandHapticsSetting,
   neuralBandDoubleDotSetting,
+  neuralBandSleepWriteSetting,
   neuralBandTwistScrollSetting,
   neuralBandTwistSetting,
 } from "../ui/dashboard-settings";
@@ -82,7 +83,7 @@ export class NeuralBandViewModel extends Observable {
     for (const property of [
       "statusLine", "supportedVisibility", "unsupportedVisibility", "bandVisibility", "bandTitle", "bandDetail",
       "handLabel", "handVisibility", "metaLabel", "metaButtonLabel", "metaDetail", "scanLabel", "pairVisibility",
-      "emptyScanVisibility", "reconnectVisibility", "enabled", "twist", "twistScroll", "haptics", "doubleDot", "notice", "noticeVisibility",
+      "emptyScanVisibility", "reconnectVisibility", "enabled", "twist", "twistScroll", "haptics", "doubleDot", "sleepWrite", "notice", "noticeVisibility",
       "pairStatusVisibility", "claimVisibility", "importVisibility", "importLabel",
     ] as const) {
       this.notifyPropertyChange(property, this[property]);
@@ -133,7 +134,7 @@ export class NeuralBandViewModel extends Observable {
     const battery = neuralBandBatteryText(this.status);
     if (battery) parts.push(`battery ${battery}`);
     if (this.status.firmware) parts.push(`firmware ${this.status.firmware}`);
-    if (this.status.handwritingUnsupported) parts.push("no handwriting on this firmware");
+    if (this.status.handwritingUnsupported) parts.push("no writing on this firmware");
     parts.push(this.status.claimed ? "claimed by this phone" : "not claimed yet");
     return parts.join(" · ");
   }
@@ -326,6 +327,14 @@ export class NeuralBandViewModel extends Observable {
     if (value !== neuralBandTwistScrollSetting.get()) neuralBandTwistScrollSetting.set(value);
   }
 
+  get sleepWrite(): boolean {
+    return neuralBandSleepWriteSetting.get();
+  }
+
+  set sleepWrite(value: boolean) {
+    if (value !== neuralBandSleepWriteSetting.get()) neuralBandSleepWriteSetting.set(value);
+  }
+
   get doubleDot(): boolean {
     return neuralBandDoubleDotSetting.get();
   }
@@ -345,15 +354,15 @@ export class NeuralBandViewModel extends Observable {
   get gestureHelp(): string {
     return [
       "Index pinch: select",
-      "Index pinch and hold: the menu (the app's options, voice, handwriting, close app)",
+      "Index pinch and hold: the menu (the app's options, write, voice, close app)",
       "Index pinch and twist (if on): scroll",
       "Middle pinch: back",
       "Middle double pinch: the hub",
       "Middle pinch and hold: screen off",
-      "Screen off: index or middle double pinch turns it on",
+      "Screen off: index or middle double pinch turns it on; index pinch and hold (if on): Write to the AI",
       "Thumb swipe: move up, down, left or right",
-      "Handwriting: index pinch: done, middle pinch: auto, middle hold: language. Swipe left to erase, right for a space.",
-      "Two quick taps on a surface (if on): start writing; again while writing: send options",
+      "Write: index pinch: done, middle pinch: auto, middle hold: language. Swipe left to erase, right for a space.",
+      "Writing: two quick taps on the surface (if on): send options",
     ].join("\n");
   }
 }

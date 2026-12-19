@@ -96,7 +96,7 @@ test('the dialog starts the source, follows its phase and shows what is written'
   assert.deepEqual(h.log, ['start']);
   assert.match(h.status().status, /Starting the Neural Band/);
   h.phase('ready', '');
-  assert.equal(h.status().title, 'Handwriting · English · Auto');
+  assert.equal(h.status().title, 'Write · English · Auto');
   assert.equal(h.status().status, '');
   h.write('hello');
   assert.equal(h.status().text, 'hello');
@@ -121,16 +121,26 @@ test('back (or another index hold) from the options returns to writing; Discard 
   h.write('draft');
   h.indexHold();
   h.input('double-click');
-  assert.equal(h.status().title, 'Handwriting · English · Auto');
+  assert.equal(h.status().title, 'Write · English · Auto');
   h.indexHold();
   h.indexHold();
-  assert.equal(h.status().title, 'Handwriting · English · Auto');
+  assert.equal(h.status().title, 'Write · English · Auto');
   h.indexHold();
   // Send x2, Write Farsi, Capital letter, Keep writing, Discard.
   for (let i = 0; i < 4; i++) h.input('scroll-down');
   h.input('click');
   assert.deepEqual(h.sent, []);
-  assert.deepEqual(h.log, ['start', 'dismiss', 'stop', 'closed']);
+  // Each return to writing hands the band the text as it is (what it saw meanwhile was dropped).
+  assert.deepEqual(h.log, ['start', 'setText:"draft"', 'setText:"draft"', 'dismiss', 'stop', 'closed']);
+});
+
+test('nothing written while the options are open is kept', () => {
+  const h = fixture();
+  h.write('draft');
+  h.indexHold();
+  h.write('draftxyz');
+  h.indexHold();
+  assert.equal(h.status().text, 'draft');
 });
 
 test('a middle tap closes; with nothing written the options start past the send rows', () => {
@@ -151,13 +161,13 @@ test('index double tap switches autocorrect, a tap opens the options, middle hol
   h.phase('ready', '');
   h.hold();
   assert.equal(h.status().status, 'Farsi');
-  assert.equal(h.status().title, 'Handwriting · Farsi · Auto');
+  assert.equal(h.status().title, 'Write · Farsi · Auto');
   // A tap then an index double tap is that double tap: Auto switches, no options open.
   h.input('click');
   h.input('double-click', { index: true });
   runTimers();
   assert.equal(h.status().status, 'Auto off');
-  assert.equal(h.status().title, 'Handwriting · Farsi · Auto off');
+  assert.equal(h.status().title, 'Write · Farsi · Auto off');
   assert.deepEqual(h.savedPreferences.at(-1), { farsi: true, autocorrect: false });
   // A tap on its own opens the options.
   h.input('click');
@@ -172,7 +182,7 @@ test('two quick index taps count as the double tap: Auto switches, no options', 
   h.input('click');
   h.input('click');
   runTimers();
-  assert.equal(h.status().title, 'Handwriting · English · Auto off');
+  assert.equal(h.status().title, 'Write · English · Auto off');
 });
 
 test('Capital letter makes the next written letter a capital, once', () => {

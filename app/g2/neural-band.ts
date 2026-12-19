@@ -17,6 +17,7 @@ import { noteBandGesture } from "../ui/band-gesture";
 import { neuralBand, type NeuralBandEvent, type NeuralBandStatus } from "../native/neural-band";
 import {
   neuralBandDoubleDotSetting,
+  neuralBandSleepWriteSetting,
   neuralBandEnabledSetting,
   neuralBandHapticsSetting,
   neuralBandTwistScrollSetting,
@@ -47,9 +48,6 @@ const WAKE_TAP_GAP_MS = 700;
 /** How long a single tap waits for a double tap before it counts (the band sends both). */
 const TAP_WAIT_MS = 400;
 
-/** After the band stopped its handwriting model on its own, how long before watching for the double dot again. */
-const WATCH_RETRY_MS = 10_000;
-
 export class NeuralBandRemote implements HandwritingSource {
   readonly name = "Neural Band";
   /** The open Handwriting dialog, while the band's handwriting model is ours. */
@@ -70,12 +68,6 @@ export class NeuralBandRemote implements HandwritingSource {
   /** Screen off: when a lone middle tap came (0: none waiting for its pair). */
   private lastMiddleTapAtMs = 0;
   private lastHaptics: boolean | null = null;
-  /**
-   * The handwriting model is on with no one writing, watching for the double dot (Double dot
-   * to write). A Handwriting dialog that opens takes it over as it is.
-   */
-  private watching = false;
-  private watchRetry: ReturnType<typeof setTimeout> | null = null;
   private readonly dots = new DoubleDotDetector();
   /** The band's text at its last handwriting event (sources without symbols: what was added). */
   private lastText = "";
@@ -103,9 +95,6 @@ export class NeuralBandRemote implements HandwritingSource {
 
   start(listener: HandwritingListener): string | null {
     if (this.status.state !== "connected") return "Connect the Neural Band first.";
-    // Already on for the double dot: the band sends no new "ready", so say it here.
-    const alreadyOn = this.watching && this.status.handwritingPhase === "ready";
-    this.watching = false;
     try {
       neuralBand.setHandwriting(true);
     } catch (error) {
@@ -115,10 +104,6 @@ export class NeuralBandRemote implements HandwritingSource {
     this.lastCharacterAtMs = 0;
     this.lastText = "";
     this.host.appendLog("Neural Band: handwriting on");
-    if (alreadyOn) {
-      const ready = handwritingDialogPhase("ready", undefined);
-      setTimeout(() => { if (this.handwritingListener === listener) listener.phase(ready.phase, ready.message); }, 0);
-    }
     return null;
   }
 
@@ -129,50 +114,12 @@ export class NeuralBandRemote implements HandwritingSource {
   stop(): void {
     if (!this.handwritingListener) return;
     this.handwritingListener = null;
-    // Kept on to watch for the double dot.
-    if (this.wantsWatching()) {
-      this.watching = true;
-      this.clearBandText();
-      return;
-    }
     this.host.appendLog("Neural Band: handwriting off");
     try {
       neuralBand.setHandwriting(false);
     } catch {
       // Disconnected meanwhile: the next connection puts the band's model back.
     }
-  }
-
-  private wantsWatching(): boolean {
-    return neuralBandDoubleDotSetting.get() && neuralBandEnabledSetting.get() && this.status.state === "connected" &&
-      !this.status.handwritingUnsupported;
-  }
-
-  /** Switch the handwriting model on or off for the double dot, unless someone is writing. */
-  private updateWatching(): void {
-    if (this.handwritingListener) return;
-    const want = this.wantsWatching() && this.watchRetry === null;
-    if (want === this.watching) return;
-    this.watching = want;
-    try {
-      neuralBand.setHandwriting(want);
-      if (want) this.clearBandText();
-      this.host.appendLog(`Neural Band: double dot ${want ? "on" : "off"}`);
-    } catch {
-      this.watching = false;
-    }
-  }
-
-  private clearBandText(): void {
-    this.lastText = "";
-    neuralBand.setHandwritingText("");
-  }
-
-  /** Two quick dots with no one writing: start writing where it makes sense. */
-  private openWritingFromDots(): void {
-    this.host.appendLog("Neural Band: double dot");
-    if (!this.takesInput()) return;
-    this.runOnShell(() => shell.startHandwritingShortcut(), "double dot");
   }
 
   /** Push changed settings to the band, and connect or disconnect it to match "enabled". */
@@ -205,7 +152,6 @@ export class NeuralBandRemote implements HandwritingSource {
       if (enabled) neuralBand.connect();
       else neuralBand.disconnect();
     }
-    this.updateWatching();
   }
 
   private handleEvent(event: NeuralBandEvent): void {
@@ -217,11 +163,8 @@ export class NeuralBandRemote implements HandwritingSource {
         if (previous.state !== status.state) {
           this.host.appendLog(`Neural Band: ${status.state}${status.message ? ` (${status.message})` : ""}`);
           if (status.state !== "connected") this.releaseHolds();
-          // A new link starts with the model off.
-          this.watching = false;
         }
         this.updateBattery(status);
-        this.updateWatching();
         return;
       }
       case "log":
@@ -238,13 +181,7 @@ export class NeuralBandRemote implements HandwritingSource {
         const written = event.symbol ? event.symbol.symbol
           : event.text.startsWith(previous) ? event.text.slice(previous.length) : "";
         const doubleDot = neuralBandDoubleDotSetting.get() && this.dots.symbol(written, now);
-        if (!this.handwritingListener) {
-          if (!this.watching) return;
-          // Nothing is kept while watching.
-          this.clearBandText();
-          if (doubleDot) this.openWritingFromDots();
-          return;
-        }
+        if (!this.handwritingListener) return;
         this.lastCharacterAtMs = now;
         if (doubleDot) {
           // The send options. The second dot never shows; the first one is erased.
@@ -267,11 +204,7 @@ export class NeuralBandRemote implements HandwritingSource {
       case "handwriting-state": {
         if (event.problem) this.host.appendLog(`Neural Band: handwriting ${event.phase}: ${event.problem}`);
         const listener = this.handwritingListener;
-        if (!listener) {
-          // The band ended the watch on its own: try again in a while, not at once.
-          if (this.watching && (event.phase === "finished" || event.phase === "idle")) this.retryWatchLater();
-          return;
-        }
+        if (!listener) return;
         const dialog = handwritingDialogPhase(event.phase, event.problem);
         listener.phase(dialog.phase, dialog.message);
         // The band ended it on its own (a refused setting, silence, a dropped link).
@@ -281,15 +214,6 @@ export class NeuralBandRemote implements HandwritingSource {
       default:
         return;
     }
-  }
-
-  private retryWatchLater(): void {
-    this.watching = false;
-    if (this.watchRetry !== null) return;
-    this.watchRetry = setTimeout(() => {
-      this.watchRetry = null;
-      this.updateWatching();
-    }, WATCH_RETRY_MS);
   }
 
   private handleGesture(gesture: string, finger: number | undefined): void {
@@ -303,6 +227,11 @@ export class NeuralBandRemote implements HandwritingSource {
     // standby on, only the middle finger reaches the band at all.)
     if (!shell.isScreenOn()) {
       if (!this.takesInput()) return;
+      // An index hold (Screen off: hold to ask AI): Write for the assistant, on its own.
+      if (gesture === "hold" && finger !== NEURAL_BAND_MIDDLE_FINGER && neuralBandSleepWriteSetting.get()) {
+        this.runOnShell(() => shell.writeToAssistantFromSleep(), "write to AI");
+        return;
+      }
       // The band may report a middle double tap as two middle taps: those wake too.
       const now = Date.now();
       const middleTap = gesture === "tap" && finger === NEURAL_BAND_MIDDLE_FINGER;

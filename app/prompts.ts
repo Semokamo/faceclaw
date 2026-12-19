@@ -43,6 +43,25 @@ export function describeAssistantContext(ctx: AssistantContext): string {
   return `Context: ${parts.join(" ")}`;
 }
 
+/** Words that make the glasses' own state (battery, display) worth telling the on-phone model. */
+const DEVICE_STATE_WORDS = /battery|charge|screen|display|glasses|status|باتری|شارژ|صفحه|عینک/i;
+
+/**
+ * The on-phone model's user message: a short, labelled background line first, then the
+ * request, last. Given the glasses' state after the request, Apple's small model answered
+ * that instead ("I'm functioning normally" to a joke), so the state goes only to requests
+ * about it.
+ */
+export function localModelUserMessage(text: string, ctx: AssistantContext): string {
+  const parts = [`Current time: ${ctx.localTime}.`];
+  if (ctx.foregroundApp) parts.push(`Open app: ${ctx.foregroundTitle || ctx.foregroundApp}.`);
+  if (DEVICE_STATE_WORDS.test(text)) {
+    parts.push(`Glasses display: ${ctx.screenOn ? "on" : "off"}.`);
+    if (ctx.headsetBattery !== null) parts.push(`Glasses battery: ${ctx.headsetBattery}%.`);
+  }
+  return `(Background, only if the request needs it: ${parts.join(" ")})\n\n${text}`;
+}
+
 /** System prompt for the dictation-refinement (voice continuation) flow. */
 export const REFINE_SYSTEM_PROMPT =
   "You edit dictated text. The user dictated a message, then dictated a follow-up. " +

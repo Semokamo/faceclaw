@@ -81,7 +81,7 @@ class NoteLayer implements Layer {
     };
     return new MenuLayer("Note", [
       { label: "Add by voice", onSelect: add(true) },
-      { label: "Add by handwriting", onSelect: add(false) },
+      { label: "Add by writing", onSelect: add(false) },
       {
         label: "Delete",
         onSelect: (ctx) => {
@@ -101,7 +101,7 @@ export function createNotesAppWindow(options: InProcessAppOptions): InProcessWin
   const setTarget = (next: Target) => { target = next; };
   const items = (): MenuItem[] => [
     { label: "New note (voice)", onSelect: () => { target = { kind: "new" }; startInput(true); } },
-    { label: "New note (handwriting)", onSelect: () => { target = { kind: "new" }; startInput(false); } },
+    { label: "New note (write)", onSelect: () => { target = { kind: "new" }; startInput(false); } },
     ...listNotes().map((note) => ({
       label: preview(note),
       onSelect: (ctx: LayerContext) => ctx.stack.push(new NoteLayer(note.id, setTarget)),

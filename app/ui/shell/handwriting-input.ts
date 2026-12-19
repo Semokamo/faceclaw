@@ -64,6 +64,8 @@ export type HandwritingInputLayerOptions = {
   /** Dictionaries for autocorrect and Finglish (none: words are kept as written). */
   wordLists?: WordLists;
   preferences?: HandwritingPreferences;
+  /** Opened over a sleeping screen: the dialog alone, on black. */
+  blankBehind?: boolean;
 };
 
 /** Drawn where the next letter goes, while that is inside the text. */
@@ -114,6 +116,7 @@ export class HandwritingInputLayer implements Layer {
   private readonly sendTargets: VoiceSendTarget[];
   private readonly defaultIndex: number;
   private readonly preferences: HandwritingPreferences | undefined;
+  private readonly blankBehind: boolean;
 
   constructor(options: HandwritingInputLayerOptions) {
     this.actions = options.actions;
@@ -122,11 +125,12 @@ export class HandwritingInputLayer implements Layer {
     this.dismiss = options.dismiss;
     this.sendTargets = options.sendTargets;
     this.preferences = options.preferences;
+    this.blankBehind = options.blankBehind ?? false;
     const saved = this.preferences?.load() ?? { farsi: false, autocorrect: true };
     this.composer = new HandwritingComposer(options.wordLists ?? NO_WORD_LISTS, saved.autocorrect, saved.farsi);
     this.defaultIndex = Math.min(Math.max(0, options.defaultTargetIndex ?? 0), Math.max(0, this.sendTargets.length - 1));
     this.menu = createInputDialogMenu(this.menuRows(), this.defaultIndex);
-    this.status = `Starting the ${this.source.name}'s handwriting…`;
+    this.status = `Starting the ${this.source.name}'s writing…`;
     const problem = this.source.start({
       middleHold: () => {
         if (this.closed || this.mode !== "writing") return;
@@ -142,13 +146,14 @@ export class HandwritingInputLayer implements Layer {
         this.cancelPendingTap();
         this.toggleAutocorrect();
       },
+      // Nothing is written while the options are open (backToWriting hands the band the text back).
       text: (text) => {
-        if (this.closed || this.usingSymbols || text === this.rawText) return;
+        if (this.closed || this.mode === "send" || this.usingSymbols || text === this.rawText) return;
         this.rawText = text;
         this.actions.requestRender();
       },
       symbol: (index, symbol, letters) => {
-        if (this.closed) return;
+        if (this.closed || this.mode === "send") return;
         if (!this.usingSymbols) {
           this.usingSymbols = true;
           this.composer.clear();
@@ -190,9 +195,9 @@ export class HandwritingInputLayer implements Layer {
     ];
   }
 
-  /** The title, with what the writer has chosen: "Handwriting · Farsi · Auto". */
+  /** The title, with what the writer has chosen: "Write · Farsi · Auto". */
   private title(): string {
-    return `Handwriting · ${this.composer.farsi ? "Farsi" : "English"} · ${this.composer.autocorrect ? "Auto" : "Auto off"}`;
+    return `Write · ${this.composer.farsi ? "Farsi" : "English"} · ${this.composer.autocorrect ? "Auto" : "Auto off"}`;
   }
 
   /** The text, with a caret mark where the next letter goes when that isn't the end. */
@@ -211,6 +216,7 @@ export class HandwritingInputLayer implements Layer {
 
   paint(_ctx: LayerContext, paintBelow: () => GrayImage): GrayImage {
     const image = paintBelow();
+    if (this.blankBehind) image.clear();
     if (this.mode === "send") {
       this.menu.setItems(this.menuRows());
       paintInputDialog(image, { title: "Options", status: "", text: this.message, menu: this.menu, low: true });
@@ -336,6 +342,8 @@ export class HandwritingInputLayer implements Layer {
 
   private backToWriting(): void {
     this.mode = "writing";
+    // What the band recognized meanwhile was dropped: carry on from the text as it is.
+    this.source.setText(this.text);
     this.actions.requestRender();
   }
 

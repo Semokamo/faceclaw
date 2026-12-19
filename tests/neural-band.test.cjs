@@ -89,8 +89,8 @@ test("the handwriting dialog follows the band model's phases", () => {
   assert.equal(handwritingDialogPhase("preparing").phase, "starting");
   assert.deepEqual(handwritingDialogPhase("ready"), { phase: "ready", message: "" });
   assert.deepEqual(handwritingDialogPhase("restoring", "the band did not answer a model request"),
-    { phase: "stopped", message: "Handwriting stopped: the band did not answer a model request" });
-  assert.deepEqual(handwritingDialogPhase("idle"), { phase: "stopped", message: "Handwriting stopped." });
+    { phase: "stopped", message: "Writing stopped: the band did not answer a model request" });
+  assert.deepEqual(handwritingDialogPhase("idle"), { phase: "stopped", message: "Writing stopped." });
 });
 
 test("a band without handwriting controls gets a plain explanation", () => {

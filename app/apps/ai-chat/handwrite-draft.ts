@@ -78,7 +78,7 @@ export class HandwriteDraft {
       indexDoubleTap: () => this.toggleAutocorrect(),
     };
     this.active = true;
-    this.status = `Starting the ${kit.source.name}'s handwriting…`;
+    this.status = `Starting the ${kit.source.name}'s writing…`;
     const problem = kit.source.start(listener);
     if (problem) {
       this.active = false;

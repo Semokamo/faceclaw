@@ -159,7 +159,7 @@ test('iOS assistant runs the on-device model through the shared tool loop, resum
   };
   const mocks = {
     './bridge-client': { assistantBridge: {} }, './tool-relevance': { relevantTools: (specs) => specs }, './tool-registry': { toolRegistry: registry },
-    '../prompts': { ASSISTANT_SYSTEM_PROMPT_BASE: 'base prompt', buildAssistantSystemPrompt: () => 'cloud prompt', describeAssistantContext: () => 'Context: now' },
+    '../prompts': { ASSISTANT_SYSTEM_PROMPT_BASE: 'base prompt', buildAssistantSystemPrompt: () => 'cloud prompt', describeAssistantContext: () => 'Context: now', localModelUserMessage: (text) => `(Background: now)\n\n${text}` },
   };
   const load = loader({ global: { isIOS: true, isAndroid: false }, FaceclawSystemLanguageModel: native.cls, setTimeout, clearTimeout }, mocks);
   mocks['../native/local-llm'] = load('app/native/local-llm.ios.ts');
@@ -172,7 +172,7 @@ test('iOS assistant runs the on-device model through the shared tool loop, resum
   assert.equal(native.instances.length, 1);
   const generation = native.instances[0];
   assert.equal(generation.request.system, 'base prompt', 'the local provider keeps the system prompt stable');
-  assert.equal(generation.request.prompt, 'Set a one-minute timer\n\n(Context: now)');
+  assert.equal(generation.request.prompt, '(Background: now)\n\nSet a one-minute timer');
   assert.deepEqual(plain(generation.request.tools.map(tool => tool.name)), ['timer_set']);
 
   generation.emit({ kind: 'toolCalls', calls: [{ id: 'fm_abc', name: 'timer_set', arguments: '{"seconds":60}' }] });
@@ -192,7 +192,7 @@ test('iOS assistant runs the on-device model through the shared tool loop, resum
   send('Thanks');
   const next = native.instances[1];
   assert.deepEqual(plain(next.request.history), [
-    { type: 'prompt', text: 'Set a one-minute timer\n\n(Context: now)' },
+    { type: 'prompt', text: '(Background: now)\n\nSet a one-minute timer' },
     { type: 'toolCalls', calls: [{ id: 'fm_abc', name: 'timer_set', arguments: '{"seconds":60}' }] },
     { type: 'toolOutput', id: 'fm_abc', name: 'timer_set', text: 'Timer set' },
     { type: 'response', text: 'Your timer is running.' },

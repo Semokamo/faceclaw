@@ -2,6 +2,7 @@ import {
   ASSISTANT_SYSTEM_PROMPT_BASE,
   buildAssistantSystemPrompt,
   describeAssistantContext,
+  localModelUserMessage,
 } from "../prompts";
 import { assistantBridge } from "./bridge-client";
 import { DirectAssistantBackend } from "./direct-backend";
@@ -194,7 +195,8 @@ export class AssistantSession {
     const contextInMessage = isLocal || llm.provider === "hermes";
     this.messages.push({
       role: "user",
-      content: contextInMessage ? `${text}\n\n(${describeAssistantContext(ctx)})` : text,
+      content: isLocal ? localModelUserMessage(text, ctx)
+        : contextInMessage ? `${text}\n\n(${describeAssistantContext(ctx)})` : text,
     });
     this.trimHistory();
     // Work on a turn-local array: cancelled tools may finish later, and must
