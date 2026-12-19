@@ -631,6 +631,8 @@ class Shell {
       this.stack.isAtBase() && this.isWindowFocused("ai-chat");
   }
   private assistantLayer: AssistantLayer | null = null;
+  /** The assistant's last question was written (Write), so Follow up opens Write too. */
+  private assistantWritten = false;
   private readonly assistantActivityListeners = new Set<(event: AssistantActivityEvent) => void>();
   private readonly alertListeners = new Set<(text: string) => void>();
   private escapeMenuTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1813,13 +1815,13 @@ class Shell {
    * API key is configured) and/or typing into the foreground window (when it
    * accepts text). Order fixes the menu row order.
    */
-  private buildVoiceSendTargets(spoken = false): VoiceSendTarget[] {
+  private buildVoiceSendTargets(spoken = false, written = false): VoiceSendTarget[] {
     const targets: VoiceSendTarget[] = [];
     if (this.isAssistantAvailable()) {
       targets.push({
         id: "assistant",
         label: "Send to Assistant",
-        onSend: (text) => this.sendToAssistant(text),
+        onSend: (text) => this.sendToAssistant(text, true, written),
       });
     }
     const foreground = this.foregroundWindow();
@@ -2008,12 +2010,17 @@ class Shell {
   }
 
   private openHandwritingInput(askAssistant = false, fromSleep = false): boolean {
+    if (!this.stack.isAtBase()) return false;
+    const targets = this.buildVoiceSendTargets(false, true);
+    const appIndex = targets.findIndex((target) => target.id === "app");
+    return this.pushHandwritingLayer(targets, !askAssistant && this.foregroundWindow()?.receiveTextInput && appIndex >= 0 ? appIndex : 0, fromSleep);
+  }
+
+  /** The Write dialog over whatever is showing, sending to `targets`. */
+  private pushHandwritingLayer(targets: VoiceSendTarget[], defaultTargetIndex: number, fromSleep = false): boolean {
     const source = this.config.handwritingSource?.();
     if (!source || !this.screenOn || this.activeVoiceLayer || this.activeKeyboardLayer || this.activeHandwritingLayer) return false;
-    if (!this.stack.isAtBase()) return false;
     this.focus = "window";
-    const targets = this.buildVoiceSendTargets();
-    const appIndex = targets.findIndex((target) => target.id === "app");
     const layer = new HandwritingInputLayer({
       actions: this.config.actions,
       source,
@@ -2037,7 +2044,7 @@ class Shell {
         this.config.requestShellRender();
       },
       sendTargets: targets,
-      defaultTargetIndex: !askAssistant && this.foregroundWindow()?.receiveTextInput && appIndex >= 0 ? appIndex : 0,
+      defaultTargetIndex,
       wordLists: this.config.handwritingWordLists,
       preferences: this.config.handwritingPreferences,
       blankBehind: fromSleep,
@@ -2171,9 +2178,11 @@ class Shell {
    * Opens the assistant overlay if it isn't already up; a follow-up reuses the
    * existing session and overlay.
    */
-  sendToAssistant(text: string, showOverlay = true): void {
+  sendToAssistant(text: string, showOverlay = true, written = false): void {
     text = text.trim();
     if (!text) return;
+    // Follow up answers the same way: Write for a written question, else voice.
+    this.assistantWritten = written;
     const session = this.ensureAssistantSession();
     if (!session) {
       this.showAlert(this.assistantSetupHint());
@@ -2251,6 +2260,10 @@ class Shell {
     const layer = this.assistantLayer;
     const session = this.assistantSession;
     if (!layer || !session || this.activeVoiceLayer || this.activeKeyboardLayer) return;
+    // A written question is followed up in writing (voice when the band is gone).
+    if (this.assistantWritten && !handsFree && this.pushHandwritingLayer([
+      { id: "assistant", label: "Send", onSend: (text) => { this.assistantWritten = true; this.runAssistantTurn(session, layer, text); } },
+    ], 0)) return;
     const voice = new VoiceInputLayer({
       actions: this.config.actions,
       onClosed: () => {
@@ -2264,7 +2277,7 @@ class Shell {
         this.stack.popIfTop((top) => top === voice);
       },
       sendTargets: [
-        { id: "assistant", label: "Send", onSend: (text) => this.runAssistantTurn(session, layer, text) },
+        { id: "assistant", label: "Send", onSend: (text) => { this.assistantWritten = false; this.runAssistantTurn(session, layer, text); } },
       ],
       finishOnClick: !handsFree,
       handsFree,
