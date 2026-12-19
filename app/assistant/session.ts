@@ -217,7 +217,7 @@ export class AssistantSession {
       // about: given all 30+, the on-phone model guessed its own few and could leave out the one
       // needed ("open AI chat" answered "opened" without opening it). Gemini takes the full list.
       buildTools: () => this.buildToolDefinitions(isLocal || (llm.provider === "openai-compatible" && llm.selection !== "gemini")
-        ? (specs) => relevantTools(specs, text, ctx.foregroundApp, this.usedTools) : undefined),
+        ? (specs) => relevantTools(specs, text, ctx.foregroundApp, this.usedTools, !isLocal) : undefined),
       registry: this.registry,
       resolveToolName: (apiName) => {
         const name = this.toolNameMap.get(apiName) ?? apiName;

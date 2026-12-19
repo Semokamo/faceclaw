@@ -84,6 +84,15 @@ class AiChatLayer implements Layer {
     setStringSetting(INPUT_MODE_KEY, mode);
   }
 
+  /** The band's double dot: write (keeping any draft). False when writing can't start here. */
+  writeFromShortcut(): boolean {
+    if (this.hand.active) return true;
+    if (this.conversations.current().session?.isTurnActive() || !shell.handwritingKit()) return false;
+    this.draft.cancel();
+    this.startInput("write");
+    return true;
+  }
+
   /** Start talking or writing (the last used way, or `mode`). */
   private startInput(mode: InputMode = this.mode): void {
     if (this.conversations.current().session?.isTurnActive()) return;
@@ -373,6 +382,7 @@ export function createAiChatWindow(options: InProcessAppOptions): InProcessWindo
     setSurfaceVisible: (visible) => { if (!visible) layer.suspendInput(); options.setSurfaceVisible(visible); },
     menuItems: () => layer.menuItems(),
     receiveTextInput: (text) => { if (!layer.composing) layer.send(text); },
+    startHandwriting: () => layer.writeFromShortcut(),
     onClosed: () => { unsubscribe(); layer.discard(); options.onClosed(); },
   });
   // Opening the app starts a fresh chat; older ones are under Switch session.

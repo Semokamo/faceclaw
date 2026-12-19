@@ -415,6 +415,13 @@ class TelegramLayer implements Layer {
     return chatId === null || this.client.chat(chatId)?.kind !== "channel";
   }
 
+  /** The band's double dot: a new message in the open chat. False outside a chat (the shell asks the assistant instead). */
+  writeFromShortcut(): boolean {
+    if (this.view !== "chat" || this.client.openChat === null || !this.canWrite()) return false;
+    this.replyTo = null;
+    return shell.startHandwritingInput();
+  }
+
   /** Handwriting for a new message or a reply (voice when there is no band). */
   private write(replyTo: TelegramMessage | null, voice = false): void {
     this.replyTo = replyTo;
@@ -740,6 +747,7 @@ export function createTelegramAppWindow(options: InProcessAppOptions): InProcess
     actions: options.actions,
     menuItems: () => telegramMenuItems(client),
     receiveTextInput: (text) => layer.receiveText(text),
+    startHandwriting: () => layer.writeFromShortcut(),
     receiveVoiceNote: () => layer.receiveVoiceNote(),
     baseLayer: layer,
     submitFrame: options.submitFrame,

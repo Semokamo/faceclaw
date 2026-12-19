@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const {
+  DoubleDotDetector,
   HANDWRITING_GESTURE_QUIET_MS,
   NO_HANDWRITING_FIRMWARE,
   handwritingDialogPhase,
@@ -95,4 +96,19 @@ test("the handwriting dialog follows the band model's phases", () => {
 test("a band without handwriting controls gets a plain explanation", () => {
   assert.deepEqual(handwritingDialogPhase("finished", "model controls are unavailable on this band"),
     { phase: "stopped", message: NO_HANDWRITING_FIRMWARE });
+});
+
+test("two quick dots are the double dot; slow dots, other symbols or a pinch between are not", () => {
+  const dots = new DoubleDotDetector();
+  assert.equal(dots.symbol(".", 1_000), false);
+  assert.equal(dots.symbol(".", 1_400), true);
+  // A third dot starts a new pair.
+  assert.equal(dots.symbol(".", 1_600), false);
+  assert.equal(dots.symbol(".", 3_000), false, "too slow");
+  assert.equal(dots.symbol("a", 3_200), false);
+  assert.equal(dots.symbol(".", 3_400), false, "a letter broke the pair");
+  dots.gesture(3_500);
+  assert.equal(dots.symbol(".", 3_700), false, "the pinch itself, read as a dot");
+  assert.equal(dots.symbol(".", 4_300), false);
+  assert.equal(dots.symbol(".", 4_700), true);
 });

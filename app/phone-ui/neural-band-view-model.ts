@@ -6,6 +6,7 @@ import { neuralBand, type NeuralBandEvent, type NeuralBandStatus } from "../nati
 import {
   neuralBandEnabledSetting,
   neuralBandHapticsSetting,
+  neuralBandDoubleDotSetting,
   neuralBandTwistScrollSetting,
   neuralBandTwistSetting,
 } from "../ui/dashboard-settings";
@@ -81,7 +82,7 @@ export class NeuralBandViewModel extends Observable {
     for (const property of [
       "statusLine", "supportedVisibility", "unsupportedVisibility", "bandVisibility", "bandTitle", "bandDetail",
       "handLabel", "handVisibility", "metaLabel", "metaButtonLabel", "metaDetail", "scanLabel", "pairVisibility",
-      "emptyScanVisibility", "reconnectVisibility", "enabled", "twist", "twistScroll", "haptics", "notice", "noticeVisibility",
+      "emptyScanVisibility", "reconnectVisibility", "enabled", "twist", "twistScroll", "haptics", "doubleDot", "notice", "noticeVisibility",
       "pairStatusVisibility", "claimVisibility", "importVisibility", "importLabel",
     ] as const) {
       this.notifyPropertyChange(property, this[property]);
@@ -325,6 +326,14 @@ export class NeuralBandViewModel extends Observable {
     if (value !== neuralBandTwistScrollSetting.get()) neuralBandTwistScrollSetting.set(value);
   }
 
+  get doubleDot(): boolean {
+    return neuralBandDoubleDotSetting.get();
+  }
+
+  set doubleDot(value: boolean) {
+    if (value !== neuralBandDoubleDotSetting.get()) neuralBandDoubleDotSetting.set(value);
+  }
+
   get haptics(): boolean {
     return neuralBandHapticsSetting.get();
   }
@@ -344,6 +353,7 @@ export class NeuralBandViewModel extends Observable {
       "Screen off: index or middle double pinch turns it on",
       "Thumb swipe: move up, down, left or right",
       "Handwriting: index pinch: done, middle pinch: auto, middle hold: language. Swipe left to erase, right for a space.",
+      "Two quick taps on a surface (if on): start writing; again while writing: send options",
     ].join("\n");
   }
 }

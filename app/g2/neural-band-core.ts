@@ -147,3 +147,37 @@ export function neuralBandStatusLine(status: NeuralBandStatus): string {
       return `${name} is paired but not connected.`;
   }
 }
+
+/** Two dots written this close together are the double dot (start writing, or the send options). */
+export const DOUBLE_DOT_GAP_MS = 700;
+/** A dot this close after a gesture was the pinch itself, read by the handwriting model as a dot. */
+export const DOT_AFTER_GESTURE_MS = 500;
+
+/**
+ * Spots the double dot: two "." symbols from the band's handwriting model in quick
+ * succession, with no pinch or swipe between or just before. Pure, for the tests.
+ */
+export class DoubleDotDetector {
+  private lastDotAtMs = Number.NEGATIVE_INFINITY;
+  private lastGestureAtMs = Number.NEGATIVE_INFINITY;
+
+  /** Any band gesture: it breaks a pair, and a dot right after it is ignored. */
+  gesture(nowMs: number): void {
+    this.lastGestureAtMs = nowMs;
+    this.lastDotAtMs = Number.NEGATIVE_INFINITY;
+  }
+
+  /** One written symbol; true when it completes a double dot. */
+  symbol(symbol: string, nowMs: number): boolean {
+    if (symbol !== "." || nowMs - this.lastGestureAtMs < DOT_AFTER_GESTURE_MS) {
+      this.lastDotAtMs = Number.NEGATIVE_INFINITY;
+      return false;
+    }
+    if (nowMs - this.lastDotAtMs <= DOUBLE_DOT_GAP_MS) {
+      this.lastDotAtMs = Number.NEGATIVE_INFINITY;
+      return true;
+    }
+    this.lastDotAtMs = nowMs;
+    return false;
+  }
+}

@@ -973,6 +973,15 @@ export const neuralBandHapticsSetting = new ConfigSettingBoolean({
   description: "The band's own short vibration when it recognises a gesture.",
 });
 
+/** Two quick dots written on a surface open handwriting (app/g2/neural-band.ts). */
+export const neuralBandDoubleDotSetting = new ConfigSettingBoolean({
+  id: "neural-band-double-dot",
+  label: "Double dot to write",
+  storageKey: "neuralBand.doubleDot",
+  defaultValue: true,
+  description: "Tap a surface twice quickly (two dots) to start writing: in AI Chat or a Telegram chat, else a quick question for the assistant. Two dots while writing open the send options. Keeps the band's handwriting model on, which uses more of its battery.",
+});
+
 /**
  * A per-app display mode (Navigate, Terminal): the global one ("global"),
  * Terminal's own default ("default": tall sessions, the sessions list at

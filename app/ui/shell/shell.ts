@@ -155,6 +155,12 @@ export type ShellWindow = {
    */
   takesBandHold?: () => boolean;
   /**
+   * The band's double dot (two quick dots written on a surface): start writing in the app's
+   * own way (AI Chat's draft, a Telegram message). False: the shell opens the Handwriting
+   * dialog, aimed at the assistant (a quick question).
+   */
+  startHandwriting?: () => boolean;
+  /**
    * True when the window gives swipe-left / swipe-right (watch directional
    * input) a meaning; otherwise the shell forwards directionalFallback(event).
    */
@@ -1989,7 +1995,7 @@ class Shell {
     }
   }
 
-  private openHandwritingInput(): boolean {
+  private openHandwritingInput(askAssistant = false): boolean {
     const source = this.config.handwritingSource?.();
     if (!source || !this.screenOn || this.activeVoiceLayer || this.activeKeyboardLayer || this.activeHandwritingLayer) return false;
     if (!this.stack.isAtBase()) return false;
@@ -2010,7 +2016,7 @@ class Shell {
         this.config.requestShellRender();
       },
       sendTargets: targets,
-      defaultTargetIndex: this.foregroundWindow()?.receiveTextInput && appIndex >= 0 ? appIndex : 0,
+      defaultTargetIndex: !askAssistant && this.foregroundWindow()?.receiveTextInput && appIndex >= 0 ? appIndex : 0,
       wordLists: this.config.handwritingWordLists,
       preferences: this.config.handwritingPreferences,
     });
@@ -2018,6 +2024,31 @@ class Shell {
     this.stack.push(layer);
     this.config.requestShellRender();
     return true;
+  }
+
+  /**
+   * The band's double dot outside any writing: write in the foreground app (AI Chat, a
+   * Telegram chat), else a quick question for the assistant in the Handwriting dialog.
+   * Wakes the screen first. Returns whether writing opened.
+   */
+  startHandwritingShortcut(): boolean {
+    if (!this.screenOn) {
+      this.wake("window");
+      if (!this.screenOn) return false;
+    }
+    this.noteUserActivity();
+    if (this.activeVoiceLayer || this.activeKeyboardLayer || this.activeHandwritingLayer) return false;
+    if (!this.stack.isAtBase()) {
+      this.stack.clearToBase();
+      this.config.requestShellRender();
+    }
+    if (this.foregroundWindow()?.startHandwriting?.()) return true;
+    try {
+      return this.openHandwritingInput(true);
+    } catch (error) {
+      console.error("handwriting failed to start", error);
+      return false;
+    }
   }
 
   /** The band's recognizer and the writer's choices, for an app that writes by hand in its own window (AI Chat), or null. */

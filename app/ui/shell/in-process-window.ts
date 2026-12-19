@@ -57,6 +57,8 @@ export type InProcessWindowOptions = {
   keepsScreenOn?: ShellWindow["keepsScreenOn"];
   /** See ShellWindow.takesBandHold. */
   takesBandHold?: ShellWindow["takesBandHold"];
+  /** See ShellWindow.startHandwriting. */
+  startHandwriting?: ShellWindow["startHandwriting"];
   /** See ShellWindow.restoresApp. */
   restoresApp?: boolean;
   /** The window came to or left the foreground (after its surface visibility follows). */
@@ -203,6 +205,7 @@ export function createInProcessWindow(options: InProcessWindowOptions): InProces
     isVoiceCapturing: options.isVoiceCapturing,
     keepsScreenOn: options.keepsScreenOn,
     takesBandHold: options.takesBandHold,
+    startHandwriting: options.startHandwriting,
     restoresApp: options.restoresApp,
     setScreenOn: options.setScreenOn,
     heightMode,
