@@ -1669,6 +1669,7 @@ class DashboardController {
       this.offSilentMode = communicator.onSilentMode((silent) => {
         if (this.silentMode === silent) return;
         this.silentMode = silent;
+        shell.glassesSilentModeChanged(silent);
         this.emit();
       });
       this.offWearState = communicator.onWearState((wearing) => {

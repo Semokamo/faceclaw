@@ -1097,6 +1097,8 @@ export class IosPreviewController {
       }),
       communicator.onPreviewAnimationFrame(() => { if (this.communicator === communicator) this.schedulePreviewUpdate() }),
       communicator.onWearState(wearing => { if (this.communicator === communicator) this.handleWearState(wearing) }),
+      // The glasses' own silent mode (both touchpads held): Faceclaw's follows it.
+      communicator.onSilentMode(silent => { if (this.communicator === communicator) shell.glassesSilentModeChanged(silent) }),
       communicator.addCompassListener(receiveCompassEvent),
       communicator.onAncsRelayFrame(frame => { if (this.communicator === communicator) notifications.receive(frame) }),
       communicator.onAncsAuthorization(authorized => {

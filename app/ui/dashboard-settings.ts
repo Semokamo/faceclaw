@@ -776,7 +776,7 @@ export const silentModeSetting = new ConfigSettingBoolean({
   label: "Silent mode",
   storageKey: "display.silentMode",
   defaultValue: false,
-  description: "No notification pop-ups and no \"Hey Even\". Holding both touchpads for 3 seconds turns it on or off.",
+  description: "No notification pop-ups and no \"Hey Even\". Holding both touchpads for 3 seconds turns it on or off, along with the glasses' own silent mode.",
 });
 
 export const lockScreenEnabledSetting = new ConfigSettingBoolean({

@@ -368,6 +368,8 @@ const noopActions: LayerActions = noopLayerActions;
  * the app ignores or mishandles the gesture.
  */
 const LONG_PRESS_ESCAPE_MENU_MS = 4000;
+/** A both-touchpads hold within this long of the glasses' own silent-mode report is that same hold. */
+const GLASSES_SILENT_REPORT_WINDOW_MS = 5_000;
 
 /** Settings-store key for the keyboard dialog's last-chosen KeyboardInputVisibility. */
 const KEYBOARD_INPUT_VISIBILITY_KEY = "keyboardInput.visibility";
@@ -577,6 +579,10 @@ class Shell {
   private lastInput: InputEvent | null = null;
   /** Both touchpads held for a few seconds toggles silent mode. */
   private readonly bothArmsHold = new BothArmsHold(() => this.toggleSilentMode());
+  /** When the glasses last reported their own silent mode (glassesSilentModeChanged). */
+  private glassesSilentReportAtMs = 0;
+  /** The glasses' own silent mode as last reported, or null before any report. */
+  private lastGlassesSilent: boolean | null = null;
   private battery: ShellChromeState["battery"] = {
     headset: null, headsetCharging: null, ring: null, ringCharging: null, watch: null, watchCharging: null,
     band: null, bandCharging: null, case: null, caseCharging: null,
@@ -2248,8 +2254,27 @@ class Shell {
    * (from a wakeword over the overlay) starts the mic immediately; otherwise
    * (the Follow-up menu button) a click ends the utterance.
    */
+  /**
+   * The glasses' own silent mode (the firmware's, set by the same both-touchpads hold)
+   * changed: Faceclaw's follows it. The firmware blanks the display and ignores input while it
+   * is on, so its report is the reliable signal; the hold Faceclaw saw itself is then ignored.
+   */
+  glassesSilentModeChanged(silent: boolean): void {
+    const previous = this.lastGlassesSilent;
+    this.lastGlassesSilent = silent;
+    // Only a change: a "not silent" report on connecting leaves the phone's own choice alone.
+    if (previous === silent || (previous === null && !silent)) return;
+    this.glassesSilentReportAtMs = Date.now();
+    this.bothArmsHold.cancel();
+    if (silentModeSetting.get() === silent) return;
+    silentModeSetting.set(silent);
+    if (!silent && this.screenOn) this.showAlert("Silent mode off");
+  }
+
   /** Silent mode on or off (see silentModeSetting), said briefly on the lenses. */
   private toggleSilentMode(): void {
+    // The glasses just reported their own silent mode for this same hold: already in step.
+    if (Date.now() - this.glassesSilentReportAtMs < GLASSES_SILENT_REPORT_WINDOW_MS) return;
     const on = !silentModeSetting.get();
     silentModeSetting.set(on);
     if (!this.screenOn) this.wake(this.userWakeFocus());
